@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { gzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
 
 import {
   CHAMPIONS_REGULATION,
@@ -38,7 +38,11 @@ const revision = await git("rev-parse", "HEAD");
 if (candidateMd && revision !== pinnedRevision) throw new Error(`Para M-D se requiere exactamente ${pinnedRevision}; HEAD=${revision}`);
 const { Dex } = require(resolve(checkout, "dist/sim/dex.js"));
 const championsDex = Dex.mod("champions");
-const snapshot = await buildShowdownSnapshot();
+// M-D uses the installed, validated snapshot as the historical baseline. The
+// public teambuilder tables may lag the pinned server release.
+const snapshot = candidateMd
+  ? JSON.parse(gunzipSync(await readFile(new URL("../public/data/showdown-dex.json.gz", import.meta.url))).toString("utf8"))
+  : await buildShowdownSnapshot();
 
 function toId(value) {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -50,7 +54,8 @@ function sortedUnique(values) {
 
 function championsMoveIds(speciesId) {
   return sortedUnique(championsDex.species.getFullLearnset(speciesId)
-    .flatMap(({ learnset }) => Object.keys(learnset ?? {})));
+    .flatMap(({ learnset }) => Object.keys(learnset ?? {}))
+    .filter((id) => !candidateMd || (championsDex.moves.get(id).exists && !championsDex.moves.get(id).isNonstandard)));
 }
 
 const speciesIds = candidateMd ? sortedUnique([...snapshot.formats.champions, ...CHAMPIONS_REQUIRED_SPECIES_IDS, ...REQUIRED_M_D_SPECIES]) : CHAMPIONS_REQUIRED_SPECIES_IDS;
@@ -168,6 +173,7 @@ if (candidateMd) {
 snapshot.metadata.regulation = candidateMd ? "M-D" : CHAMPIONS_REGULATION;
 snapshot.metadata.regulationStartedAt = candidateMd ? "2026-12-02T02:00:00.000Z" : CHAMPIONS_REGULATION_STARTED_AT;
 snapshot.metadata.sourceRevision = revision;
+if (candidateMd) snapshot.metadata.captured = new Date().toISOString().slice(0, 10);
 snapshot.metadata.urls = {
   ...snapshot.metadata.urls,
   champions: `https://github.com/smogon/pokemon-showdown/tree/${revision}/data/mods/champions`,
