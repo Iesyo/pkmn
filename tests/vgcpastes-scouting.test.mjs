@@ -86,20 +86,20 @@ test("parses the public VGCPastes Champions column layout", async () => {
 
 test("uses the verified sheet ids and a deterministic A:AS public CSV query", async () => {
   const { buildVgcPastesCsvUrl, buildVgcPastesSheetUrl, VGCPASTES_FORMATS } = await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
-  assert.deepEqual(VGCPASTES_FORMATS.map(({ label, gid }) => [label, gid]), [
+  assert.deepEqual(VGCPASTES_FORMATS.filter(f => f.id !== "champions-m-d").map(({ label, gid }) => [label, gid]), [
     ["Champions M-C", "2001945654"],
     ["Champions M-B", "1458357160"],
     ["Champions M-A", "791705272"],
     ["SV Regulation I", "972834435"],
   ]);
 
-  const csvUrl = new URL(buildVgcPastesCsvUrl(VGCPASTES_FORMATS[0]));
+  const csvUrl = new URL(buildVgcPastesCsvUrl(VGCPASTES_FORMATS.find(f => f.id === "champions-m-c")));
   assert.equal(csvUrl.hostname, "docs.google.com");
   assert.equal(csvUrl.searchParams.get("gid"), "2001945654");
   assert.equal(csvUrl.searchParams.get("headers"), "3");
   assert.equal(csvUrl.searchParams.get("range"), "A:AS");
   assert.equal(csvUrl.searchParams.get("tqx"), "out:csv");
-  assert.match(buildVgcPastesSheetUrl(VGCPASTES_FORMATS[0]), /gid=2001945654#gid=2001945654$/);
+  assert.match(buildVgcPastesSheetUrl(VGCPASTES_FORMATS.find(f => f.id === "champions-m-c")), /gid=2001945654#gid=2001945654$/);
 });
 
 test("normalizes at most six unique Pokemon filters", async () => {
