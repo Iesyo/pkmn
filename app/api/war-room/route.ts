@@ -1,3 +1,4 @@
+import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { listScoutingPasteDetails } from "@/db/scouting-pastes";
 import { loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
 import { loadCurrentTournamentScoutingSnapshot } from "@/lib/tournament-scouting-server";
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const formatId = url.searchParams.get("format") || WAR_ROOM_FORMAT_ID;
   if (formatId !== WAR_ROOM_FORMAT_ID) {
-    return errorResponse("War Room trabaja contra la regulación vigente Champions M-C.", 400);
+    return errorResponse(`War Room trabaja contra la regulación vigente Champions ${CHAMPIONS_REGULATION}.`, 400);
   }
 
   try {
