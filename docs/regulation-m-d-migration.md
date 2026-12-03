@@ -43,3 +43,16 @@ El comando termina con código **1** mientras falten especies/objetos o el snaps
 **Criterio de cierre:** el selector y los cálculos de daño aceptan todas las entradas M-D, la simulación reproduce los cambios de mecánicas, ninguna caché M-C contamina M-D, y las partidas/equipos históricos permanecen legibles. Los modelos M-C continúan etiquetados M-C hasta que exista y se valide un checkpoint M-D.
 
 **Advertencia:** este archivo prepara la migración pero no cambia la regulación vigente en la aplicación; hacerlo antes de actualizar el motor sería repetir el error M-C de daño 0–0.
+
+## Ejecución de la implementación publicada
+
+Con la app detenida, checkout limpio en desarrollo, Node >=22.18 y red disponible:
+
+```powershell
+cd C:\workspace\pkmn
+git switch desarrollo
+git pull --ff-only origin desarrollo
+node scripts/migrate-champions-md.mjs
+```
+
+El migrador prepara el snapshot desde Showdown 239efba02ba1247817ea972a52ba2d47d1e318b2 y damage-calc eb9c8c198f731a7ba12f1a2d0453d23e03b0869f, ejecuta gates de catálogo, daño CJS/ESM, Megas, objetos y mecánicas, respalda M-C, activa M-D y valida TypeScript; ante fallo durante activación restaura los archivos respaldados. Solo iniciar la app si termina correctamente. Los artefactos generados todavía no están publicados: deben verificarse en ROG. El GID M-D de VGCPastes sigue sin verificar, y los modelos M-C conservan su identidad. Pendientes: ejecución real, regresión completa, smoke test y revisión de sprites de Ledger.
