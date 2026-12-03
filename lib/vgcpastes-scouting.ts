@@ -1,13 +1,18 @@
+import { CHAMPIONS_REGULATION, CHAMPIONS_MD_VGCPASTES_GID } from "./champions-regulation.mjs";
+
 export const VGCPASTES_SPREADSHEET_ID = "1axlwmzPA49rYkqXh7zHvAtSP-TKbM0ijGYBPRflLSWw";
 export const VGCPASTES_WORKBOOK_URL = `https://docs.google.com/spreadsheets/d/${VGCPASTES_SPREADSHEET_ID}/htmlview`;
 export const VGCPASTES_GRID_RANGE = "A:AS";
 
-export const VGCPASTES_FORMATS = [
+const ALL_VGCPASTES_FORMATS = [
+  { id: "champions-m-d", label: "Champions M-D", gid: CHAMPIONS_MD_VGCPASTES_GID },
   { id: "champions-m-c", label: "Champions M-C", gid: "2001945654" },
   { id: "champions-m-b", label: "Champions M-B", gid: "1458357160" },
   { id: "champions-m-a", label: "Champions M-A", gid: "791705272" },
   { id: "sv-regulation-i", label: "SV Regulation I", gid: "972834435" },
 ] as const;
+
+export const VGCPASTES_FORMATS = ALL_VGCPASTES_FORMATS.filter(entry => CHAMPIONS_REGULATION === "M-D" || entry.id !== "champions-m-d");
 
 export const DEFAULT_VGCPASTES_FORMAT_ID = VGCPASTES_FORMATS[0].id;
 export const DEFAULT_VGCPASTES_PAGE_SIZE = 24;
@@ -254,10 +259,12 @@ export function getVgcPastesFormat(formatId: string | null | undefined): VgcPast
 }
 
 export function buildVgcPastesSheetUrl(format: VgcPastesFormat) {
+  if (!format.gid) return VGCPASTES_WORKBOOK_URL;
   return `${VGCPASTES_WORKBOOK_URL}?gid=${encodeURIComponent(format.gid)}#gid=${encodeURIComponent(format.gid)}`;
 }
 
 export function buildVgcPastesCsvUrl(format: VgcPastesFormat) {
+  if (!format.gid) throw new Error("VGCPastes aún no publica una pestaña verificada para " + format.label);
   const query = new URLSearchParams({
     tqx: "out:csv",
     gid: format.gid,
