@@ -1,6 +1,6 @@
 import { calculate, Field, MEGA_STONES, Move, Pokemon, type GenerationNum, type State } from "@smogon/calc";
 
-import { CHAMPIONS_M_C_MEGA_ABILITIES } from "./champions-regulation.mjs";
+import { CHAMPIONS_MEGA_ABILITIES } from "./champions-regulation.mjs";
 import { parseEvs } from "./team-builder";
 import type { PokemonSet } from "./types";
 
@@ -238,7 +238,7 @@ function allocationsFor(set: PokemonSet) {
 }
 
 export function resolveChampionsBattleFormAbility(speciesName: string, selectedAbility: string) {
-  const abilities = CHAMPIONS_M_C_MEGA_ABILITIES[speciesName];
+  const abilities = CHAMPIONS_MEGA_ABILITIES[speciesName];
   if (!abilities?.length) return undefined;
   return abilities.includes(selectedAbility) ? selectedAbility : abilities[0];
 }
