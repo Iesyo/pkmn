@@ -13,25 +13,8 @@ import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
-export const TARGET_REGULATION = "M-D";
-export const PREVIOUS_REGULATION = "M-C";
-export const REQUIRED_M_D_SPECIES = Object.freeze([
-  "grumpig", "flygon", "zangoose", "seviper", "kecleon", "porygonz",
-  "cryogonal", "grafaiai", "flamigo", "dondozo",
-  "tatsugiri", "tatsugiridroopy", "tatsugiristretchy",
-  "greninjabond",
-  "heatran", "heatranmega", "latias", "latiasmega",
-  "latios", "latiosmega", "regirock", "regice", "registeel",
-  "regigigas", "regieleki", "regidrago",
-  "cobalion", "terrakion", "virizion",
-  "tatsugiricurlymega", "tatsugiridroopymega",
-  "tatsugiristretchymega",
-]);
-export const REQUIRED_M_D_ITEMS = Object.freeze([
-  "choiceband", "choicespecs", "assaultvest", "toxicorb",
-  "flameorb", "weaknesspolicy", "mirrorherb", "adrenalineorb",
-  "heatranite", "latiasite", "latiosite", "tatsugirinite",
-]);
+import { TARGET_REGULATION, REQUIRED_M_D_SPECIES, REQUIRED_M_D_ITEMS } from "../lib/champions-md-manifest.mjs";
+export { TARGET_REGULATION, PREVIOUS_REGULATION, REQUIRED_M_D_SPECIES, REQUIRED_M_D_ITEMS } from "../lib/champions-md-manifest.mjs";
 
 export function auditChampionsMdCatalog(snapshot) {
   const availableSpecies = new Set(snapshot?.formats?.champions ?? []);
