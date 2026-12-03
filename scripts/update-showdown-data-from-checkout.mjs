@@ -14,23 +14,28 @@ import {
   assertChampionsRegulationSnapshot,
 } from "../lib/champions-regulation.mjs";
 import { buildShowdownSnapshot } from "../lib/showdown-snapshot-builder.mjs";
+import { auditChampionsMdCatalog, REQUIRED_M_D_SPECIES, REQUIRED_M_D_ITEMS } from "./audit-champions-md.mjs";
 import { writePokemonTypeIndex } from "./write-pokemon-type-index.mjs";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
-const checkout = resolve(process.argv[2] ?? "../pokemon-showdown");
+const args = process.argv.slice(2);
+const candidateMd = args.includes("--md-candidate");
+const checkout = resolve(args.find((arg) => !arg.startsWith("--")) ?? "../pokemon-showdown");
+const pinnedRevision = candidateMd ? "239efba02ba1247817ea972a52ba2d47d1e318b2" : CHAMPIONS_SHOWDOWN_COMMIT;
 
 async function git(...args) {
   return (await execFileAsync("git", ["-C", checkout, ...args], { encoding: "utf8" })).stdout.trim();
 }
 
 try {
-  await execFileAsync("git", ["-C", checkout, "cat-file", "-e", `${CHAMPIONS_SHOWDOWN_COMMIT}^{commit}`]);
+  await execFileAsync("git", ["-C", checkout, "cat-file", "-e", `${pinnedRevision}^{commit}`]);
 } catch {
-  throw new Error(`El checkout de Showdown no conoce el commit M-C ${CHAMPIONS_SHOWDOWN_COMMIT}.`);
+  throw new Error(`El checkout de Showdown no conoce el commit requerido ${pinnedRevision}.`);
 }
 
 const revision = await git("rev-parse", "HEAD");
+if (candidateMd && revision !== pinnedRevision) throw new Error(`Para M-D se requiere exactamente ${pinnedRevision}; HEAD=${revision}`);
 const { Dex } = require(resolve(checkout, "dist/sim/dex.js"));
 const championsDex = Dex.mod("champions");
 const snapshot = await buildShowdownSnapshot();
@@ -48,7 +53,10 @@ function championsMoveIds(speciesId) {
     .flatMap(({ learnset }) => Object.keys(learnset ?? {})));
 }
 
-for (const id of CHAMPIONS_REQUIRED_SPECIES_IDS) {
+const speciesIds = candidateMd ? sortedUnique([...snapshot.formats.champions, ...CHAMPIONS_REQUIRED_SPECIES_IDS, ...REQUIRED_M_D_SPECIES]) : CHAMPIONS_REQUIRED_SPECIES_IDS;
+const itemIds = candidateMd ? sortedUnique([...snapshot.itemFormats.champions, ...CHAMPIONS_REQUIRED_ITEM_IDS, ...REQUIRED_M_D_ITEMS]) : CHAMPIONS_REQUIRED_ITEM_IDS;
+
+for (const id of speciesIds) {
   const species = championsDex.species.get(id);
   if (!species.exists || species.isNonstandard || species.tier === "Illegal") {
     throw new Error(`${id} no es legal en el mod Champions del checkout indicado.`);
@@ -88,7 +96,7 @@ for (const id of CHAMPIONS_REQUIRED_SPECIES_IDS) {
   }
 }
 
-for (const id of CHAMPIONS_REQUIRED_ITEM_IDS) {
+for (const id of itemIds) {
   const item = championsDex.items.get(id);
   if (!item.exists || item.isNonstandard) {
     throw new Error(`${id} no es legal en el mod Champions del checkout indicado.`);
@@ -109,28 +117,69 @@ for (const id of CHAMPIONS_REQUIRED_ITEM_IDS) {
 
 snapshot.formats.champions = sortedUnique([
   ...snapshot.formats.champions,
-  ...CHAMPIONS_REQUIRED_SPECIES_IDS,
+  ...speciesIds,
 ]);
 snapshot.formats.custom = sortedUnique([
   ...snapshot.formats.custom,
-  ...CHAMPIONS_REQUIRED_SPECIES_IDS,
+  ...speciesIds,
 ]);
 snapshot.itemFormats.champions = sortedUnique([
   ...snapshot.itemFormats.champions,
-  ...CHAMPIONS_REQUIRED_ITEM_IDS,
+  ...itemIds,
 ]);
 snapshot.itemFormats.custom = sortedUnique([
   ...snapshot.itemFormats.custom,
-  ...CHAMPIONS_REQUIRED_ITEM_IDS,
+  ...itemIds,
 ]);
-snapshot.metadata.regulation = CHAMPIONS_REGULATION;
-snapshot.metadata.regulationStartedAt = CHAMPIONS_REGULATION_STARTED_AT;
+if (candidateMd) {
+  // Update every referenced legal move, including existing moves changed in 1.3.
+  for (const id of sortedUnique(speciesIds.flatMap((id) => snapshot.species[id].championsMoves))) {
+    const move = championsDex.moves.get(id);
+    if (!move.exists || move.isNonstandard) continue;
+    const previous = snapshot.moves[id];
+    const override = Object.fromEntries(["type", "category", "basePower", "accuracy", "pp", "priority", "target", "flags", "secondary", "secondaries", "boosts", "self", "status", "volatileStatus", "drain", "recoil", "multihit", "critRatio"].filter((key) => move[key] !== undefined).map((key) => [key, move[key]]));
+    snapshot.moves[id] = {
+      name: move.name, type: move.type, category: move.category, basePower: move.basePower,
+      accuracy: move.accuracy, pp: move.pp, priority: move.priority, target: move.target,
+      flags: Object.keys(move.flags ?? {}).filter((key) => move.flags[key]).sort(),
+      desc: move.desc ?? "", shortDesc: move.shortDesc ?? "", effects: {}, details: {},
+      ...previous,
+      championsOverride: { ...(previous?.championsOverride ?? {}), ...override },
+    };
+  }
+  for (const id of Object.keys(snapshot.abilities)) {
+    const ability = championsDex.abilities.get(id);
+    if (!ability.exists || ability.isNonstandard) continue;
+    const previous = snapshot.abilities[id];
+    snapshot.abilities[id] = { ...previous, championsOverride: {
+      ...(previous.championsOverride ?? {}), desc: ability.desc ?? previous.desc,
+      shortDesc: ability.shortDesc ?? previous.shortDesc,
+    }};
+  }
+  for (const id of itemIds) {
+    const item = championsDex.items.get(id);
+    const previous = snapshot.items[id];
+    snapshot.items[id] = { ...previous, championsOverride: {
+      ...(previous.championsOverride ?? {}), desc: item.desc ?? previous.desc,
+      shortDesc: item.shortDesc ?? previous.shortDesc, megaStone: item.megaStone,
+    }};
+  }
+}
+snapshot.metadata.regulation = candidateMd ? "M-D" : CHAMPIONS_REGULATION;
+snapshot.metadata.regulationStartedAt = candidateMd ? "2026-12-02T02:00:00.000Z" : CHAMPIONS_REGULATION_STARTED_AT;
 snapshot.metadata.sourceRevision = revision;
 snapshot.metadata.urls = {
   ...snapshot.metadata.urls,
   champions: `https://github.com/smogon/pokemon-showdown/tree/${revision}/data/mods/champions`,
 };
 
+if (candidateMd) {
+  const audit = auditChampionsMdCatalog(snapshot);
+  if (!audit.catalogReady) throw new Error(JSON.stringify(audit));
+  await mkdir(new URL("../.cache/", import.meta.url), { recursive: true });
+  await writeFile(new URL("../.cache/showdown-dex-m-d.json.gz", import.meta.url), gzipSync(`${JSON.stringify(snapshot)}\n`, { level: 9 }));
+  console.log(`M-D candidate: ${speciesIds.length} species, ${itemIds.length} items, ${revision}. Active snapshot unchanged.`);
+} else {
 assertChampionsRegulationSnapshot(snapshot);
 
 await mkdir(new URL("../public/data/", import.meta.url), { recursive: true });
@@ -144,3 +193,4 @@ console.log(
   `Snapshot ${CHAMPIONS_REGULATION} creado desde Showdown ${revision.slice(0, 7)}: `
   + `${snapshot.formats.champions.length} entradas Champions y ${snapshot.itemFormats.champions.length} objetos.`,
 );
+}
