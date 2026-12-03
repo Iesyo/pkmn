@@ -1,7 +1,7 @@
 import { Pokemon } from "@smogon/calc";
 
 import {
-  CHAMPIONS_M_C_MEGA_ABILITIES,
+  CHAMPIONS_MEGA_ABILITIES,
   CHAMPIONS_REGULATION_CACHE_ID,
   SHOWDOWN_SNAPSHOT_SCHEMA,
   assertChampionsRegulationSnapshot,
@@ -290,7 +290,7 @@ export function getLegalAbilities(snapshot: ShowdownSnapshot | null, speciesName
   const champions = championAbilityNames(species);
   if (format === "champions") {
     const engineAbility = championsEngineAbility(species.name);
-    const regulationAbilities = CHAMPIONS_M_C_MEGA_ABILITIES[species.name];
+    const regulationAbilities = CHAMPIONS_MEGA_ABILITIES[species.name];
     if (isMegaBattleForm(species.name) && regulationAbilities?.length) return [...regulationAbilities];
     if (isMegaBattleForm(species.name) && engineAbility) return [engineAbility];
     if (champions.length) return champions;
