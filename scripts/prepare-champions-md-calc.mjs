@@ -6,7 +6,7 @@ import { gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { auditChampionsMdCatalog, REQUIRED_M_D_SPECIES, REQUIRED_M_D_ITEMS } from "./audit-champions-md.mjs";
+import { auditChampionsMdCatalog } from "./audit-champions-md.mjs";
 
 const SHOWDOWN_REV = "239efba02ba1247817ea972a52ba2d47d1e318b2";
 const CALC_REV = "eb9c8c198f731a7ba12f1a2d0453d23e03b0869f";
@@ -29,7 +29,7 @@ const idOf = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const uniq = (a) => [...new Set(a)].sort();
 
 const speciesNames = [], speciesPatch = {}, abilities = [], moveNames = [], movePatch = {}, items = [];
-for (const id of REQUIRED_M_D_SPECIES) {
+for (const id of snapshot.formats.champions) {
   const s = dex.species.get(id);
   if (!s.exists || s.isNonstandard || s.tier === "Illegal") throw new Error("Illegal species " + id);
   speciesNames.push(s.name);
@@ -42,7 +42,7 @@ for (const id of REQUIRED_M_D_SPECIES) {
     ...(s.otherFormes?.length ? {otherFormes:s.otherFormes} : {}),
   };
 }
-for (const id of REQUIRED_M_D_ITEMS) {
+for (const id of snapshot.itemFormats.champions) {
   const item = dex.items.get(id);
   if (!item.exists || item.isNonstandard) throw new Error("Illegal item " + id);
   items.push(item.name);
@@ -74,13 +74,18 @@ async function stage(file, transform) {
   if (after === before) throw new Error("No change for " + file);
   edits.push([path,after]);
 }
-await stage("species.ts", s => inject(s, "const CHAMPIONS: {[name: string]: SpeciesData} = extend(", appendUnique("CHAMPIONS_LIST", speciesNames) + "\nObject.assign(CHAMPIONS_PATCH, " + JSON.stringify(speciesPatch) + ");").replace("CHAMPIONS_LIST.map(s => [s, SV[s]])","CHAMPIONS_LIST.map(s => [s, SV[s] ?? {}])"));
+await stage("species.ts", s => inject(s, "const CHAMPIONS: {[name: string]: SpeciesData} = extend(", appendUnique("CHAMPIONS_LIST", speciesNames) + "\nfor (const [name, patch] of Object.entries(" + JSON.stringify(speciesPatch) + ")) { CHAMPIONS_PATCH[name] = Object.assign({}, CHAMPIONS_PATCH[name], patch) as DeepPartial<SpeciesData>; }").replace("CHAMPIONS_LIST.map(s => [s, SV[s]])","CHAMPIONS_LIST.map(s => [s, SV[s] ?? {}])"));
 await stage("moves.ts", s => inject(s, "const CHAMPIONS: {[name: string]: MoveData} = extend(", appendUnique("CHAMPIONS_LIST", moveNames) + "\nfor (const [name, patch] of Object.entries(" + JSON.stringify(movePatch) + ")) { CHAMPIONS_PATCH[name] = Object.assign({}, CHAMPIONS_PATCH[name], patch) as DeepPartial<MoveData>; }").replace("CHAMPIONS_LIST.map(m => [m, SV[m]])","CHAMPIONS_LIST.map(m => [m, SV[m] ?? {}])"));
 await stage("abilities.ts", s => inject(s, "export const ABILITIES = [CHAMPIONS,", appendUnique("CHAMPIONS", abilities)));
 await stage("items.ts", s => inject(s, "export const ITEMS = [CHAMPIONS,", appendUnique("CHAMPIONS", items)));
 // Champions 1.3 changes Toxic Boost (2x) and Gen 0 Transistor (1.3x).
 const mechanicsPath = resolve(calc, "calc/src/mechanics/gen789.ts");
 let mechanics = await readFile(mechanicsPath, "utf8");
+const toxicBoostPattern = "bpMods.push(6144);\n    desc.attackerAbility = attacker.ability;";
+const toxicBoostIndex = mechanics.indexOf("attacker.hasAbility('Toxic Boost')");
+const toxicBoostModifierIndex = mechanics.indexOf(toxicBoostPattern, toxicBoostIndex);
+if (toxicBoostIndex < 0 || toxicBoostModifierIndex < 0) throw new Error("Toxic Boost upstream layout changed");
+mechanics = mechanics.slice(0, toxicBoostModifierIndex) + mechanics.slice(toxicBoostModifierIndex).replace(toxicBoostPattern, "bpMods.push(gen.num === 0 && attacker.hasAbility('Toxic Boost') ? 8192 : 6144);\n    desc.attackerAbility = attacker.ability;");
 const transistor = "atMods.push(gen.num >= 9 ? 5325 : 6144);";
 if (!mechanics.includes(transistor)) throw new Error("Transistor upstream layout changed");
 mechanics = mechanics.replace(transistor, "atMods.push(gen.num === 0 || gen.num >= 9 ? 5325 : 6144);");
