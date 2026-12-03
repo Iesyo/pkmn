@@ -38,7 +38,7 @@ export async function POST() {
     return snapshotResponse(bytes);
   } catch (error) {
     if (isChampionsRegulationSnapshotError(error)) {
-      console.info("Keeping the installed M-C snapshot while the public Showdown catalog catches up.");
+      console.info(`Keeping the installed ${CHAMPIONS_REGULATION} snapshot while the public Showdown catalog catches up.`);
       return Response.json({
         status: "unchanged",
         regulation: CHAMPIONS_REGULATION,
