@@ -1,0 +1,1422 @@
+{
+  "revision": "239efba02ba1247817ea972a52ba2d47d1e318b2",
+  "species": {
+    "grumpig": {
+      "kind": "Species",
+      "id": "grumpig",
+      "name": "Grumpig",
+      "types": [
+        "Psychic"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 45,
+        "def": 65,
+        "spa": 90,
+        "spd": 110,
+        "spe": 80
+      },
+      "weightkg": 71.5,
+      "abilities": {
+        "0": "Thick Fat"
+      }
+    },
+    "flygon": {
+      "kind": "Species",
+      "id": "flygon",
+      "name": "Flygon",
+      "types": [
+        "Ground",
+        "Dragon"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 100,
+        "def": 80,
+        "spa": 80,
+        "spd": 80,
+        "spe": 100
+      },
+      "weightkg": 82,
+      "abilities": {
+        "0": "Levitate"
+      }
+    },
+    "zangoose": {
+      "kind": "Species",
+      "id": "zangoose",
+      "name": "Zangoose",
+      "types": [
+        "Normal"
+      ],
+      "baseStats": {
+        "hp": 73,
+        "atk": 115,
+        "def": 60,
+        "spa": 60,
+        "spd": 60,
+        "spe": 90
+      },
+      "weightkg": 40.3,
+      "abilities": {
+        "0": "Immunity"
+      }
+    },
+    "seviper": {
+      "kind": "Species",
+      "id": "seviper",
+      "name": "Seviper",
+      "types": [
+        "Poison"
+      ],
+      "baseStats": {
+        "hp": 73,
+        "atk": 100,
+        "def": 60,
+        "spa": 100,
+        "spd": 60,
+        "spe": 65
+      },
+      "weightkg": 52.5,
+      "abilities": {
+        "0": "Shed Skin"
+      }
+    },
+    "kecleon": {
+      "kind": "Species",
+      "id": "kecleon",
+      "name": "Kecleon",
+      "types": [
+        "Normal"
+      ],
+      "baseStats": {
+        "hp": 60,
+        "atk": 90,
+        "def": 70,
+        "spa": 60,
+        "spd": 120,
+        "spe": 40
+      },
+      "weightkg": 22,
+      "abilities": {
+        "0": "Color Change"
+      }
+    },
+    "porygonz": {
+      "kind": "Species",
+      "id": "porygonz",
+      "name": "Porygon-Z",
+      "types": [
+        "Normal"
+      ],
+      "baseStats": {
+        "hp": 85,
+        "atk": 80,
+        "def": 70,
+        "spa": 135,
+        "spd": 75,
+        "spe": 90
+      },
+      "weightkg": 34,
+      "abilities": {
+        "0": "Adaptability"
+      },
+      "gender": "N"
+    },
+    "cryogonal": {
+      "kind": "Species",
+      "id": "cryogonal",
+      "name": "Cryogonal",
+      "types": [
+        "Ice"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 50,
+        "def": 50,
+        "spa": 95,
+        "spd": 135,
+        "spe": 105
+      },
+      "weightkg": 148,
+      "abilities": {
+        "0": "Levitate"
+      },
+      "gender": "N"
+    },
+    "grafaiai": {
+      "kind": "Species",
+      "id": "grafaiai",
+      "name": "Grafaiai",
+      "types": [
+        "Poison",
+        "Normal"
+      ],
+      "baseStats": {
+        "hp": 63,
+        "atk": 95,
+        "def": 65,
+        "spa": 80,
+        "spd": 72,
+        "spe": 110
+      },
+      "weightkg": 27.2,
+      "abilities": {
+        "0": "Unburden"
+      }
+    },
+    "flamigo": {
+      "kind": "Species",
+      "id": "flamigo",
+      "name": "Flamigo",
+      "types": [
+        "Flying",
+        "Fighting"
+      ],
+      "baseStats": {
+        "hp": 82,
+        "atk": 115,
+        "def": 74,
+        "spa": 75,
+        "spd": 64,
+        "spe": 90
+      },
+      "weightkg": 37,
+      "abilities": {
+        "0": "Scrappy"
+      }
+    },
+    "dondozo": {
+      "kind": "Species",
+      "id": "dondozo",
+      "name": "Dondozo",
+      "types": [
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 150,
+        "atk": 100,
+        "def": 115,
+        "spa": 65,
+        "spd": 65,
+        "spe": 35
+      },
+      "weightkg": 220,
+      "abilities": {
+        "0": "Unaware"
+      }
+    },
+    "tatsugiri": {
+      "kind": "Species",
+      "id": "tatsugiri",
+      "name": "Tatsugiri",
+      "types": [
+        "Dragon",
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 68,
+        "atk": 50,
+        "def": 60,
+        "spa": 120,
+        "spd": 95,
+        "spe": 82
+      },
+      "weightkg": 8,
+      "abilities": {
+        "0": "Commander"
+      },
+      "otherFormes": [
+        "Tatsugiri-Droopy",
+        "Tatsugiri-Stretchy",
+        "Tatsugiri-Curly-Mega",
+        "Tatsugiri-Droopy-Mega",
+        "Tatsugiri-Stretchy-Mega"
+      ]
+    },
+    "tatsugiridroopy": {
+      "kind": "Species",
+      "id": "tatsugiridroopy",
+      "name": "Tatsugiri-Droopy",
+      "types": [
+        "Dragon",
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 68,
+        "atk": 50,
+        "def": 60,
+        "spa": 120,
+        "spd": 95,
+        "spe": 82
+      },
+      "weightkg": 8,
+      "abilities": {
+        "0": "Commander"
+      },
+      "baseSpecies": "Tatsugiri"
+    },
+    "tatsugiristretchy": {
+      "kind": "Species",
+      "id": "tatsugiristretchy",
+      "name": "Tatsugiri-Stretchy",
+      "types": [
+        "Dragon",
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 68,
+        "atk": 50,
+        "def": 60,
+        "spa": 120,
+        "spd": 95,
+        "spe": 82
+      },
+      "weightkg": 8,
+      "abilities": {
+        "0": "Commander"
+      },
+      "baseSpecies": "Tatsugiri"
+    },
+    "greninjabond": {
+      "kind": "Species",
+      "id": "greninjabond",
+      "name": "Greninja-Bond",
+      "types": [
+        "Water",
+        "Dark"
+      ],
+      "baseStats": {
+        "hp": 72,
+        "atk": 95,
+        "def": 67,
+        "spa": 103,
+        "spd": 71,
+        "spe": 122
+      },
+      "weightkg": 40,
+      "abilities": {
+        "0": "Battle Bond"
+      },
+      "gender": "M",
+      "baseSpecies": "Greninja"
+    },
+    "heatran": {
+      "kind": "Species",
+      "id": "heatran",
+      "name": "Heatran",
+      "types": [
+        "Fire",
+        "Steel"
+      ],
+      "baseStats": {
+        "hp": 91,
+        "atk": 90,
+        "def": 106,
+        "spa": 130,
+        "spd": 106,
+        "spe": 77
+      },
+      "weightkg": 430,
+      "abilities": {
+        "0": "Flash Fire"
+      },
+      "otherFormes": [
+        "Heatran-Mega"
+      ]
+    },
+    "heatranmega": {
+      "kind": "Species",
+      "id": "heatranmega",
+      "name": "Heatran-Mega",
+      "types": [
+        "Fire",
+        "Steel"
+      ],
+      "baseStats": {
+        "hp": 91,
+        "atk": 120,
+        "def": 106,
+        "spa": 175,
+        "spd": 141,
+        "spe": 67
+      },
+      "weightkg": 570,
+      "abilities": {
+        "0": "Water Compaction"
+      },
+      "baseSpecies": "Heatran"
+    },
+    "latias": {
+      "kind": "Species",
+      "id": "latias",
+      "name": "Latias",
+      "types": [
+        "Dragon",
+        "Psychic"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 80,
+        "def": 90,
+        "spa": 110,
+        "spd": 130,
+        "spe": 110
+      },
+      "weightkg": 40,
+      "abilities": {
+        "0": "Levitate"
+      },
+      "gender": "F",
+      "otherFormes": [
+        "Latias-Mega"
+      ]
+    },
+    "latiasmega": {
+      "kind": "Species",
+      "id": "latiasmega",
+      "name": "Latias-Mega",
+      "types": [
+        "Dragon",
+        "Psychic"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 100,
+        "def": 120,
+        "spa": 140,
+        "spd": 150,
+        "spe": 110
+      },
+      "weightkg": 52,
+      "abilities": {
+        "0": "Levitate"
+      },
+      "gender": "F",
+      "baseSpecies": "Latias"
+    },
+    "latios": {
+      "kind": "Species",
+      "id": "latios",
+      "name": "Latios",
+      "types": [
+        "Dragon",
+        "Psychic"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 90,
+        "def": 80,
+        "spa": 130,
+        "spd": 110,
+        "spe": 110
+      },
+      "weightkg": 60,
+      "abilities": {
+        "0": "Levitate"
+      },
+      "gender": "M",
+      "otherFormes": [
+        "Latios-Mega"
+      ]
+    },
+    "latiosmega": {
+      "kind": "Species",
+      "id": "latiosmega",
+      "name": "Latios-Mega",
+      "types": [
+        "Dragon",
+        "Psychic"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 130,
+        "def": 100,
+        "spa": 160,
+        "spd": 120,
+        "spe": 110
+      },
+      "weightkg": 70,
+      "abilities": {
+        "0": "Levitate"
+      },
+      "gender": "M",
+      "baseSpecies": "Latios"
+    },
+    "regirock": {
+      "kind": "Species",
+      "id": "regirock",
+      "name": "Regirock",
+      "types": [
+        "Rock"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 100,
+        "def": 200,
+        "spa": 50,
+        "spd": 100,
+        "spe": 50
+      },
+      "weightkg": 230,
+      "abilities": {
+        "0": "Clear Body"
+      },
+      "gender": "N"
+    },
+    "regice": {
+      "kind": "Species",
+      "id": "regice",
+      "name": "Regice",
+      "types": [
+        "Ice"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 50,
+        "def": 100,
+        "spa": 100,
+        "spd": 200,
+        "spe": 50
+      },
+      "weightkg": 175,
+      "abilities": {
+        "0": "Clear Body"
+      },
+      "gender": "N"
+    },
+    "registeel": {
+      "kind": "Species",
+      "id": "registeel",
+      "name": "Registeel",
+      "types": [
+        "Steel"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 75,
+        "def": 150,
+        "spa": 75,
+        "spd": 150,
+        "spe": 50
+      },
+      "weightkg": 205,
+      "abilities": {
+        "0": "Clear Body"
+      },
+      "gender": "N"
+    },
+    "regigigas": {
+      "kind": "Species",
+      "id": "regigigas",
+      "name": "Regigigas",
+      "types": [
+        "Normal"
+      ],
+      "baseStats": {
+        "hp": 110,
+        "atk": 160,
+        "def": 110,
+        "spa": 80,
+        "spd": 110,
+        "spe": 100
+      },
+      "weightkg": 420,
+      "abilities": {
+        "0": "Slow Start"
+      },
+      "gender": "N"
+    },
+    "regieleki": {
+      "kind": "Species",
+      "id": "regieleki",
+      "name": "Regieleki",
+      "types": [
+        "Electric"
+      ],
+      "baseStats": {
+        "hp": 80,
+        "atk": 100,
+        "def": 50,
+        "spa": 100,
+        "spd": 50,
+        "spe": 200
+      },
+      "weightkg": 145,
+      "abilities": {
+        "0": "Transistor"
+      },
+      "gender": "N"
+    },
+    "regidrago": {
+      "kind": "Species",
+      "id": "regidrago",
+      "name": "Regidrago",
+      "types": [
+        "Dragon"
+      ],
+      "baseStats": {
+        "hp": 200,
+        "atk": 100,
+        "def": 50,
+        "spa": 100,
+        "spd": 50,
+        "spe": 80
+      },
+      "weightkg": 200,
+      "abilities": {
+        "0": "Dragon's Maw"
+      },
+      "gender": "N"
+    },
+    "cobalion": {
+      "kind": "Species",
+      "id": "cobalion",
+      "name": "Cobalion",
+      "types": [
+        "Steel",
+        "Fighting"
+      ],
+      "baseStats": {
+        "hp": 91,
+        "atk": 90,
+        "def": 129,
+        "spa": 90,
+        "spd": 72,
+        "spe": 108
+      },
+      "weightkg": 250,
+      "abilities": {
+        "0": "Justified"
+      },
+      "gender": "N"
+    },
+    "terrakion": {
+      "kind": "Species",
+      "id": "terrakion",
+      "name": "Terrakion",
+      "types": [
+        "Rock",
+        "Fighting"
+      ],
+      "baseStats": {
+        "hp": 91,
+        "atk": 129,
+        "def": 90,
+        "spa": 72,
+        "spd": 90,
+        "spe": 108
+      },
+      "weightkg": 260,
+      "abilities": {
+        "0": "Justified"
+      },
+      "gender": "N"
+    },
+    "virizion": {
+      "kind": "Species",
+      "id": "virizion",
+      "name": "Virizion",
+      "types": [
+        "Grass",
+        "Fighting"
+      ],
+      "baseStats": {
+        "hp": 91,
+        "atk": 90,
+        "def": 72,
+        "spa": 90,
+        "spd": 129,
+        "spe": 108
+      },
+      "weightkg": 200,
+      "abilities": {
+        "0": "Justified"
+      },
+      "gender": "N"
+    },
+    "tatsugiricurlymega": {
+      "kind": "Species",
+      "id": "tatsugiricurlymega",
+      "name": "Tatsugiri-Curly-Mega",
+      "types": [
+        "Dragon",
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 68,
+        "atk": 65,
+        "def": 90,
+        "spa": 135,
+        "spd": 125,
+        "spe": 92
+      },
+      "weightkg": 24,
+      "abilities": {
+        "0": "Special Order"
+      },
+      "baseSpecies": "Tatsugiri"
+    },
+    "tatsugiridroopymega": {
+      "kind": "Species",
+      "id": "tatsugiridroopymega",
+      "name": "Tatsugiri-Droopy-Mega",
+      "types": [
+        "Dragon",
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 68,
+        "atk": 65,
+        "def": 90,
+        "spa": 135,
+        "spd": 125,
+        "spe": 92
+      },
+      "weightkg": 24,
+      "abilities": {
+        "0": "Special Order"
+      },
+      "baseSpecies": "Tatsugiri"
+    },
+    "tatsugiristretchymega": {
+      "kind": "Species",
+      "id": "tatsugiristretchymega",
+      "name": "Tatsugiri-Stretchy-Mega",
+      "types": [
+        "Dragon",
+        "Water"
+      ],
+      "baseStats": {
+        "hp": 68,
+        "atk": 65,
+        "def": 90,
+        "spa": 135,
+        "spd": 125,
+        "spe": 92
+      },
+      "weightkg": 24,
+      "abilities": {
+        "0": "Special Order"
+      },
+      "baseSpecies": "Tatsugiri"
+    }
+  },
+  "abilities": {
+    "thickfat": {
+      "kind": "Ability",
+      "id": "thickfat",
+      "name": "Thick Fat"
+    },
+    "owntempo": {
+      "kind": "Ability",
+      "id": "owntempo",
+      "name": "Own Tempo"
+    },
+    "gluttony": {
+      "kind": "Ability",
+      "id": "gluttony",
+      "name": "Gluttony"
+    },
+    "levitate": {
+      "kind": "Ability",
+      "id": "levitate",
+      "name": "Levitate"
+    },
+    "immunity": {
+      "kind": "Ability",
+      "id": "immunity",
+      "name": "Immunity"
+    },
+    "toxicboost": {
+      "kind": "Ability",
+      "id": "toxicboost",
+      "name": "Toxic Boost"
+    },
+    "shedskin": {
+      "kind": "Ability",
+      "id": "shedskin",
+      "name": "Shed Skin"
+    },
+    "infiltrator": {
+      "kind": "Ability",
+      "id": "infiltrator",
+      "name": "Infiltrator"
+    },
+    "colorchange": {
+      "kind": "Ability",
+      "id": "colorchange",
+      "name": "Color Change"
+    },
+    "protean": {
+      "kind": "Ability",
+      "id": "protean",
+      "name": "Protean"
+    },
+    "adaptability": {
+      "kind": "Ability",
+      "id": "adaptability",
+      "name": "Adaptability"
+    },
+    "download": {
+      "kind": "Ability",
+      "id": "download",
+      "name": "Download"
+    },
+    "analytic": {
+      "kind": "Ability",
+      "id": "analytic",
+      "name": "Analytic"
+    },
+    "unburden": {
+      "kind": "Ability",
+      "id": "unburden",
+      "name": "Unburden"
+    },
+    "poisontouch": {
+      "kind": "Ability",
+      "id": "poisontouch",
+      "name": "Poison Touch"
+    },
+    "prankster": {
+      "kind": "Ability",
+      "id": "prankster",
+      "name": "Prankster"
+    },
+    "scrappy": {
+      "kind": "Ability",
+      "id": "scrappy",
+      "name": "Scrappy"
+    },
+    "tangledfeet": {
+      "kind": "Ability",
+      "id": "tangledfeet",
+      "name": "Tangled Feet"
+    },
+    "costar": {
+      "kind": "Ability",
+      "id": "costar",
+      "name": "Costar"
+    },
+    "unaware": {
+      "kind": "Ability",
+      "id": "unaware",
+      "name": "Unaware"
+    },
+    "oblivious": {
+      "kind": "Ability",
+      "id": "oblivious",
+      "name": "Oblivious"
+    },
+    "waterveil": {
+      "kind": "Ability",
+      "id": "waterveil",
+      "name": "Water Veil"
+    },
+    "commander": {
+      "kind": "Ability",
+      "id": "commander",
+      "name": "Commander"
+    },
+    "stormdrain": {
+      "kind": "Ability",
+      "id": "stormdrain",
+      "name": "Storm Drain"
+    },
+    "battlebond": {
+      "kind": "Ability",
+      "id": "battlebond",
+      "name": "Battle Bond"
+    },
+    "flashfire": {
+      "kind": "Ability",
+      "id": "flashfire",
+      "name": "Flash Fire"
+    },
+    "flamebody": {
+      "kind": "Ability",
+      "id": "flamebody",
+      "name": "Flame Body"
+    },
+    "watercompaction": {
+      "kind": "Ability",
+      "id": "watercompaction",
+      "name": "Water Compaction"
+    },
+    "clearbody": {
+      "kind": "Ability",
+      "id": "clearbody",
+      "name": "Clear Body"
+    },
+    "sturdy": {
+      "kind": "Ability",
+      "id": "sturdy",
+      "name": "Sturdy"
+    },
+    "icebody": {
+      "kind": "Ability",
+      "id": "icebody",
+      "name": "Ice Body"
+    },
+    "lightmetal": {
+      "kind": "Ability",
+      "id": "lightmetal",
+      "name": "Light Metal"
+    },
+    "slowstart": {
+      "kind": "Ability",
+      "id": "slowstart",
+      "name": "Slow Start"
+    },
+    "transistor": {
+      "kind": "Ability",
+      "id": "transistor",
+      "name": "Transistor"
+    },
+    "dragonsmaw": {
+      "kind": "Ability",
+      "id": "dragonsmaw",
+      "name": "Dragon's Maw"
+    },
+    "justified": {
+      "kind": "Ability",
+      "id": "justified",
+      "name": "Justified"
+    },
+    "specialorder": {
+      "kind": "Ability",
+      "id": "specialorder",
+      "name": "Special Order"
+    }
+  },
+  "items": {
+    "choiceband": {
+      "kind": "Item",
+      "id": "choiceband",
+      "name": "Choice Band"
+    },
+    "choicespecs": {
+      "kind": "Item",
+      "id": "choicespecs",
+      "name": "Choice Specs"
+    },
+    "assaultvest": {
+      "kind": "Item",
+      "id": "assaultvest",
+      "name": "Assault Vest"
+    },
+    "toxicorb": {
+      "kind": "Item",
+      "id": "toxicorb",
+      "name": "Toxic Orb"
+    },
+    "flameorb": {
+      "kind": "Item",
+      "id": "flameorb",
+      "name": "Flame Orb"
+    },
+    "weaknesspolicy": {
+      "kind": "Item",
+      "id": "weaknesspolicy",
+      "name": "Weakness Policy"
+    },
+    "mirrorherb": {
+      "kind": "Item",
+      "id": "mirrorherb",
+      "name": "Mirror Herb"
+    },
+    "adrenalineorb": {
+      "kind": "Item",
+      "id": "adrenalineorb",
+      "name": "Adrenaline Orb"
+    },
+    "heatranite": {
+      "kind": "Item",
+      "id": "heatranite",
+      "name": "Heatranite"
+    },
+    "latiasite": {
+      "kind": "Item",
+      "id": "latiasite",
+      "name": "Latiasite"
+    },
+    "latiosite": {
+      "kind": "Item",
+      "id": "latiosite",
+      "name": "Latiosite"
+    },
+    "tatsugirinite": {
+      "kind": "Item",
+      "id": "tatsugirinite",
+      "name": "Tatsugirinite"
+    }
+  },
+  "moveNames": {
+    "allyswitch": "Ally Switch",
+    "amnesia": "Amnesia",
+    "belch": "Belch",
+    "bodypress": "Body Press",
+    "bodyslam": "Body Slam",
+    "bounce": "Bounce",
+    "brickbreak": "Brick Break",
+    "bulldoze": "Bulldoze",
+    "calmmind": "Calm Mind",
+    "chargebeam": "Charge Beam",
+    "chillingwater": "Chilling Water",
+    "confuseray": "Confuse Ray",
+    "dazzlinggleam": "Dazzling Gleam",
+    "dig": "Dig",
+    "drainpunch": "Drain Punch",
+    "earthpower": "Earth Power",
+    "encore": "Encore",
+    "endeavor": "Endeavor",
+    "endure": "Endure",
+    "energyball": "Energy Ball",
+    "expandingforce": "Expanding Force",
+    "extrasensory": "Extrasensory",
+    "facade": "Facade",
+    "firepunch": "Fire Punch",
+    "flashcannon": "Flash Cannon",
+    "fling": "Fling",
+    "focusblast": "Focus Blast",
+    "focuspunch": "Focus Punch",
+    "futuresight": "Future Sight",
+    "gigaimpact": "Giga Impact",
+    "grassknot": "Grass Knot",
+    "helpinghand": "Helping Hand",
+    "hyperbeam": "Hyper Beam",
+    "hypervoice": "Hyper Voice",
+    "hypnosis": "Hypnosis",
+    "icepunch": "Ice Punch",
+    "icywind": "Icy Wind",
+    "imprison": "Imprison",
+    "irontail": "Iron Tail",
+    "lightscreen": "Light Screen",
+    "lowkick": "Low Kick",
+    "lowsweep": "Low Sweep",
+    "lunge": "Lunge",
+    "mirrorcoat": "Mirror Coat",
+    "mudshot": "Mud Shot",
+    "mudslap": "Mud-Slap",
+    "nastyplot": "Nasty Plot",
+    "nightshade": "Night Shade",
+    "payback": "Payback",
+    "powergem": "Power Gem",
+    "protect": "Protect",
+    "psychic": "Psychic",
+    "psychicnoise": "Psychic Noise",
+    "psychicterrain": "Psychic Terrain",
+    "psychup": "Psych Up",
+    "psyshock": "Psyshock",
+    "raindance": "Rain Dance",
+    "reflect": "Reflect",
+    "rest": "Rest",
+    "round": "Round",
+    "seedbomb": "Seed Bomb",
+    "shadowball": "Shadow Ball",
+    "simplebeam": "Simple Beam",
+    "skillswap": "Skill Swap",
+    "sleeptalk": "Sleep Talk",
+    "snarl": "Snarl",
+    "snore": "Snore",
+    "snowscape": "Snowscape",
+    "stompingtantrum": "Stomping Tantrum",
+    "storedpower": "Stored Power",
+    "substitute": "Substitute",
+    "sunnyday": "Sunny Day",
+    "taunt": "Taunt",
+    "teeterdance": "Teeter Dance",
+    "thief": "Thief",
+    "thunderpunch": "Thunder Punch",
+    "thunderwave": "Thunder Wave",
+    "trailblaze": "Trailblaze",
+    "trick": "Trick",
+    "trickroom": "Trick Room",
+    "uproar": "Uproar",
+    "whirlwind": "Whirlwind",
+    "zenheadbutt": "Zen Headbutt",
+    "aerialace": "Aerial Ace",
+    "agility": "Agility",
+    "aircutter": "Air Cutter",
+    "airslash": "Air Slash",
+    "alluringvoice": "Alluring Voice",
+    "attract": "Attract",
+    "bite": "Bite",
+    "boomburst": "Boomburst",
+    "breakingswipe": "Breaking Swipe",
+    "brutalswing": "Brutal Swing",
+    "bugbite": "Bug Bite",
+    "bugbuzz": "Bug Buzz",
+    "crunch": "Crunch",
+    "doubleedge": "Double-Edge",
+    "dracometeor": "Draco Meteor",
+    "dragoncheer": "Dragon Cheer",
+    "dragonclaw": "Dragon Claw",
+    "dragondance": "Dragon Dance",
+    "dragonpulse": "Dragon Pulse",
+    "dragonrush": "Dragon Rush",
+    "dragontail": "Dragon Tail",
+    "dualwingbeat": "Dual Wingbeat",
+    "earthquake": "Earthquake",
+    "feint": "Feint",
+    "fireblast": "Fire Blast",
+    "firespin": "Fire Spin",
+    "firstimpression": "First Impression",
+    "fissure": "Fissure",
+    "flail": "Flail",
+    "flamethrower": "Flamethrower",
+    "fly": "Fly",
+    "focusenergy": "Focus Energy",
+    "gigadrain": "Giga Drain",
+    "heatwave": "Heat Wave",
+    "megakick": "Mega Kick",
+    "outrage": "Outrage",
+    "quickattack": "Quick Attack",
+    "rockslide": "Rock Slide",
+    "rocktomb": "Rock Tomb",
+    "roost": "Roost",
+    "sandstorm": "Sandstorm",
+    "sandtomb": "Sand Tomb",
+    "scaleshot": "Scale Shot",
+    "scorchingsands": "Scorching Sands",
+    "screech": "Screech",
+    "solarbeam": "Solar Beam",
+    "stealthrock": "Stealth Rock",
+    "steelwing": "Steel Wing",
+    "stoneedge": "Stone Edge",
+    "strugglebug": "Struggle Bug",
+    "superpower": "Superpower",
+    "tailwind": "Tailwind",
+    "throatchop": "Throat Chop",
+    "uturn": "U-turn",
+    "vacuumwave": "Vacuum Wave",
+    "aurasphere": "Aura Sphere",
+    "batonpass": "Baton Pass",
+    "bellydrum": "Belly Drum",
+    "blizzard": "Blizzard",
+    "closecombat": "Close Combat",
+    "counter": "Counter",
+    "crushclaw": "Crush Claw",
+    "curse": "Curse",
+    "detect": "Detect",
+    "disable": "Disable",
+    "doublehit": "Double Hit",
+    "fakeout": "Fake Out",
+    "finalgambit": "Final Gambit",
+    "gunkshot": "Gunk Shot",
+    "icebeam": "Ice Beam",
+    "knockoff": "Knock Off",
+    "nightslash": "Night Slash",
+    "poisonjab": "Poison Jab",
+    "powertrip": "Power Trip",
+    "quickguard": "Quick Guard",
+    "reversal": "Reversal",
+    "roar": "Roar",
+    "shadowclaw": "Shadow Claw",
+    "slash": "Slash",
+    "surf": "Surf",
+    "switcheroo": "Switcheroo",
+    "swordsdance": "Swords Dance",
+    "thunder": "Thunder",
+    "thunderbolt": "Thunderbolt",
+    "upperhand": "Upper Hand",
+    "xscissor": "X-Scissor",
+    "acidspray": "Acid Spray",
+    "assurance": "Assurance",
+    "coil": "Coil",
+    "darkpulse": "Dark Pulse",
+    "firefang": "Fire Fang",
+    "gastroacid": "Gastro Acid",
+    "glare": "Glare",
+    "haze": "Haze",
+    "icefang": "Ice Fang",
+    "ironhead": "Iron Head",
+    "lashout": "Lash Out",
+    "poisonfang": "Poison Fang",
+    "pounce": "Pounce",
+    "powerwhip": "Power Whip",
+    "psychicfangs": "Psychic Fangs",
+    "scaryface": "Scary Face",
+    "skittersmack": "Skitter Smack",
+    "sludgebomb": "Sludge Bomb",
+    "sludgewave": "Sludge Wave",
+    "spitup": "Spit Up",
+    "stockpile": "Stockpile",
+    "swagger": "Swagger",
+    "swallow": "Swallow",
+    "thunderfang": "Thunder Fang",
+    "toxic": "Toxic",
+    "venoshock": "Venoshock",
+    "wrap": "Wrap",
+    "ancientpower": "Ancient Power",
+    "bind": "Bind",
+    "foulplay": "Foul Play",
+    "shadowsneak": "Shadow Sneak",
+    "suckerpunch": "Sucker Punch",
+    "wonderroom": "Wonder Room",
+    "charge": "Charge",
+    "conversion": "Conversion",
+    "conversion2": "Conversion 2",
+    "discharge": "Discharge",
+    "eerieimpulse": "Eerie Impulse",
+    "electroweb": "Electroweb",
+    "gravity": "Gravity",
+    "guardswap": "Guard Swap",
+    "lockon": "Lock-On",
+    "magnetrise": "Magnet Rise",
+    "metalsound": "Metal Sound",
+    "powerswap": "Power Swap",
+    "recover": "Recover",
+    "recycle": "Recycle",
+    "selfdestruct": "Self-Destruct",
+    "speedswap": "Speed Swap",
+    "triattack": "Tri Attack",
+    "voltswitch": "Volt Switch",
+    "zapcannon": "Zap Cannon",
+    "acidarmor": "Acid Armor",
+    "acrobatics": "Acrobatics",
+    "auroraveil": "Aurora Veil",
+    "avalanche": "Avalanche",
+    "explosion": "Explosion",
+    "freezedry": "Freeze-Dry",
+    "frostbreath": "Frost Breath",
+    "iceshard": "Ice Shard",
+    "icespinner": "Ice Spinner",
+    "iciclespear": "Icicle Spear",
+    "irondefense": "Iron Defense",
+    "rapidspin": "Rapid Spin",
+    "sheercold": "Sheer Cold",
+    "tripleaxel": "Triple Axel",
+    "waterpulse": "Water Pulse",
+    "copycat": "Copycat",
+    "crosspoison": "Cross Poison",
+    "doodle": "Doodle",
+    "flatter": "Flatter",
+    "partingshot": "Parting Shot",
+    "superfang": "Super Fang",
+    "toxicspikes": "Toxic Spikes",
+    "bravebird": "Brave Bird",
+    "bulkup": "Bulk Up",
+    "doubleteam": "Double Team",
+    "featherdance": "Feather Dance",
+    "hurricane": "Hurricane",
+    "liquidation": "Liquidation",
+    "skyattack": "Sky Attack",
+    "wideguard": "Wide Guard",
+    "aquatail": "Aqua Tail",
+    "dive": "Dive",
+    "heavyslam": "Heavy Slam",
+    "hydropump": "Hydro Pump",
+    "nobleroar": "Noble Roar",
+    "orderup": "Order Up",
+    "soak": "Soak",
+    "thrash": "Thrash",
+    "tickle": "Tickle",
+    "waterfall": "Waterfall",
+    "wavecrash": "Wave Crash",
+    "memento": "Memento",
+    "muddywater": "Muddy Water",
+    "whirlpool": "Whirlpool",
+    "flipturn": "Flip Turn",
+    "hydrocannon": "Hydro Cannon",
+    "roleplay": "Role Play",
+    "smackdown": "Smack Down",
+    "spikes": "Spikes",
+    "watershuriken": "Water Shuriken",
+    "weatherball": "Weather Ball",
+    "burningjealousy": "Burning Jealousy",
+    "flamecharge": "Flame Charge",
+    "flareblitz": "Flare Blitz",
+    "hardpress": "Hard Press",
+    "heatcrash": "Heat Crash",
+    "lavaplume": "Lava Plume",
+    "magmastorm": "Magma Storm",
+    "overheat": "Overheat",
+    "rockblast": "Rock Blast",
+    "steelbeam": "Steel Beam",
+    "willowisp": "Will-O-Wisp",
+    "charm": "Charm",
+    "drainingkiss": "Draining Kiss",
+    "guardsplit": "Guard Split",
+    "healingwish": "Healing Wish",
+    "healpulse": "Heal Pulse",
+    "magicroom": "Magic Room",
+    "mistball": "Mist Ball",
+    "mysticalfire": "Mystical Fire",
+    "psychocut": "Psycho Cut",
+    "reflecttype": "Reflect Type",
+    "safeguard": "Safeguard",
+    "wish": "Wish",
+    "lusterpurge": "Luster Purge",
+    "powersplit": "Power Split",
+    "hammerarm": "Hammer Arm",
+    "meteorbeam": "Meteor Beam",
+    "metalburst": "Metal Burst",
+    "steelroller": "Steel Roller",
+    "crushgrip": "Crush Grip",
+    "darkestlariat": "Darkest Lariat",
+    "highhorsepower": "High Horsepower",
+    "terrainpulse": "Terrain Pulse",
+    "electricterrain": "Electric Terrain",
+    "electroball": "Electro Ball",
+    "extremespeed": "Extreme Speed",
+    "risingvoltage": "Rising Voltage",
+    "supercellslam": "Supercell Slam",
+    "thundercage": "Thunder Cage",
+    "wildcharge": "Wild Charge",
+    "dragonenergy": "Dragon Energy",
+    "coaching": "Coaching",
+    "megahorn": "Megahorn",
+    "sacredsword": "Sacred Sword",
+    "smartstrike": "Smart Strike",
+    "headsmash": "Head Smash",
+    "bulletseed": "Bullet Seed",
+    "grassyglide": "Grassy Glide",
+    "hornleech": "Horn Leech",
+    "leafblade": "Leaf Blade",
+    "leafstorm": "Leaf Storm",
+    "solarblade": "Solar Blade",
+    "synthesis": "Synthesis"
+  },
+  "moveOverrides": {
+    "anchorshot": {
+      "basePower": 90
+    },
+    "appleacid": {
+      "basePower": 90
+    },
+    "beakblast": {
+      "basePower": 120
+    },
+    "boltbeak": {
+      "basePower": 80
+    },
+    "bonerush": {
+      "basePower": 30
+    },
+    "crushclaw": {
+      "flags": {
+        "contact": 1,
+        "protect": 1,
+        "mirror": 1,
+        "metronome": 1,
+        "slicing": 1
+      }
+    },
+    "direclaw": {
+      "flags": {
+        "contact": 1,
+        "protect": 1,
+        "mirror": 1,
+        "metronome": 1,
+        "slicing": 1
+      },
+      "secondaries": true
+    },
+    "doubleshock": {
+      "flags": {
+        "contact": 1,
+        "protect": 1,
+        "mirror": 1,
+        "punch": 1
+      }
+    },
+    "dragoncheer": {
+      "flags": {
+        "bypasssub": 1,
+        "allyanim": 1,
+        "metronome": 1,
+        "sound": 1
+      }
+    },
+    "dragonclaw": {
+      "flags": {
+        "contact": 1,
+        "protect": 1,
+        "mirror": 1,
+        "metronome": 1,
+        "slicing": 1
+      }
+    },
+    "firelash": {
+      "basePower": 90
+    },
+    "firstimpression": {
+      "basePower": 100
+    },
+    "fishiousrend": {
+      "basePower": 80
+    },
+    "freezedry": {
+      "secondaries": false
+    },
+    "geargrind": {
+      "basePower": 60
+    },
+    "gravapple": {
+      "basePower": 90
+    },
+    "growth": {
+      "type": "Grass"
+    },
+    "howl": {
+      "flags": {
+        "snatch": 1,
+        "sound": 1,
+        "bypasssub": 1,
+        "metronome": 1
+      }
+    },
+    "infernalparade": {
+      "basePower": 65
+    },
+    "ironhead": {
+      "secondaries": true
+    },
+    "meteorassault": {
+      "basePower": 170
+    },
+    "milkdrink": {
+      "target": "adjacentAllyOrSelf"
+    },
+    "moonblast": {
+      "secondaries": true
+    },
+    "mountaingale": {
+      "basePower": 120
+    },
+    "nightdaze": {
+      "basePower": 90
+    },
+    "psyshieldbash": {
+      "basePower": 90
+    },
+    "rockslide": {
+      "secondaries": true
+    },
+    "shadowclaw": {
+      "flags": {
+        "contact": 1,
+        "protect": 1,
+        "mirror": 1,
+        "metronome": 1,
+        "slicing": 1
+      }
+    },
+    "slash": {
+      "basePower": 80
+    },
+    "snaptrap": {
+      "type": "Steel"
+    },
+    "snipeshot": {
+      "basePower": 85
+    },
+    "spiritshackle": {
+      "basePower": 90
+    },
+    "tropkick": {
+      "basePower": 85
+    }
+  }
+}
