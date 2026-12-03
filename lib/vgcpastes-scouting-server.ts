@@ -50,6 +50,8 @@ export async function loadVgcPastesFormat(
   const cached = cache.get(format.id);
   if (!options.force && cached && cached.expiresAt > now) return cached;
 
+  // No verified M-D tab yet: return an empty current corpus, never an old tab.
+  if (!format.gid) return { format, teams: [], fetchedAt: new Date(now).toISOString(), expiresAt: now };
   const fetcher = options.fetcher ?? fetch;
   const response = await fetcher(buildVgcPastesCsvUrl(format), {
     headers: { accept: "text/csv,text/plain;q=0.9,*/*;q=0.1" },
