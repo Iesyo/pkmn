@@ -147,8 +147,8 @@ test("ships the complete M-C legality delta and rejects a regressive snapshot", 
   assert.equal(snapshot.metadata.regulation, CHAMPIONS_REGULATION);
   assert.equal(snapshot.metadata.schema, SHOWDOWN_SNAPSHOT_SCHEMA);
   assert.match(snapshot.metadata.sourceRevision, /^[a-f0-9]{40}$/);
-  assert.equal(snapshot.formats.champions.length, 351);
-  assert.equal(snapshot.itemFormats.champions.length, 166);
+  assert.equal(snapshot.formats.champions.length, snapshot.metadata.regulation === "M-D" ? 383 : 351);
+  assert.equal(snapshot.itemFormats.champions.length, snapshot.metadata.regulation === "M-D" ? 178 : 166);
   assert.ok(CHAMPIONS_REQUIRED_SPECIES_IDS.every((id) => snapshot.formats.champions.includes(id)));
   assert.ok(CHAMPIONS_REQUIRED_ITEM_IDS.every((id) => snapshot.itemFormats.champions.includes(id)));
   assert.deepEqual(snapshot.species.golisopodmega.championsOverride.abilities, { 0: "Tough Claws" });
