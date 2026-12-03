@@ -1,3 +1,8 @@
+import { CHAMPIONS_REGULATION as ACTIVE_REGULATION, CHAMPIONS_REGULATION_CACHE_ID } from "../lib/champions-regulation.mjs";
+const ACTIVE_FORMAT_ID = "champions-" + CHAMPIONS_REGULATION_CACHE_ID;
+const ACTIVE_LABEL = "Champions " + ACTIVE_REGULATION;
+const MB_WEIGHT = ACTIVE_REGULATION === "M-D" ? 0.45 : 0.65;
+const MA_WEIGHT = ACTIVE_REGULATION === "M-D" ? 0.30 : 0.45;
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
@@ -66,8 +71,8 @@ function corpusTeam(id, pokemon, overrides = {}) {
     dateShared: "13 Sep 2026",
     pokepasteUrl: "",
     pokemon,
-    formatId: "champions-m-c",
-    formatLabel: "Champions M-C",
+    formatId: ACTIVE_FORMAT_ID,
+    formatLabel: ACTIVE_LABEL,
     regulationWeight: 1,
     historical: false,
     setEvidenceEligible: true,
@@ -77,8 +82,8 @@ function corpusTeam(id, pokemon, overrides = {}) {
 
 function historicalCorpusTeam(id, pokemon, formatId = "champions-m-b", overrides = {}) {
   const formats = {
-    "champions-m-b": { formatLabel: "Champions M-B", regulationWeight: 0.65, setEvidenceEligible: true },
-    "champions-m-a": { formatLabel: "Champions M-A", regulationWeight: 0.45, setEvidenceEligible: true },
+    "champions-m-b": { formatLabel: "Champions M-B", regulationWeight: MB_WEIGHT, setEvidenceEligible: true },
+    "champions-m-a": { formatLabel: "Champions M-A", regulationWeight: MA_WEIGHT, setEvidenceEligible: true },
     "sv-regulation-i": { formatLabel: "SV Regulation I", regulationWeight: 0.2, setEvidenceEligible: false },
   };
   return corpusTeam(id, pokemon, {
@@ -110,8 +115,8 @@ function pasteEvidenceTeam(id, sets, overrides = {}) {
     rank: "Top 8",
     pokepasteUrl: `https://pokepast.es/${id.toLowerCase().replace(/[^a-z0-9]/g, "").padEnd(8, "0")}`,
     pokemon: sets.map((pokemon) => pokemon.species),
-    formatId: "champions-m-c",
-    formatLabel: "Champions M-C",
+    formatId: ACTIVE_FORMAT_ID,
+    formatLabel: ACTIVE_LABEL,
     regulationWeight: 1,
     historical: false,
     setEvidenceEligible: true,
@@ -140,7 +145,7 @@ test("builds a bounded, validated M-C corpus contract", async () => {
     id: "private-1",
     name: "Practice rival",
     creator: "Local player",
-    format: "Champions M-C",
+    format: ACTIVE_LABEL,
     sourceUrl: "",
     sourceLabel: "Manual",
     notes: "",
@@ -155,7 +160,7 @@ test("builds a bounded, validated M-C corpus contract", async () => {
   };
   const response = buildWarRoomCorpusResponse(VGCPASTES_FORMATS[0], [sourceTeam], "2026-09-13T10:00:00.000Z", [savedPaste, duplicatedPublicPaste]);
 
-  assert.equal(response.regulation, "M-C");
+  assert.equal(response.regulation, ACTIVE_REGULATION);
   assert.equal(response.totalTeams, 2);
   assert.equal(response.publicTeamCount, 1);
   assert.equal(response.vgcPastesTeamCount, 1);
@@ -182,17 +187,17 @@ test("keeps weighted historical regulations separate from the current M-C corpus
   const ma = { ...corpusTeam("ma", ["Rillaboom", "Pelipper", "Dragonite", "Indeedee-F", "Sneasler", "Farigiraf"]), pokepasteUrl: "https://pokepast.es/cccccccccccccccc" };
   const svi = { ...corpusTeam("svi", ["Rillaboom", "Urshifu-Rapid-Strike", "Flutter Mane", "Incineroar", "Amoonguss", "Ogerpon-Wellspring"]), pokepasteUrl: "https://pokepast.es/dddddddddddddddd" };
   const historicalSources = [
-    { format: VGCPASTES_FORMATS[1], teams: [duplicatedOld, mb], fetchedAt: "2026-09-13T09:00:00.000Z" },
-    { format: VGCPASTES_FORMATS[2], teams: [ma], fetchedAt: "2026-09-13T09:00:00.000Z" },
-    { format: VGCPASTES_FORMATS[3], teams: [svi], fetchedAt: "2026-09-13T09:00:00.000Z" },
+    { format: VGCPASTES_FORMATS.find(f => f.id === "champions-m-b"), teams: [duplicatedOld, mb], fetchedAt: "2026-09-13T09:00:00.000Z" },
+    { format: VGCPASTES_FORMATS.find(f => f.id === "champions-m-a"), teams: [ma], fetchedAt: "2026-09-13T09:00:00.000Z" },
+    { format: VGCPASTES_FORMATS.find(f => f.id.startsWith("sv-")), teams: [svi], fetchedAt: "2026-09-13T09:00:00.000Z" },
   ];
   const response = buildWarRoomCorpusResponse(VGCPASTES_FORMATS[0], [current], "2026-09-13T10:00:00.000Z", [], null, historicalSources);
 
   assert.equal(response.totalTeams, 1, "historical teams must not change current-meta counts");
   assert.equal(response.historicalTeamCount, 3);
   assert.deepEqual(response.historicalFormats.map((entry) => [entry.formatId, entry.regulationWeight]), [
-    ["champions-m-b", 0.65],
-    ["champions-m-a", 0.45],
+    ["champions-m-b", MB_WEIGHT],
+    ["champions-m-a", MA_WEIGHT],
     ["sv-regulation-i", 0.2],
   ]);
   assert.ok(response.teams.every((team) => !team.historical && team.regulationWeight === 1));
@@ -214,7 +219,7 @@ test("gives a current-regulation tournament paste precedence over a duplicated V
     pokepasteUrl: url,
   };
   const tournamentSnapshot = {
-    regulation: "M-C",
+    regulation: ACTIVE_REGULATION,
     generatedAt: "2026-09-13T10:00:00.000Z",
     tournaments: [{
       id: "event-1",
@@ -362,7 +367,7 @@ test("audits legality, frequent threats, recurring cores and structural gaps wit
   const savedReference = corpusTeam("saved-local", ["Kyogre", "Tornadus", "Pelipper", "Flutter Mane", "Amoonguss", "Rillaboom"], { source: "scouting-library", savedPasteId: "local" });
   const result = auditTeam(team, [...corpus(), savedReference], snapshot, { teamFormat: "champions" });
 
-  assert.equal(result.regulation, "M-C");
+  assert.equal(result.regulation, ACTIVE_REGULATION);
   assert.ok(result.legality.issues.some((issue) => issue.id === "item-clause-leftovers"));
   assert.ok(result.legality.issues.some((issue) => issue.id === "stats-set-1"));
   assert.ok(result.threats.some((threat) => threat.species === "Kyogre"));
@@ -419,7 +424,7 @@ test("keeps locked identities, searches real partners and labels Battle Data as 
   const meta = {
     pokemon: "Charizard",
     format: "Doubles",
-    regulation: "M-C",
+    regulation: ACTIVE_REGULATION,
     season: "Current",
     retrievedAt: "2026-09-13T10:00:00.000Z",
     stale: false,
@@ -479,7 +484,7 @@ test("prefers a complete observed paste set over a Battle Data composite", async
   const meta = {
     pokemon: "Charizard",
     format: "Doubles",
-    regulation: "M-C",
+    regulation: ACTIVE_REGULATION,
     season: "Current",
     retrievedAt: "2026-09-13T10:00:00.000Z",
     stale: false,
@@ -523,7 +528,7 @@ test("uses a current M-C set before a higher-scored historical set", async () =>
   const historicalEvidence = pasteEvidenceTeam("mb-set", [historicalObserved, ...team.slice(1)], {
     formatId: "champions-m-b",
     formatLabel: "Champions M-B",
-    regulationWeight: 0.65,
+    regulationWeight: MB_WEIGHT,
     historical: true,
     setEvidenceEligible: true,
     quality: 100,
@@ -534,7 +539,7 @@ test("uses a current M-C set before a higher-scored historical set", async () =>
   assert.ok(suggestion);
   assert.equal(suggestion.source.teamId, "mc-set");
   assert.equal(suggestion.source.historical, false);
-  assert.equal(suggestion.source.formatLabel, "Champions M-C");
+  assert.equal(suggestion.source.formatLabel, ACTIVE_LABEL);
   assert.equal(suggestion.proposal.item, "Sitrus Berry");
 });
 
@@ -551,7 +556,7 @@ test("uses Battle Data only to patch fields absent from an observed paste", asyn
   const meta = {
     pokemon: "Charizard",
     format: "Doubles",
-    regulation: "M-C",
+    regulation: ACTIVE_REGULATION,
     season: "Current",
     retrievedAt: "2026-09-13T10:00:00.000Z",
     stale: false,
@@ -934,7 +939,7 @@ test("preserves individual fields and move slots while building a legal set prop
   const meta = {
     pokemon: "Charizard",
     format: "Doubles",
-    regulation: "M-C",
+    regulation: ACTIVE_REGULATION,
     season: "Current",
     retrievedAt: "2026-09-13T10:00:00.000Z",
     stale: false,
@@ -1012,7 +1017,7 @@ test("does not emit an empty proposal when every set field is locked", async () 
   const meta = {
     pokemon: "Charizard",
     format: "Doubles",
-    regulation: "M-C",
+    regulation: ACTIVE_REGULATION,
     season: "Current",
     retrievedAt: "2026-09-13T10:00:00.000Z",
     stale: false,
@@ -1093,8 +1098,8 @@ test("exposes War Room as a top-level dashboard section, separate from Scouting"
   assert.match(warRoom, /Armando set viable/);
   assert.match(warRoom, /Corpus ampliado/);
   assert.match(warRoom, /Encaje \{member\.score\}\/100/);
-  assert.match(warRoom, /coaparición en M-C → relación histórica ponderada → frecuencia general en M-C/);
-  assert.match(warRoom, /La legalidad de M-C se valida antes de mostrar cada tarjeta/);
+  assert.match(warRoom, /coaparición en .*relación histórica ponderada.*frecuencia general en/);
+  assert.match(warRoom, /La legalidad de .* se valida antes de mostrar cada tarjeta/);
   assert.match(warRoom, /Histórico ·/);
   assert.match(warRoom, /historicalCorpus: resources\.corpus\.historicalTeams/);
   assert.match(warRoom, /applyWarRoomSetSuggestion/);
