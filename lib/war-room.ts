@@ -32,6 +32,7 @@ import type {
 } from "./war-room-paste-evidence";
 import {
   WAR_ROOM_CURRENT_FORMAT_ID,
+  WAR_ROOM_REGULATION_EVIDENCE,
   getWarRoomRegulationEvidence,
   inferWarRoomRegulationEvidence,
 } from "./war-room-regulations";
@@ -1023,7 +1024,7 @@ export function buildWarRoomCorpusResponse(
   tournamentSnapshot?: TournamentScoutingResponse | null,
   historicalSources: readonly WarRoomHistoricalCorpusSource[] = [],
 ): WarRoomCorpusResponse {
-  if (format.id !== WAR_ROOM_FORMAT_ID) throw new Error("War Room solo admite la regulación vigente M-C");
+  if (format.id !== WAR_ROOM_FORMAT_ID) throw new Error(`War Room solo admite la regulación vigente ${CHAMPIONS_REGULATION}`);
   if (teams.length > MAX_WAR_ROOM_CORPUS_TEAMS) throw new Error("El corpus público de War Room supera el límite seguro");
   const currentRegulation = getWarRoomRegulationEvidence(WAR_ROOM_FORMAT_ID);
   if (!currentRegulation) throw new Error("No existe configuración para la regulación vigente");
@@ -2345,7 +2346,7 @@ function memberSuggestions(
       const regulation = getWarRoomRegulationEvidence(entry.formatId || WAR_ROOM_FORMAT_ID);
       const regulationWeight = regulation?.regulationWeight ?? 1;
       const evidenceWeight = sourceWeight(entry) * regulationWeight;
-      const regulationLabel = regulation?.shortLabel ?? "M-C";
+      const regulationLabel = regulation?.shortLabel ?? CHAMPIONS_REGULATION;
       const seen = new Set<string>();
       for (const observedAs of entry.pokemon) {
         const species = baseSpeciesLabel(observedAs);
@@ -2395,7 +2396,7 @@ function memberSuggestions(
       }
     }
   };
-  // M-C is authoritative. Historical teams can contribute only comparable
+  // The active regulation is authoritative. Historical teams can contribute only comparable
   // partner relationships; current global frequency fills any remaining cards.
   collectCandidates(pool, "current-core");
   collectCandidates(historicalPool, "historical-core");
@@ -2468,12 +2469,12 @@ function memberSuggestions(
         : maxCorpusAppearances);
     const historicalRegulations = [...candidate.regulations];
     const persistence = historicalRegulations.length / 3;
-    const sortedHistoricalRegulations = historicalRegulations.sort((left, right) => ["M-B", "M-A", "SV-I"].indexOf(left) - ["M-B", "M-A", "SV-I"].indexOf(right));
+    const sortedHistoricalRegulations = historicalRegulations.sort((left, right) => WAR_ROOM_REGULATION_EVIDENCE.findIndex(entry => entry.shortLabel === left) - WAR_ROOM_REGULATION_EVIDENCE.findIndex(entry => entry.shortLabel === right));
     const evidenceRegulations = evidenceMode === "core"
-      ? ["M-C", ...sortedHistoricalRegulations]
+      ? [CHAMPIONS_REGULATION, ...sortedHistoricalRegulations]
       : evidenceMode === "historical"
         ? sortedHistoricalRegulations
-        : ["M-C"];
+        : [CHAMPIONS_REGULATION];
     return replacements.map(({ removed, delta, next }) => {
       const patchedTypes = POKEMON_TYPES.filter((type) => {
         const beforeWeak = teamProfiles.filter((entry) => defensiveMultiplier(type, entry) > 1).length;
@@ -2506,14 +2507,14 @@ function memberSuggestions(
         historicalAppearances: candidate.historicalCoreAppearances,
         reasons: [
           evidenceMode === "core"
-            ? `Aparece junto al core en ${candidate.currentCoreAppearances}/${pool.length} equipos M-C comparables${historicalRegulations.length ? ` y persiste en ${historicalRegulations.join(", ")}` : ""}.`
+            ? `Aparece junto al core en ${candidate.currentCoreAppearances}/${pool.length} equipos ${CHAMPIONS_REGULATION} comparables${historicalRegulations.length ? ` y persiste en ${historicalRegulations.join(", ")}` : ""}.`
             : evidenceMode === "historical"
-              ? `La relación con el core aparece en ${candidate.historicalCoreAppearances}/${historicalPool.length} equipos históricos (${historicalRegulations.join(", ")}); se pondera por antigüedad y solo pasa si la especie es legal en M-C.`
-              : `El lote del core se agotó; aparece en ${candidate.currentCorpusAppearances}/${corpus.length} equipos M-C del corpus ampliado.`,
+              ? `La relación con el core aparece en ${candidate.historicalCoreAppearances}/${historicalPool.length} equipos históricos (${historicalRegulations.join(", ")}); se pondera por antigüedad y solo pasa si la especie es legal en ${CHAMPIONS_REGULATION}.`
+              : `El lote del core se agotó; aparece en ${candidate.currentCorpusAppearances}/${corpus.length} equipos ${CHAMPIONS_REGULATION} del corpus ampliado.`,
           delta > 0 ? `Reduce el desequilibrio defensivo al reemplazar a ${replacementLabel}.` : `La prueba estructural para este hueco no garantiza una mejora defensiva al reemplazar a ${replacementLabel}.`,
-          patchedTypes.length ? `Mejora el balance frente a ${patchedTypes.slice(0, 4).join(", ")}.` : evidenceMode === "expanded" ? "Se propone por frecuencia M-C y encaje estructural; no por coaparición directa con el core." : "Su valor procede de coaparición; no corrige una debilidad de tipos directa.",
+          patchedTypes.length ? `Mejora el balance frente a ${patchedTypes.slice(0, 4).join(", ")}.` : evidenceMode === "expanded" ? `Se propone por frecuencia ${CHAMPIONS_REGULATION} y encaje estructural; no por coaparición directa con el core.` : "Su valor procede de coaparición; no corrige una debilidad de tipos directa.",
           ...(profile.megaActive && (candidate.observedMegaAs !== observedAs || candidate.observedMegaPriority < 2)
-            ? ["Puede megaevolucionar legalmente en M-C; la evidencia de coaparición corresponde a la especie, no necesariamente a esta forma Mega."]
+            ? [`Puede megaevolucionar legalmente en ${CHAMPIONS_REGULATION}; la evidencia de coaparición corresponde a la especie, no necesariamente a esta forma Mega.`]
             : []),
         ],
       };
@@ -2606,9 +2607,9 @@ export function optimizeTeam(
       "Identidad controla reemplazos de integrantes; los bloqueos de set conservan objeto, habilidad, naturaleza, Stat Points y cada movimiento de forma independiente.",
       memberResult.mode === "partial"
         ? "No hay equipos con el core completo en el corpus: las altas propuestas usan coincidencia parcial y están marcadas como exploratorias."
-        : "Las altas se ordenan por coaparición M-C, relación histórica ponderada y frecuencia general M-C; dentro de cada grupo decide el encaje contextual y defensivo.",
-      "M-B pesa 0.65, M-A 0.45 y SV-I 0.20. El histórico nunca modifica las frecuencias actuales, la auditoría ni los matchups.",
-      "Toda especie histórica pasa primero la legalidad M-C. Los sets M-C tienen prioridad; SV-I solo aporta relaciones porque su sistema de Stat Points no es transferible.",
+        : `Las altas se ordenan por coaparición ${CHAMPIONS_REGULATION}, relación histórica ponderada y frecuencia general ${CHAMPIONS_REGULATION}; dentro de cada grupo decide el encaje contextual y defensivo.`,
+      `${WAR_ROOM_REGULATION_EVIDENCE.filter(entry => entry.historical).map(entry => `${entry.shortLabel} pesa ${entry.regulationWeight.toFixed(2)}`).join(", ")}. El histórico nunca modifica las frecuencias actuales, la auditoría ni los matchups.`,
+      `Toda especie histórica pasa primero la legalidad ${CHAMPIONS_REGULATION}. Los sets ${CHAMPIONS_REGULATION} tienen prioridad; SV-I solo aporta relaciones porque su sistema de Stat Points no es transferible.`,
       "Partner Search limita las alternativas Mega a dos y descuenta las Megas que ya están configuradas en el Team.",
       pasteEvidence.length
         ? `Los sets priorizan ${pasteEvidence.length} pastes completos comparables; Battle Data solo rellena campos ausentes o actúa cuando no sobrevive ningún set observado.`
