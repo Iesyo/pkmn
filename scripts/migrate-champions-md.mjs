@@ -8,9 +8,8 @@ import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile, access } from "n
 import { tmpdir } from "node:os";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
-import { MD_SHOWDOWN_REVISION, MD_CALC_REVISION } from "../lib/champions-md-manifest.mjs";
+import { MD_SHOWDOWN_REVISION } from "../lib/champions-md-manifest.mjs";
 import { auditChampionsMdCatalog } from "./audit-champions-md.mjs";
 import { writePokemonTypeIndex } from "./write-pokemon-type-index.mjs";
 
@@ -30,14 +29,11 @@ const vendor = resolve(root,"vendor/smogon-calc");
 const backupPaths = ["public/data/showdown-dex.json.gz","lib/pokemon-type-index.json","lib/champions-release.json","vendor/smogon-calc/dist","vendor/smogon-calc/package.json","package-lock.json"];
 const staging = await mkdtemp(resolve(tmpdir(),"pkmn-md-"));
 const show = resolve(staging,"showdown");
-const calc = resolve(staging,"damage-calc");
-const calcPackage = resolve(calc,"calc");
-const compiled = resolve(calcPackage,"dist");
 let installing = false;
 const backup = resolve(root,".cache","md-backup-" + Date.now());
 const started = Date.now();
 let step = 0;
-function progress(label) { console.log("\n[M-D " + (++step) + "/8] " + label + " | " + Math.round((Date.now()-started)/1000) + " s elapsed"); }
+function progress(label) { console.log("\n[M-D " + (++step) + " /7] " + label + " | " + Math.round((Date.now()-started)/1000) + " s elapsed"); }
 function run(command,args,cwd=root,shell=false) {
   const result=spawnSync(command,args,{cwd,stdio:"inherit",shell});
   if (result.error) throw result.error;
@@ -70,18 +66,11 @@ try {
   run(node,["scripts/update-showdown-data-from-checkout.mjs",show,"--md-candidate"]);
   run(node,["--test","tests/champions-md-audit.test.mjs"]);
   run(node,["scripts/audit-champions-md.mjs",candidatePath]);
-  progress("Checkout pinned damage-calc and generate legal data");
-  await checkout(calc,"https://github.com/smogon/damage-calc.git",MD_CALC_REVISION);
-  run(node,["scripts/prepare-champions-md-calc.mjs",show,calc,candidatePath]);
-  progress("Compile damage-calc and create browser bundle");
-  npm(["ci","--ignore-scripts","--no-audit","--no-fund"],calcPackage);
-  npm(["run","compile"],calcPackage);
-  const esbuild=createRequire(resolve(show,"package.json"))("esbuild");
-  await esbuild.build({entryPoints:[resolve(compiled,"index.js")],bundle:true,platform:"browser",format:"esm",outfile:resolve(compiled,"browser.mjs")});
-  await cp(resolve(vendor,"dist/browser-entry.mjs"),resolve(compiled,"browser-entry.mjs"));
-  progress("Verify Node and browser engines against candidate snapshot");
-  run(node,["scripts/check-champions-md-engine.mjs",candidatePath,resolve(compiled,"index.js")]);
-  run(node,["scripts/check-champions-md-engine.mjs",candidatePath,resolve(compiled,"browser-entry.mjs")]);
+  progress("Verify the committed M-D damage engine (no upstream rebuild)");
+  run(node,["--test","tests/champions-md-engine.test.mjs"]);
+  progress("Validate committed Node and browser engine against the new snapshot");
+  run(node,["scripts/check-champions-md-engine.mjs",candidatePath,resolve(vendor,"dist/index.js")]);
+  run(node,["scripts/check-champions-md-engine.mjs",candidatePath,resolve(vendor,"dist/browser-entry.mjs")]);
   const snapshot=JSON.parse(gunzipSync(await readFile(candidatePath)).toString("utf8"));
   if (!auditChampionsMdCatalog(snapshot).catalogReady) throw new Error("Incomplete snapshot");
   const megaAbilities={};
@@ -99,20 +88,11 @@ try {
   }
   // No application process should be reading these files during replacement.
   installing=true;
-  await rm(resolve(vendor,"dist"),{recursive:true,force:true});
-  await cp(compiled,resolve(vendor,"dist"),{recursive:true});
-  const version="0.12.0-champions.eb9c8c1.md1";
-  const pkgPath=resolve(vendor,"package.json");
-  const pkg=JSON.parse(await readFile(pkgPath,"utf8"));
-  pkg.version=version;
-  await writeFile(pkgPath,JSON.stringify(pkg,null,2)+"\n");
-  const lockPath=resolve(root,"package-lock.json");
-  const lock=JSON.parse(await readFile(lockPath,"utf8"));
-  lock.packages["vendor/smogon-calc"].version=version;
-  await writeFile(lockPath,JSON.stringify(lock,null,2)+"\n");
+  // The committed runtime already covers M-D and includes Champions-specific
+  // mechanics. Do not overwrite it with an unvalidated upstream build.
   await cp(candidatePath,snapshotPath);
   await writePokemonTypeIndex(snapshot);
-  await writeFile(releasePath,JSON.stringify({regulation:"M-D",megaAbilities,vgcPastesMdGid:"",showdownRevision:MD_SHOWDOWN_REVISION,calcRevision:MD_CALC_REVISION},null,2)+"\n");
+  await writeFile(releasePath,JSON.stringify({regulation:"M-D",megaAbilities,vgcPastesMdGid:"",showdownRevision:MD_SHOWDOWN_REVISION,calcRevision:"111407c919c2c886688db704ae97376e768b72e4",calcOverlay:"md2"},null,2)+"\n");
   progress("Validate installed release and type-check application");
   run(node,["scripts/audit-champions-md.mjs",snapshotPath]);
   run(node,["scripts/check-champions-md-engine.mjs",snapshotPath,resolve(vendor,"dist/index.js")]);
