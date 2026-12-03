@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import type { OpponentMetaResponse } from "@/lib/opponent-meta-presets";
 import { parseShowdownPaste } from "@/lib/paste";
 import { getSpriteUrl, toId } from "@/lib/pokemon-data";
@@ -131,7 +132,7 @@ const MODES: Array<{
     id: "audit",
     label: "Auditar mi Team",
     short: "Audit",
-    description: "Legalidad M-C, amenazas, cores desfavorables y huecos reales.",
+    description: `Legalidad ${CHAMPIONS_REGULATION}, amenazas, cores desfavorables y huecos reales.`,
     icon: Shield,
   },
   {
@@ -152,7 +153,7 @@ const MODES: Array<{
     id: "sparring",
     label: "Sparring",
     short: "Sparring",
-    description: "Juega contra LIGHT M-C con un rival completo de VGCPastes o Mis pastes.",
+    description: "Juega contra LIGHT M-C (modelo histórico) con un rival completo de VGCPastes o Mis pastes.",
     icon: Gamepad2,
   },
 ];
@@ -284,15 +285,15 @@ function AuditView({ result }: { result: WarRoomAuditResult }) {
   return (
     <div className="space-y-4">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Regulación M-C" value={legalityLabel} detail={`${result.legality.blockers} bloqueos · ${result.legality.warnings} avisos`} tone={legalityTone} />
-        <Metric label="Corpus auditado" value={result.summary.corpusTeams.toLocaleString("es-MX")} detail="Teams públicos de Champions M-C" tone="cyan" />
+        <Metric label={`Regulación ${CHAMPIONS_REGULATION}`} value={legalityLabel} detail={`${result.legality.blockers} bloqueos · ${result.legality.warnings} avisos`} tone={legalityTone} />
+        <Metric label="Corpus auditado" value={result.summary.corpusTeams.toLocaleString("es-MX")} detail={`Teams públicos de Champions ${CHAMPIONS_REGULATION}`} tone="cyan" />
         <Metric label="Amenazas altas" value={result.summary.criticalThreats + result.summary.highThreats} detail={`${result.summary.unresolvedThreats} sin cobertura directa`} tone="amber" />
         <Metric label="Huecos estructurales" value={result.gaps.length} detail="Defensa, cobertura y funciones visibles" tone={result.gaps.some((gap) => gap.severity === "high") ? "rose" : "slate"} />
       </section>
 
       <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-300">Chequeo reglamentario</p><h2 className="mt-1 text-lg font-black text-white">Champions M-C, campo por campo</h2></div>
+          <div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-300">Chequeo reglamentario</p><h2 className="mt-1 text-lg font-black text-white">Champions {CHAMPIONS_REGULATION}, campo por campo</h2></div>
           <Badge variant="outline" className={cn("text-[9px]", result.legality.status === "legal" ? "border-emerald-300/20 bg-emerald-300/7 text-emerald-200" : result.legality.status === "review" ? "border-amber-300/20 bg-amber-300/7 text-amber-200" : "border-rose-300/20 bg-rose-300/7 text-rose-200")}>{legalityLabel}</Badge>
         </div>
         {result.legality.issues.length ? (
@@ -382,7 +383,7 @@ function RivalPicker({
         {visible.map((team) => (
           <button key={team.id} type="button" onClick={() => onSelect(team)} className={cn("w-full rounded-xl border px-3 py-2.5 text-left transition", selected?.id === team.id ? "border-violet-300/35 bg-violet-300/9" : "border-white/7 bg-slate-950/45 hover:border-violet-300/20 hover:bg-violet-300/[0.035]")}>
             <div className="flex items-center justify-between gap-2"><span className="flex min-w-0 items-center gap-2"><strong className="truncate text-[10px] text-slate-200">{team.playerName}</strong>{team.source === "scouting-library" ? <Badge variant="outline" className="shrink-0 border-cyan-300/15 bg-cyan-300/7 text-[7px] text-cyan-200">Mis pastes</Badge> : null}</span><span className="shrink-0 font-mono text-[8px] text-slate-700">{team.id}</span></div>
-            <p className="mt-1 truncate text-[9px] text-slate-600">{[team.rank, team.tournament].filter((value) => value && value !== "-").join(" · ") || "Champions M-C"}</p>
+            <p className="mt-1 truncate text-[9px] text-slate-600">{[team.rank, team.tournament].filter((value) => value && value !== "-").join(" · ") || `Champions ${CHAMPIONS_REGULATION}`}</p>
             <div className="mt-2 flex gap-0.5">{team.pokemon.map((species, index) => <Image key={`${team.id}-${species}-${index}`} src={getSpriteUrl(species)} alt={species} title={species} width={28} height={28} unoptimized className="size-7 object-contain" />)}</div>
           </button>
         ))}
@@ -407,7 +408,7 @@ function MatchupView({ result, rivalState }: { result: WarRoomMatchupResult | nu
     <div className="space-y-4">
       <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div><div className="flex flex-wrap items-center gap-2"><p className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-300">{result.rival.playerName}</p><Badge variant="outline" className={cn("text-[8px]", result.evidenceScope === "exact-set" ? "border-emerald-300/18 bg-emerald-300/7 text-emerald-200" : "border-amber-300/18 bg-amber-300/7 text-amber-200")}>{sourceLabel(result.evidenceScope)}</Badge>{rivalState.status === "loading" ? <Badge variant="outline" className="gap-1 border-cyan-300/15 text-[8px] text-cyan-200"><Loader2 className="size-2.5 animate-spin" />Cargando paste</Badge> : null}</div><h2 className="mt-1 text-xl font-black text-white">Plan de matchup</h2><p className="mt-1 text-[10px] text-slate-500">{[result.rival.rank, result.rival.tournament].filter((value) => value && value !== "-").join(" · ") || "Champions M-C"}</p></div>
+          <div><div className="flex flex-wrap items-center gap-2"><p className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-300">{result.rival.playerName}</p><Badge variant="outline" className={cn("text-[8px]", result.evidenceScope === "exact-set" ? "border-emerald-300/18 bg-emerald-300/7 text-emerald-200" : "border-amber-300/18 bg-amber-300/7 text-amber-200")}>{sourceLabel(result.evidenceScope)}</Badge>{rivalState.status === "loading" ? <Badge variant="outline" className="gap-1 border-cyan-300/15 text-[8px] text-cyan-200"><Loader2 className="size-2.5 animate-spin" />Cargando paste</Badge> : null}</div><h2 className="mt-1 text-xl font-black text-white">Plan de matchup</h2><p className="mt-1 text-[10px] text-slate-500">{[result.rival.rank, result.rival.tournament].filter((value) => value && value !== "-").join(" · ") || `Champions ${CHAMPIONS_REGULATION}`}</p></div>
           <div className="flex flex-wrap gap-1.5">{result.rival.pokemon.map((species) => <PokemonPill key={species} species={species} />)}</div>
         </div>
         {rivalState.error ? <p className="mt-3 rounded-xl border border-amber-300/15 bg-amber-300/7 px-3 py-2 text-[10px] text-amber-100">{rivalState.error} Se mantiene el análisis de team preview.</p> : null}
@@ -732,7 +733,7 @@ function OptimizationView({
 
       {!identityCount ? <section className="rounded-[24px] border border-dashed border-cyan-300/15 bg-cyan-300/[0.025] px-6 py-14 text-center"><Lock className="mx-auto size-8 text-cyan-300/50" /><h3 className="mt-3 text-sm font-black text-white">Bloquea al menos una identidad para buscar partners</h3><p className="mx-auto mt-1 max-w-lg text-xs leading-5 text-slate-600">Los bloqueos de set ya se respetan. Al proteger una identidad, el motor además buscará compañeros observados con ese núcleo sin proponer reemplazarla.</p></section> : (
         <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-300">Partner search</p><h2 className="mt-1 text-lg font-black text-white">Integrantes que encajan con el core</h2><p className="mt-1 text-[10px] text-slate-600">Orden: coaparición en M-C → relación histórica ponderada → frecuencia general en M-C. Dentro de cada grupo gana el mayor Encaje, que combina evidencia contextual y balance defensivo.</p><p className="mt-1 text-[9px] text-slate-700">Hasta {MAX_WAR_ROOM_MEMBER_SUGGESTIONS} Pokémon distintos por ronda cuando hay evidencia legal suficiente. Cada tarjeta conserva los reemplazos posibles; se muestran hasta {result.megaPolicy.recommendationSlots} candidatos Mega según las Megas ya configuradas. Máximo dos Megas por Team. La legalidad de M-C se valida antes de mostrar cada tarjeta.</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className={cn("text-[9px]", result.megaPolicy.configured >= result.megaPolicy.maximum ? "border-fuchsia-300/18 bg-fuchsia-300/7 text-fuchsia-200" : "border-white/8 text-slate-400")}>{result.megaPolicy.configured >= result.megaPolicy.maximum ? `${result.megaPolicy.configured} Megas · sin extras` : `${result.megaPolicy.configured}/${result.megaPolicy.maximum} Megas`}</Badge><Badge variant="outline" className={cn("text-[9px]", result.coreSample.mode === "exact" ? "border-emerald-300/15 text-emerald-200" : "border-amber-300/15 text-amber-200")}>{result.coreSample.size} teams · {coreSampleLabel}</Badge>{usesHistoricalCorpus ? <Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/5 text-[9px] text-cyan-200">Evidencia histórica</Badge> : null}{usesExpandedCorpus ? <Badge variant="outline" className="border-amber-300/15 bg-amber-300/5 text-[9px] text-amber-200">Búsqueda ampliada</Badge> : null}</div></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-300">Partner search</p><h2 className="mt-1 text-lg font-black text-white">Integrantes que encajan con el core</h2><p className="mt-1 text-[10px] text-slate-600">Orden: coaparición en {CHAMPIONS_REGULATION} → relación histórica ponderada → frecuencia general en {CHAMPIONS_REGULATION}. Dentro de cada grupo gana el mayor Encaje, que combina evidencia contextual y balance defensivo.</p><p className="mt-1 text-[9px] text-slate-700">Hasta {MAX_WAR_ROOM_MEMBER_SUGGESTIONS} Pokémon distintos por ronda cuando hay evidencia legal suficiente. Cada tarjeta conserva los reemplazos posibles; se muestran hasta {result.megaPolicy.recommendationSlots} candidatos Mega según las Megas ya configuradas. Máximo dos Megas por Team. La legalidad de {CHAMPIONS_REGULATION} se valida antes de mostrar cada tarjeta.</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className={cn("text-[9px]", result.megaPolicy.configured >= result.megaPolicy.maximum ? "border-fuchsia-300/18 bg-fuchsia-300/7 text-fuchsia-200" : "border-white/8 text-slate-400")}>{result.megaPolicy.configured >= result.megaPolicy.maximum ? `${result.megaPolicy.configured} Megas · sin extras` : `${result.megaPolicy.configured}/${result.megaPolicy.maximum} Megas`}</Badge><Badge variant="outline" className={cn("text-[9px]", result.coreSample.mode === "exact" ? "border-emerald-300/15 text-emerald-200" : "border-amber-300/15 text-amber-200")}>{result.coreSample.size} teams · {coreSampleLabel}</Badge>{usesHistoricalCorpus ? <Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/5 text-[9px] text-cyan-200">Evidencia histórica</Badge> : null}{usesExpandedCorpus ? <Badge variant="outline" className="border-amber-300/15 bg-amber-300/5 text-[9px] text-amber-200">Búsqueda ampliada</Badge> : null}</div></div>
           {memberApplyState.message ? <p className={cn("mt-3 rounded-xl border px-3 py-2 text-[10px]", memberApplyState.status === "error" ? "border-rose-300/18 bg-rose-300/7 text-rose-100" : memberApplyState.status === "fallback" ? "border-amber-300/18 bg-amber-300/7 text-amber-100" : "border-emerald-300/15 bg-emerald-300/5 text-emerald-100")}>{memberApplyState.message}</p> : null}
           {memberGroups.length ? <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">{memberGroups.map((members) => <MemberSuggestionCard key={members[0].species} members={members} loadingSetId={memberApplyState.status === "loading" && memberApplyState.species === members[0].species ? memberApplyState.setId : ""} disabled={memberApplyState.status === "loading"} onApply={onApplyMember} />)}</div> : <p className="mt-5 rounded-xl border border-white/7 bg-slate-950/45 px-4 py-8 text-center text-xs text-slate-600">{allIdentitiesLocked ? "Los seis integrantes están bloqueados. Libera una identidad para buscar sustitutos." : "Ya agotaste las alternativas compatibles disponibles en el corpus para este estado del Team."}</p>}
         </section>
@@ -1242,7 +1243,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         <div className="h-px bg-gradient-to-r from-rose-400 via-amber-300 to-cyan-300" />
         <div className="p-5">
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
-            <div className="max-w-3xl"><div className="flex flex-wrap items-center gap-2"><Swords className="size-5 text-rose-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-200">War Room</p><Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">Champions M-C</Badge></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Del dato a una decisión de torneo</h1><p className="mt-1 text-xs leading-5 text-slate-500">Audita, prepara, optimiza y prueba el Team en combate. Cada conclusión declara si proviene del set exacto, del team preview o del corpus.</p></div>
+            <div className="max-w-3xl"><div className="flex flex-wrap items-center gap-2"><Swords className="size-5 text-rose-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-200">War Room</p><Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">Champions {CHAMPIONS_REGULATION}</Badge></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Del dato a una decisión de torneo</h1><p className="mt-1 text-xs leading-5 text-slate-500">Audita, prepara, optimiza y prueba el Team en combate. Cada conclusión declara si proviene del set exacto, del team preview o del corpus.</p></div>
             <div className="min-w-0 xl:w-[420px]"><label className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Team y versión de trabajo</label><Select value={selectedTeam?.id ?? ""} onValueChange={changeTeam}><SelectTrigger className="mt-2 w-full border-white/10 bg-slate-950/70"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200">{versions.map((version) => { const storedGroup = groups.find((group) => group.versions.some((entry) => entry.id === version.id)); return <SelectItem key={version.id} value={version.id}>{storedGroup ? `${storedGroup.name} · v${formatVersion(version)}` : `${version.name} · borrador`}</SelectItem>; })}</SelectContent></Select></div>
           </div>
           <div className="mt-5 grid gap-2 border-t border-white/7 pt-5 md:grid-cols-2 xl:grid-cols-4">
