@@ -1,4 +1,6 @@
 import calculator from "./browser.mjs";
+import { install } from "../champions-md-runtime.mjs";
+install(calculator);
 
 export const {
   calculate,
