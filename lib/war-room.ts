@@ -2468,7 +2468,7 @@ function memberSuggestions(
         ? maxHistoricalCoreAppearances
         : maxCorpusAppearances);
     const historicalRegulations = [...candidate.regulations];
-    const persistence = historicalRegulations.length / 3;
+    const persistence = historicalRegulations.length / Math.max(1, WAR_ROOM_REGULATION_EVIDENCE.filter(entry => entry.historical).length);
     const sortedHistoricalRegulations = historicalRegulations.sort((left, right) => WAR_ROOM_REGULATION_EVIDENCE.findIndex(entry => entry.shortLabel === left) - WAR_ROOM_REGULATION_EVIDENCE.findIndex(entry => entry.shortLabel === right));
     const evidenceRegulations = evidenceMode === "core"
       ? [CHAMPIONS_REGULATION, ...sortedHistoricalRegulations]
