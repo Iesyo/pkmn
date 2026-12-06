@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, Clipboard, Database, Download, Eraser, FolderOpen, Loader2, Plus, RefreshCw, Save, Shield, Swords, Upload, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,7 @@ import { BATTLE_FORMATS, DEFAULT_BATTLE_FORMAT, DEFAULT_BATTLE_MECHANICS, MECHAN
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 import { type BattleMechanic, type PokemonSet, type TeamGroup, type TeamVersion } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { browserSessionStorage, readSessionDraft, writeSessionDraft } from "@/lib/session-draft.mjs";
 import { TypeBadge } from "./type-badge";
 import { PokemonLibraryDialog } from "./pokemon-library-dialog";
 import type { DamageCalculatorRivalSession, DamageCalculatorSession } from "./damage-calculator";
@@ -228,6 +229,48 @@ function MyTeamsDialog({ groups, onLoad }: { groups: TeamGroup[]; onLoad: (versi
   );
 }
 
+type BuilderSessionDraft = {
+  teamName: string;
+  sourceTeamId: string;
+  format: string;
+  mechanics: BattleMechanic[];
+  pokemon: PokemonSet[];
+  selectedSlot: number;
+  slotRevisions: number[];
+  calculatorSessions: Record<string, DamageCalculatorSession>;
+  sharedRival: DamageCalculatorRivalSession | null;
+};
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function isPokemonDraft(value: unknown): value is PokemonSet {
+  return isRecord(value) && typeof value.id === "string" && typeof value.slot === "number"
+    && ["species","nickname","item","ability","evs","nature"].every(key => typeof value[key] === "string")
+    && typeof value.level === "number" && Array.isArray(value.types) && Array.isArray(value.moves)
+    && value.moves.length === 4 && value.moves.every(move => isRecord(move) && typeof move.name === "string")
+    && isRecord(value.performance);
+}
+function isCalculatorPokemon(value: unknown) {
+  return isRecord(value) && isPokemonDraft(value.set) && isRecord(value.boosts)
+    && typeof value.hpPercent === "number";
+}
+function isCalculatorSession(value: unknown) {
+  return isRecord(value) && isCalculatorPokemon(value.left) && isCalculatorPokemon(value.right)
+    && isRecord(value.field) && isRecord(value.field.left) && isRecord(value.field.right)
+    && (value.opponentSetSelectionId === null || typeof value.opponentSetSelectionId === "string");
+}
+function isBuilderSessionDraft(value: unknown): value is BuilderSessionDraft {
+  return isRecord(value) && typeof value.teamName === "string" && typeof value.sourceTeamId === "string"
+    && typeof value.format === "string" && BATTLE_FORMATS.some(entry => entry.id === value.format)
+    && Array.isArray(value.mechanics) && value.mechanics.every(m => ["tera","dynamax","mega","zmove"].includes(m))
+    && Array.isArray(value.pokemon) && value.pokemon.length === 6 && value.pokemon.every(isPokemonDraft)
+    && typeof value.selectedSlot === "number" && Number.isInteger(value.selectedSlot) && value.selectedSlot >= 0 && value.selectedSlot < 6
+    && Array.isArray(value.slotRevisions) && value.slotRevisions.length === 6 && value.slotRevisions.every(n => Number.isSafeInteger(n) && n >= 0)
+    && isRecord(value.calculatorSessions) && Object.values(value.calculatorSessions).every(isCalculatorSession)
+    && (value.sharedRival === null || (isRecord(value.sharedRival) && isCalculatorPokemon(value.sharedRival.right)
+      && (value.sharedRival.opponentSetSelectionId === null || typeof value.sharedRival.opponentSetSelectionId === "string")));
+}
+
 export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreated, onVersionCreated, onOpenWarRoom }: BuilderProps) {
   const [initialImportState] = useState(() => {
     if (!initialImport) return null;
@@ -255,6 +298,38 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(initialImport && !initialImportState?.error ? importedDraftMessage(initialImport) : "");
   const [error, setError] = useState(initialImportState?.error ?? "");
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftStorageOk, setDraftStorageOk] = useState(true);
+  const restoreAttempted = useRef(false);
+  // Explicit imports and version selection intentionally start a new draft.
+  // Only an ordinary page reload restores the last draft in this browser tab.
+  useEffect(() => {
+    if (restoreAttempted.current) return;
+    restoreAttempted.current = true;
+    if (!initialImport && !initialVersion) {
+      const draft = readSessionDraft(browserSessionStorage(), "builder", isBuilderSessionDraft);
+      if (draft) {
+        setTeamName(draft.teamName);
+        setSourceTeamId(draft.sourceTeamId);
+        setFormat(draft.format);
+        setMechanics(draft.mechanics);
+        setPokemon(draft.pokemon);
+        setSelectedSlot(draft.selectedSlot);
+        setSlotRevisions(draft.slotRevisions);
+        setCalculatorSessions(draft.calculatorSessions);
+        setSharedRival(draft.sharedRival);
+        if (draft.teamName || draft.pokemon.some(set => set.species)) setMessage("Borrador recuperado de esta pestaña. Guardar en Teams sigue siendo manual.");
+      }
+    }
+    setDraftReady(true);
+  }, [initialImport, initialVersion]);
+  // Persist the committed UI state synchronously after React updates, without
+  // relying on a background timer or an unreliable unload event.
+  useLayoutEffect(() => {
+    if (!draftReady) return;
+    const draft: BuilderSessionDraft = { teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival };
+    setDraftStorageOk(writeSessionDraft(browserSessionStorage(), "builder", draft));
+  }, [draftReady, teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival]);
   const selected = pokemon[selectedSlot];
   const calculatorSessionKey = `${selected.id}:${format}:${slotRevisions[selectedSlot]}`;
   const storedVersions = groups.filter((team) => !team.versions[0]?.demo).flatMap((team) => team.versions);
@@ -434,6 +509,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
           <div className="flex flex-wrap gap-2"><MyTeamsDialog groups={groups} onLoad={loadVersion} /><PokemonLibraryDialog format={format} onLoad={loadPokemonFromLibrary} /><PasteDialog mode="import" paste="" onImport={importPaste} /><PasteDialog mode="export" paste={paste} downloadName={teamName} /><Button variant="outline" onClick={openWarRoom} className="gap-2 rounded-full border-violet-300/15 bg-violet-300/5 text-violet-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={resetBuilder} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-200"><Eraser className="size-4" />Nuevo</Button><Button onClick={saveTeam} disabled={saving} className="gap-2 rounded-full bg-cyan-300 px-5 font-black text-slate-950 hover:bg-cyan-200">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}{sourceTeamId ? "Guardar versión" : "Guardar en Teams"}</Button></div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Mecánicas</span>{(["tera", "dynamax", "mega", "zmove"] as BattleMechanic[]).map((mechanic) => <label key={mechanic} className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px]", mechanics.includes(mechanic) ? "border-cyan-300/20 bg-cyan-300/8 text-cyan-100" : "border-white/7 bg-white/3 text-slate-600", format !== "custom" && "pointer-events-none opacity-75")}><Checkbox checked={mechanics.includes(mechanic)} disabled={format !== "custom"} onCheckedChange={(checked) => setMechanics((current) => checked ? [...new Set([...current, mechanic])] : current.filter((entry) => entry !== mechanic))} />{MECHANIC_LABELS[mechanic]}</label>)}<div className="ml-auto flex items-center gap-2"><span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px]", dex ? "bg-emerald-300/7 text-emerald-300" : "bg-white/4 text-slate-500")}>{dex ? <Database className="size-3" /> : <Loader2 className="size-3 animate-spin" />}{dex ? `Showdown · ${dex.metadata.captured}` : "Cargando Pokédex"}</span><Button type="button" variant="ghost" size="sm" onClick={refreshDatabases} disabled={refreshingDex} className="h-7 gap-1.5 rounded-full border border-white/8 bg-white/3 px-2.5 text-[9px] text-slate-400 hover:bg-cyan-300/8 hover:text-cyan-100">{refreshingDex ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}Actualizar bases</Button></div></div>
+        {draftReady ? <p className="mt-2 text-[10px] text-slate-400">{draftStorageOk ? "Borrador protegido en esta pestaña · no crea versiones automáticamente" : "No se pudo guardar el borrador local; guarda el equipo antes de recargar."}</p> : null}
         {message ? <p className="mt-3 rounded-xl border border-emerald-300/15 bg-emerald-300/5 px-3 py-2 text-xs text-emerald-200">{message}</p> : null}{error ? <p role="alert" className="mt-3 rounded-xl border border-rose-300/20 bg-rose-300/8 px-3 py-2 text-xs text-rose-200">{error}</p> : null}{dexError ? <p role="alert" className="mt-3 flex items-center gap-2 rounded-xl border border-rose-300/20 bg-rose-300/8 px-3 py-2 text-xs text-rose-200"><AlertTriangle className="size-4" />{dexError}</p> : null}
       </div>
 
@@ -443,7 +519,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">{pokemon.map((set, index) => <SlotCard key={set.id} pokemon={set} selected={index === selectedSlot} onClick={() => setSelectedSlot(index)} onClear={() => clearSlot(index)} />)}</div>
           <div className="overflow-hidden rounded-[26px] border border-white/8 bg-[#0b1220]/92 shadow-[0_28px_90px_rgba(0,0,0,0.30)]">
             <div data-team-calculator className="min-h-[44rem]">
-              {dex ? (
+              {dex && draftReady ? (
                 <Suspense fallback={<div role="status" className="flex h-full items-center justify-center gap-2 p-6 text-sm text-cyan-200"><Loader2 className="size-4 animate-spin" />Cargando calculadora…</div>}>
                   <DamageCalculatorView
                     key={calculatorSessionKey}
