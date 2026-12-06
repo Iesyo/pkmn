@@ -26,6 +26,7 @@ export interface WarRoomPasteEvidenceCandidate {
   regulationWeight: number;
   historical: boolean;
   setEvidenceEligible: boolean;
+  featured?: boolean;
 }
 
 export interface WarRoomPasteEvidenceTeam extends WarRoomPasteEvidenceCandidate {
@@ -112,6 +113,7 @@ function normalizeCandidate(value: unknown): WarRoomPasteEvidenceCandidate | nul
     regulationWeight: regulation.regulationWeight,
     historical: regulation.historical,
     setEvidenceEligible: regulation.setEvidenceEligible,
+    featured: candidate.featured === true,
   };
 }
 
@@ -141,7 +143,7 @@ function numericRank(value: string) {
 function sourceScore(candidate: WarRoomPasteEvidenceCandidate) {
   if (candidate.source === "tournament") return 36;
   if (candidate.source === "vgcpastes") {
-    return candidate.tournament && candidate.tournament !== "-" ? 28 : 22;
+    return candidate.featured ? 34 : candidate.tournament && candidate.tournament !== "-" ? 28 : 22;
   }
   const label = `${candidate.tournament} ${candidate.rank}`.toLowerCase();
   if (/tournament|torneo|labmaus|vgcpastes/.test(label)) return 24;
