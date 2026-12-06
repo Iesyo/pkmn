@@ -64,6 +64,7 @@ export interface WarRoomCorpusTeam {
   regulationWeight: number;
   historical: boolean;
   setEvidenceEligible: boolean;
+  featured?: boolean;
 }
 
 export interface WarRoomHistoricalCorpusSource {
@@ -993,6 +994,7 @@ function isValidCorpusTeam(value: unknown): value is WarRoomCorpusTeam {
     && typeof team.playerName === "string"
     && typeof team.tournament === "string"
     && typeof team.rank === "string"
+    && (team.featured === undefined || typeof team.featured === "boolean")
     && typeof team.dateShared === "string"
     && typeof team.pokepasteUrl === "string"
     && Array.isArray(team.pokemon)
@@ -1035,6 +1037,7 @@ export function buildWarRoomCorpusResponse(
     historical: regulation.historical,
     setEvidenceEligible: regulation.setEvidenceEligible,
   });
+  const featuredPasteUrls = new Set(teams.filter(team => team.featured).map(team => safePokepasteUrl(team.pokepasteUrl)).filter(Boolean));
   const tournamentTeams: WarRoomCorpusTeam[] = tournamentSnapshot
     && toId(tournamentSnapshot.regulation) === toId(CHAMPIONS_REGULATION)
     ? tournamentSnapshot.tournaments.flatMap((event) => event.teams.map((team): WarRoomCorpusTeam => ({
@@ -1045,6 +1048,7 @@ export function buildWarRoomCorpusResponse(
       tournament: event.name,
       rank: [team.placement ? `#${team.placement}` : "", team.record].filter(Boolean).join(" · "),
       dateShared: tournamentSnapshot.generatedAt.slice(0, 10),
+      featured: featuredPasteUrls.has(safePokepasteUrl(team.pokepasteUrl)),
       pokepasteUrl: team.pokepasteUrl,
       pokemon: [...team.pokemon],
       ...regulationFields(currentRegulation),
@@ -1062,6 +1066,7 @@ export function buildWarRoomCorpusResponse(
     tournament: team.tournament,
     rank: team.rank,
     dateShared: team.dateShared,
+    featured: team.featured === true,
     pokepasteUrl: team.pokepasteUrl,
     pokemon: [...team.pokemon],
     ...regulationFields(currentRegulation),
@@ -1108,6 +1113,7 @@ export function buildWarRoomCorpusResponse(
         tournament: team.tournament,
         rank: team.rank,
         dateShared: team.dateShared,
+        featured: team.featured === true,
         pokepasteUrl: team.pokepasteUrl,
         pokemon: [...team.pokemon],
         ...regulationFields(sourceRegulation),
@@ -2337,7 +2343,7 @@ function memberSuggestions(
     weightedCurrentCorpusAppearances: number;
     regulations: Set<string>;
   }>();
-  const sourceWeight = (entry: WarRoomCorpusTeam) => (
+  const sourceWeight = (entry: WarRoomCorpusTeam) => entry.featured ? 1.35 : (
     entry.source === "tournament"
     || (entry.source === "vgcpastes" && Boolean(entry.rank) && Boolean(entry.tournament) && entry.tournament !== "-")
   ) ? 1.2 : entry.source === "vgcpastes" ? 1 : 0.65;
