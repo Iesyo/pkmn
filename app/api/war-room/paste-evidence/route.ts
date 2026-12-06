@@ -186,13 +186,13 @@ export async function POST(request: Request) {
     const sourceText = `${saved?.sourceLabel ?? ""} ${saved?.name ?? ""} ${candidate.tournament}`;
     const tier = sourceTier(candidate, sourceText);
     const rank = candidate.rank;
-    const baseSourceLabel = saved?.sourceLabel || (candidate.source === "vgcpastes" && tier === "tournament" ? "VGCPastes · torneo" : tier === "tournament" ? "Paste de torneo" : tier === "curated" ? "VGCPastes" : "Mis pastes");
+    const baseSourceLabel = saved?.sourceLabel || (candidate.source === "vgcpastes" && candidate.featured ? "VGCPastes · Featured" : candidate.source === "vgcpastes" && tier === "tournament" ? "VGCPastes · torneo" : tier === "tournament" ? "Paste de torneo" : tier === "curated" ? "VGCPastes" : "Mis pastes");
     return {
       ...candidate,
       sourceTier: tier,
       sourceLabel: `${baseSourceLabel} · ${candidate.formatLabel}${candidate.historical ? " (histórico)" : ""}`,
       sourceUrl: safeSourceUrl(saved?.sourceUrl) || candidate.pokepasteUrl,
-      quality: Math.round(evidenceQuality(tier, rank) * candidate.regulationWeight),
+      quality: Math.round(Math.min(100, evidenceQuality(tier, rank) + (candidate.source === "vgcpastes" && candidate.featured ? 8 : 0)) * candidate.regulationWeight),
       sets,
     };
   });
