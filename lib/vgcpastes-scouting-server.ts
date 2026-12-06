@@ -10,7 +10,7 @@ import {
 
 const SOURCE_TIMEOUT_MS = 12_000;
 const MAX_CSV_BYTES = 4 * 1024 * 1024;
-export const VGCPASTES_SOURCE_CACHE_TTL_MS = 60 * 60 * 1_000;
+export const VGCPASTES_SOURCE_CACHE_TTL_MS = 12 * 60 * 60 * 1_000;
 
 type FormatCacheEntry = {
   format: VgcPastesFormat;
@@ -75,17 +75,15 @@ export async function loadVgcPastesFormat(
   if (!format.gid && prefix && teams.some(team => !new RegExp("^M" + prefix + "[0-9]+$", "i").test(team.id))) {
     teams = [];
   }
-  let featuredUnavailable = false;
   if (teams.length) {
     try {
       const featured = await fetchSheet(true);
       if (featured !== null) {
         teams = mergeVgcPastesFeatured(teams, parseVgcPastesFeatured(featured));
-      } else featuredUnavailable = true;
+      }
     } catch (error) {
       // General remains usable; an unavailable secondary sheet is unknown,
       // not evidence that every team is non-featured.
-      featuredUnavailable = true;
       console.warn("VGCPastes Featured unavailable", format.id, error);
     }
   }
@@ -93,7 +91,7 @@ export async function loadVgcPastesFormat(
     format,
     teams,
     fetchedAt: new Date(now).toISOString(),
-    expiresAt: now + (!teams.length || featuredUnavailable ? 5 * 60 * 1000 : VGCPASTES_SOURCE_CACHE_TTL_MS),
+    expiresAt: now + VGCPASTES_SOURCE_CACHE_TTL_MS,
   };
   cache.set(format.id, entry);
   return entry;
