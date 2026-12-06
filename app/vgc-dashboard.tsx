@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TeamFolder, TeamGroup, TeamVersion } from "@/lib/types";
 import { formatVersion } from "@/lib/team-builder";
+import { browserSessionStorage, readSessionDraft, writeSessionDraft } from "@/lib/session-draft.mjs";
 import { readComparisonSelection, resolveComparedVersions, writeComparisonSelection, type ComparisonSelection } from "@/lib/comparison-selection";
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 
@@ -126,6 +127,7 @@ export function VgcDashboard() {
   const [showdownNames, setShowdownNames] = useState<string[]>([]);
   const [connection, setConnection] = useState<ConnectionState>("checking");
   const [activeView, setActiveView] = useState("compare");
+  const [viewRestored, setViewRestored] = useState(false);
   const [comparisonIds, setComparisonIds] = useState<ComparisonSelection>(() => {
     const defaults = { leftVersionId: "", rightVersionId: "" };
     if (typeof window === "undefined") return defaults;
@@ -145,6 +147,19 @@ export function VgcDashboard() {
   const [warRoomMounted, setWarRoomMounted] = useState(false);
   const [warRoomTeam, setWarRoomTeam] = useState<PendingWarRoomTeam | null>(null);
   const warRoomSequence = useRef(0);
+
+  useEffect(() => {
+    const view = readSessionDraft(browserSessionStorage(), "active-view", (value): value is string =>
+      typeof value === "string" && ["compare", "library", "builder", "scouting", "war-room"].includes(value));
+    if (view) {
+      setActiveView(view);
+      if (view === "war-room") setWarRoomMounted(true);
+    }
+    setViewRestored(true);
+  }, []);
+  useEffect(() => {
+    if (viewRestored) writeSessionDraft(browserSessionStorage(), "active-view", activeView);
+  }, [viewRestored, activeView]);
 
   const refresh = useCallback(async () => {
     try {
