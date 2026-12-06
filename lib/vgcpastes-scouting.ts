@@ -4,15 +4,21 @@ export const VGCPASTES_SPREADSHEET_ID = "1axlwmzPA49rYkqXh7zHvAtSP-TKbM0ijGYBPRf
 export const VGCPASTES_WORKBOOK_URL = `https://docs.google.com/spreadsheets/d/${VGCPASTES_SPREADSHEET_ID}/htmlview`;
 export const VGCPASTES_GRID_RANGE = "A:AS";
 
-const ALL_VGCPASTES_FORMATS = [
-  { id: "champions-m-d", label: "Champions M-D", gid: CHAMPIONS_MD_VGCPASTES_GID },
-  { id: "champions-m-c", label: "Champions M-C", gid: "2001945654" },
-  { id: "champions-m-b", label: "Champions M-B", gid: "1458357160" },
-  { id: "champions-m-a", label: "Champions M-A", gid: "791705272" },
+// The active regulation is configured by the validated game release, not by a
+// spreadsheet publication. New regulation tabs are addressed by exact title.
+export interface VgcPastesFormat { id: string; label: string; gid: string }
+const LEGACY_GIDS: Record<string, string> = {
+  "M-C": "2001945654", "M-B": "1458357160", "M-A": "791705272",
+};
+const activeLetter = /^M-([A-Z])$/.exec(CHAMPIONS_REGULATION)?.[1] ?? "C";
+export const VGCPASTES_FORMATS: VgcPastesFormat[] = [
+  ...Array.from({ length: activeLetter.charCodeAt(0) - 64 }, (_, index) => {
+    const regulation = "M-" + String.fromCharCode(activeLetter.charCodeAt(0) - index);
+    return { id: "champions-" + regulation.toLowerCase(), label: "Champions " + regulation,
+      gid: LEGACY_GIDS[regulation] ?? (regulation === "M-D" ? CHAMPIONS_MD_VGCPASTES_GID : "") };
+  }),
   { id: "sv-regulation-i", label: "SV Regulation I", gid: "972834435" },
-] as const;
-
-export const VGCPASTES_FORMATS = ALL_VGCPASTES_FORMATS.filter(entry => CHAMPIONS_REGULATION === "M-D" || entry.id !== "champions-m-d");
+];
 
 export const DEFAULT_VGCPASTES_FORMAT_ID = VGCPASTES_FORMATS[0].id;
 export const DEFAULT_VGCPASTES_PAGE_SIZE = 24;
@@ -34,14 +40,14 @@ const OWNER_COLUMN = 35; // AJ
 const POKEMON_START_COLUMN = 37; // AL
 const POKEMON_END_COLUMN = 42; // AQ
 
-export type VgcPastesFormat = (typeof VGCPASTES_FORMATS)[number];
-
 export interface VgcPastesTeam {
   id: string;
   description: string;
   playerName: string;
   owner: string;
   pokepasteUrl: string;
+  featured?: boolean;
+  featuredCategory?: string;
   hasEvs: boolean;
   replicaCode: string;
   dateShared: string;
@@ -60,6 +66,7 @@ export interface VgcPastesScoutingQuery {
   hasEvs: boolean;
   hasPaste: boolean;
   hasReplica: boolean;
+  featuredOnly?: boolean;
   page: number;
   pageSize: number;
 }
@@ -213,7 +220,7 @@ export function parseCsvRows(csv: string) {
   return rows;
 }
 
-export function parseVgcPastesTeams(csv: string): VgcPastesTeam[] {
+export function parseVgcPastesTeams(csv: string, allowEmpty = false): VgcPastesTeam[] {
   const rows = parseCsvRows(csv);
   const headerIndex = rows.findIndex((row) => cleanText(row[0], "") === "Team ID" && cleanText(row[POKEPASTE_COLUMN], "") === "Pokepaste");
   if (headerIndex < 0) throw new Error("VGCPastes cambió el encabezado esperado");
@@ -249,7 +256,7 @@ export function parseVgcPastesTeams(csv: string): VgcPastesTeam[] {
     });
   }
 
-  if (!teams.length) throw new Error("VGCPastes no contiene equipos utilizables para este formato");
+  if (!teams.length && !allowEmpty) throw new Error("VGCPastes no contiene equipos utilizables para este formato");
   return teams;
 }
 
@@ -263,15 +270,38 @@ export function buildVgcPastesSheetUrl(format: VgcPastesFormat) {
   return `${VGCPASTES_WORKBOOK_URL}?gid=${encodeURIComponent(format.gid)}#gid=${encodeURIComponent(format.gid)}`;
 }
 
-export function buildVgcPastesCsvUrl(format: VgcPastesFormat) {
-  if (!format.gid) throw new Error("VGCPastes aún no publica una pestaña verificada para " + format.label);
+export function buildVgcPastesCsvUrl(format: VgcPastesFormat, featured = false) {
+  const title = featured
+    ? (format.id === "sv-regulation-i" ? "Reg I Featured Teams" : format.label + " Featured Teams")
+    : format.label;
   const query = new URLSearchParams({
     tqx: "out:csv",
-    gid: format.gid,
+    ...(format.gid && !featured ? { gid: format.gid } : { sheet: title }),
     headers: "3",
-    range: VGCPASTES_GRID_RANGE,
+    range: featured ? "A:AU" : VGCPASTES_GRID_RANGE,
   });
   return `https://docs.google.com/spreadsheets/d/${VGCPASTES_SPREADSHEET_ID}/gviz/tq?${query.toString()}`;
+}
+
+// Featured has one additional Category column before the general layout.
+// Join only the identifiers, never count its rows as additional teams.
+export function parseVgcPastesFeatured(csv: string): Map<string, string> {
+  const rows = parseCsvRows(csv);
+  const header = rows.findIndex(row => cleanText(row[0]) === "Team ID" && cleanText(row[1]) === "Category");
+  if (header < 0) throw new Error("VGCPastes Featured cambió el encabezado esperado");
+  const result = new Map<string, string>();
+  for (const row of rows.slice(header + 1)) {
+    const id = cleanText(row[0]).toUpperCase();
+    if (/^[A-Z]+[0-9]+$/.test(id)) result.set(id, cleanText(row[1]));
+  }
+  return result;
+}
+
+export function mergeVgcPastesFeatured(teams: VgcPastesTeam[], featured: ReadonlyMap<string, string>) {
+  return teams.map(team => {
+    const id = team.id.toUpperCase();
+    return { ...team, featured: featured.has(id), featuredCategory: featured.get(id) ?? "" };
+  });
 }
 
 function safePositiveInteger(value: unknown, fallback: number) {
@@ -292,6 +322,7 @@ export function buildVgcPastesScoutingResponse(
     hasEvs?: boolean;
     hasPaste?: boolean;
     hasReplica?: boolean;
+    featuredOnly?: boolean;
     page?: number;
     pageSize?: number;
   } = {},
@@ -305,6 +336,7 @@ export function buildVgcPastesScoutingResponse(
   const hasEvs = options.hasEvs === true;
   const hasPaste = options.hasPaste === true;
   const hasReplica = options.hasReplica === true;
+  const featuredOnly = options.featuredOnly === true;
   const playerKey = normalizeFilterSearch(player);
   const eventKey = normalizeFilterSearch(event);
   const rankKey = normalizeFilterSearch(rank);
@@ -326,6 +358,7 @@ export function buildVgcPastesScoutingResponse(
     if (hasEvs && !team.hasEvs) return false;
     if (hasPaste && !team.pokepasteUrl) return false;
     if (hasReplica && !team.replicaCode) return false;
+    if (featuredOnly && team.featured !== true) return false;
     return true;
   });
 
@@ -342,7 +375,7 @@ export function buildVgcPastesScoutingResponse(
     format,
     formats: [...VGCPASTES_FORMATS],
     pokemonOptions,
-    query: { pokemon, player, event, rank, date, hasEvs, hasPaste, hasReplica, page, pageSize },
+    query: { pokemon, player, event, rank, date, hasEvs, hasPaste, hasReplica, featuredOnly, page, pageSize },
     pagination: {
       page,
       pageSize,
@@ -413,6 +446,7 @@ export function isVgcPastesScoutingResponse(value: unknown): value is VgcPastesS
     && typeof query.hasEvs === "boolean"
     && typeof query.hasPaste === "boolean"
     && typeof query.hasReplica === "boolean"
+    && (query.featuredOnly === undefined || typeof query.featuredOnly === "boolean")
     && typeof query.page === "number"
     && typeof query.pageSize === "number"
     && VGCPASTES_PAGE_SIZES.includes(query.pageSize as (typeof VGCPASTES_PAGE_SIZES)[number])
@@ -434,6 +468,8 @@ export function isVgcPastesScoutingResponse(value: unknown): value is VgcPastesS
         && typeof team.owner === "string"
         && typeof team.pokepasteUrl === "string"
         && typeof team.hasEvs === "boolean"
+        && (team.featured === undefined || typeof team.featured === "boolean")
+        && (team.featuredCategory === undefined || typeof team.featuredCategory === "string")
         && typeof team.replicaCode === "string"
         && typeof team.dateShared === "string"
         && typeof team.tournament === "string"
