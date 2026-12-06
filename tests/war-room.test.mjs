@@ -136,6 +136,7 @@ test("builds a bounded, validated M-C corpus contract", async () => {
     ...corpusTeam("MC001", ["Kyogre", "Tornadus", "Pelipper", "Flutter Mane", "Amoonguss", "Rillaboom"]),
     pokepasteUrl: "https://pokepast.es/0123456789abcdef",
     description: "Private detail not needed by War Room",
+    featured: true,
     owner: "owner",
     hasEvs: true,
     replicaCode: "CODE",
@@ -167,6 +168,7 @@ test("builds a bounded, validated M-C corpus contract", async () => {
   assert.equal(response.tournamentTeamCount, 0);
   assert.equal(response.savedTeamCount, 1);
   assert.equal(response.teams[0].description, undefined);
+  assert.equal(response.teams[0].featured, true);
   assert.equal(response.teams[0].owner, undefined);
   assert.equal(response.teams[1].source, "scouting-library");
   assert.equal(response.teams[1].savedPasteId, "private-1");
@@ -1109,4 +1111,16 @@ test("exposes War Room as a top-level dashboard section, separate from Scouting"
   assert.match(warRoom, /Deshacer ajustes de/);
   assert.match(warRoom, /excludedMemberSpecies: optimization\.members\.map/);
   assert.match(warRoom, /serializeShowdownPaste/);
+});
+
+
+test("Featured metadata prioritizes equally relevant paste evidence without duplicating teams", async () => {
+  const { selectWarRoomPasteEvidenceCandidates } = await vite.ssrLoadModule("/lib/war-room-paste-evidence.ts");
+  const roster = ["Charizard", "Rillaboom", "Pelipper", "Amoonguss", "Incineroar", "Garchomp"];
+  const regular=corpusTeam("a-regular",roster,{pokepasteUrl:"https://pokepast.es/1111111111111111"});
+  const featured=corpusTeam("z-featured",roster,{featured:true,pokepasteUrl:"https://pokepast.es/2222222222222222"});
+  const selected=selectWarRoomPasteEvidenceCandidates(["Charizard"],["Charizard"],["Pelipper"],[regular,featured],2);
+  assert.equal(selected.length,2);
+  assert.equal(selected[0].id,"z-featured");
+  assert.equal(selected[0].featured,true);
 });
