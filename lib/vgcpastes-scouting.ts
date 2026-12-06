@@ -10,6 +10,14 @@ export interface VgcPastesFormat { id: string; label: string; gid: string }
 const LEGACY_GIDS: Record<string, string> = {
   "M-C": "2001945654", "M-B": "1458357160", "M-A": "791705272",
 };
+// Verified sheet IDs for the published historical tabs. Future tabs still
+// resolve by exact title without any manual GID configuration.
+const FEATURED_GIDS: Record<string, string> = {
+  "champions-m-c": "1195919278",
+  "champions-m-b": "1774271567",
+  "champions-m-a": "417374305",
+  "sv-regulation-i": "1863148622",
+};
 const activeLetter = /^M-([A-Z])$/.exec(CHAMPIONS_REGULATION)?.[1] ?? "C";
 export const VGCPASTES_FORMATS: VgcPastesFormat[] = [
   ...Array.from({ length: activeLetter.charCodeAt(0) - 64 }, (_, index) => {
@@ -274,11 +282,14 @@ export function buildVgcPastesCsvUrl(format: VgcPastesFormat, featured = false) 
   const title = featured
     ? (format.id === "sv-regulation-i" ? "Reg I Featured Teams" : format.label + " Featured Teams")
     : format.label;
+  const gid = featured ? FEATURED_GIDS[format.id] : format.gid;
   const query = new URLSearchParams({
     tqx: "out:csv",
-    ...(format.gid && !featured ? { gid: format.gid } : { sheet: title }),
-    headers: "3",
-    range: featured ? "A:AU" : VGCPASTES_GRID_RANGE,
+    ...(gid ? { gid } : { sheet: title }),
+    // Featured needs only the ID and category. Start at the actual header
+    // (row 3), avoiding GViz's concatenation of the two decorative rows.
+    headers: featured ? "1" : "3",
+    range: featured ? "A3:B" : VGCPASTES_GRID_RANGE,
   });
   return `https://docs.google.com/spreadsheets/d/${VGCPASTES_SPREADSHEET_ID}/gviz/tq?${query.toString()}`;
 }
