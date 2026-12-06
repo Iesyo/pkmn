@@ -27,6 +27,10 @@ function csvRow(values) {
   return values.map(csvEscape).join(",");
 }
 
+function featuredCsv(...ids) {
+  return ["Team ID,Category", ...ids.map(id => `${id},In Person Event`)].join("\n");
+}
+
 function vgcpastesCsv(count = 30) {
   const intro = Array(45).fill("");
   const header = Array(45).fill("");
@@ -186,7 +190,7 @@ test("serves repeated Pokemon params and bounded competitive filters from one ca
   const requested = [];
   globalThis.fetch = async (input) => {
     requested.push(String(input));
-    return new Response(vgcpastesCsv(30), { headers: { "content-type": "text/csv" } });
+    return new Response(new URL(String(input)).searchParams.get("sheet")?.endsWith("Featured Teams") ? featuredCsv("MC030", "MC029", "MC999") : vgcpastesCsv(30), { headers: { "content-type": "text/csv" } });
   };
 
   try {
@@ -214,7 +218,7 @@ test("serves repeated Pokemon params and bounded competitive filters from one ca
     assert.equal(boundedResponse.status, 200);
     assert.equal(boundedPayload.query.pageSize, 24);
     assert.equal(boundedPayload.teams.length, 24);
-    assert.equal(requested.length, 1, "same-format filtering and pagination should reuse the in-process source cache");
+    assert.equal(requested.length, 2, "same-format filtering and pagination should reuse the in-process source cache");
   } finally {
     globalThis.fetch = originalFetch;
     serverModule.clearVgcPastesScoutingCache();
@@ -225,9 +229,9 @@ test("keeps each VGCPastes format cached for one hour unless refresh is forced",
   const serverModule = await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
   serverModule.clearVgcPastesScoutingCache();
   let requests = 0;
-  const fetcher = async () => {
+  const fetcher = async (input) => {
     requests += 1;
-    return new Response(vgcpastesCsv(2), { headers: { "content-type": "text/csv" } });
+    return new Response(new URL(String(input)).searchParams.get("sheet")?.endsWith("Featured Teams") ? featuredCsv("MC002") : vgcpastesCsv(2), { headers: { "content-type": "text/csv" } });
   };
   const startedAt = Date.parse("2026-09-13T01:00:00.000Z");
 
@@ -235,15 +239,15 @@ test("keeps each VGCPastes format cached for one hour unless refresh is forced",
     assert.equal(serverModule.VGCPASTES_SOURCE_CACHE_TTL_MS, 60 * 60 * 1_000);
     const initial = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt });
     const beforeExpiry = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 59 * 60 * 1_000 });
-    assert.equal(requests, 1);
+    assert.equal(requests, 2);
     assert.equal(beforeExpiry.fetchedAt, initial.fetchedAt);
 
     const forced = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 30 * 60 * 1_000, force: true });
-    assert.equal(requests, 2);
+    assert.equal(requests, 4);
     assert.notEqual(forced.fetchedAt, initial.fetchedAt);
 
     const afterForcedExpiry = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 90 * 60 * 1_000 + 1 });
-    assert.equal(requests, 3);
+    assert.equal(requests, 6);
     assert.notEqual(afterForcedExpiry.fetchedAt, forced.fetchedAt);
   } finally {
     serverModule.clearVgcPastesScoutingCache();
@@ -284,4 +288,31 @@ test("connects Scouting v3 to competitive filters and an on-demand Pokepaste ins
   assert.match(browser, /Página \$\{data\.pagination\.page\} de/);
   assert.match(scouting, /VgcPastesScoutingBrowser/);
   assert.match(scouting, />Públicos/);
+});
+
+
+test("joins Featured by Team ID without inflating the corpus and filters before pagination", async () => {
+  const m = await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
+  const general = m.parseVgcPastesTeams(vgcpastesCsv(30));
+  const featured = m.parseVgcPastesFeatured(featuredCsv("MC030","MC029","MC999","MC030"));
+  const merged = m.mergeVgcPastesFeatured(general,featured);
+  assert.equal(merged.length,30);
+  assert.equal(merged.filter(team=>team.featured).length,2);
+  assert.equal(merged[0].featuredCategory,"In Person Event");
+  const response=m.buildVgcPastesScoutingResponse(m.getVgcPastesFormat("champions-m-c"),merged,{featuredOnly:true});
+  assert.equal(response.pagination.totalItems,2);
+  assert.equal(response.pagination.totalAvailable,30);
+  assert.ok(response.teams.every(t=>t.featured));
+  assert.ok(m.isVgcPastesScoutingResponse(response));
+  assert.throws(()=>m.parseVgcPastesFeatured(vgcpastesCsv(2)),/encabezado/);
+});
+test("future regulation uses the exact sheet title instead of requiring a GID", async () => {
+  const m=await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
+  const format={id:"champions-m-e",label:"Champions M-E",gid:""};
+  const general=new URL(m.buildVgcPastesCsvUrl(format));
+  const featured=new URL(m.buildVgcPastesCsvUrl(format,true));
+  assert.equal(general.searchParams.get("sheet"),"Champions M-E");
+  assert.equal(general.searchParams.get("gid"),null);
+  assert.equal(featured.searchParams.get("sheet"),"Champions M-E Featured Teams");
+  assert.equal(featured.searchParams.get("range"),"A:AU");
 });
