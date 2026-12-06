@@ -225,7 +225,7 @@ test("serves repeated Pokemon params and bounded competitive filters from one ca
   }
 });
 
-test("keeps each VGCPastes format cached for one hour unless refresh is forced", async () => {
+test("keeps each VGCPastes format cached for twelve hours unless refresh is forced", async () => {
   const serverModule = await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
   serverModule.clearVgcPastesScoutingCache();
   let requests = 0;
@@ -236,17 +236,17 @@ test("keeps each VGCPastes format cached for one hour unless refresh is forced",
   const startedAt = Date.parse("2026-09-13T01:00:00.000Z");
 
   try {
-    assert.equal(serverModule.VGCPASTES_SOURCE_CACHE_TTL_MS, 60 * 60 * 1_000);
+    assert.equal(serverModule.VGCPASTES_SOURCE_CACHE_TTL_MS, 12 * 60 * 60 * 1_000);
     const initial = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt });
-    const beforeExpiry = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 59 * 60 * 1_000 });
+    const beforeExpiry = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + (12 * 60 - 1) * 60 * 1_000 });
     assert.equal(requests, 2);
     assert.equal(beforeExpiry.fetchedAt, initial.fetchedAt);
 
-    const forced = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 30 * 60 * 1_000, force: true });
+    const forced = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 12 * 60 * 60 * 1_000, force: true });
     assert.equal(requests, 4);
     assert.notEqual(forced.fetchedAt, initial.fetchedAt);
 
-    const afterForcedExpiry = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 90 * 60 * 1_000 + 1 });
+    const afterForcedExpiry = await serverModule.loadVgcPastesFormat("champions-m-c", { fetcher, now: startedAt + 24 * 60 * 60 * 1_000 + 1 });
     assert.equal(requests, 6);
     assert.notEqual(afterForcedExpiry.fetchedAt, forced.fetchedAt);
   } finally {
@@ -315,4 +315,33 @@ test("future regulation uses the exact sheet title instead of requiring a GID", 
   assert.equal(general.searchParams.get("gid"),null);
   assert.equal(featured.searchParams.get("sheet"),"Champions M-E Featured Teams");
   assert.equal(featured.searchParams.get("range"),"A:AU");
+});
+
+
+test("missing Featured sheet uses the same twelve-hour cache and permits manual refresh", async () => {
+  const serverModule = await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
+  serverModule.clearVgcPastesScoutingCache();
+  let requests = 0;
+  let published = false;
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const fetcher = async (input) => {
+    requests++;
+    if (new URL(String(input)).searchParams.get("sheet")?.endsWith("Featured Teams")) {
+      return published ? new Response(featuredCsv("MC002")) : new Response(null, {status:404});
+    }
+    return new Response(vgcpastesCsv(2));
+  };
+  try {
+    const initial = await serverModule.loadVgcPastesFormat("champions-m-c", {fetcher,now});
+    assert.equal(initial.expiresAt,now + 12 * 60 * 60 * 1000);
+    assert.equal(initial.teams.some(t=>t.featured),false);
+    published = true;
+    await serverModule.loadVgcPastesFormat("champions-m-c", {fetcher,now:now+6*60*1000});
+    assert.equal(requests,2);
+    const refreshed = await serverModule.loadVgcPastesFormat("champions-m-c", {fetcher,now:now+7*60*1000,force:true});
+    assert.equal(requests,4);
+    assert.equal(refreshed.teams.filter(t=>t.featured).length,1);
+  } finally {
+    serverModule.clearVgcPastesScoutingCache();
+  }
 });
