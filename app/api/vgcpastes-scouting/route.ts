@@ -36,6 +36,7 @@ export async function GET(request: Request) {
   const hasEvs = url.searchParams.get("hasEvs") === "1";
   const hasPaste = url.searchParams.get("hasPaste") === "1";
   const hasReplica = url.searchParams.get("hasReplica") === "1";
+  const featuredOnly = url.searchParams.get("featuredOnly") === "1";
   const page = positiveInteger(url.searchParams.get("page"), 1, 10_000);
   const pageSize = positiveInteger(url.searchParams.get("pageSize"), DEFAULT_VGCPASTES_PAGE_SIZE, 48);
   const refresh = url.searchParams.get("refresh") === "1";
@@ -52,6 +53,7 @@ export async function GET(request: Request) {
       hasEvs,
       hasPaste,
       hasReplica,
+      featuredOnly,
       page,
       pageSize,
     }), {
