@@ -15,6 +15,7 @@ export const VGCPASTES_SOURCE_CACHE_TTL_MS = 12 * 60 * 60 * 1_000;
 type FormatCacheEntry = {
   format: VgcPastesFormat;
   teams: VgcPastesTeam[];
+  featuredAvailable: boolean;
   fetchedAt: string;
   expiresAt: number;
 };
@@ -75,11 +76,18 @@ export async function loadVgcPastesFormat(
   if (!format.gid && prefix && teams.some(team => !new RegExp("^M" + prefix + "[0-9]+$", "i").test(team.id))) {
     teams = [];
   }
+  let featuredAvailable = false;
   if (teams.length) {
     try {
       const featured = await fetchSheet(true);
       if (featured !== null) {
-        teams = mergeVgcPastesFeatured(teams, parseVgcPastesFeatured(featured));
+        const index = parseVgcPastesFeatured(featured);
+        const merged = mergeVgcPastesFeatured(teams, index);
+        if (index.size > 0 && !merged.some(team => team.featured)) {
+          throw new Error("VGCPastes Featured no coincide con los Team ID del formato");
+        }
+        teams = merged;
+        featuredAvailable = true;
       }
     } catch (error) {
       // General remains usable; an unavailable secondary sheet is unknown,
@@ -90,6 +98,7 @@ export async function loadVgcPastesFormat(
   const entry: FormatCacheEntry = {
     format,
     teams,
+    featuredAvailable,
     fetchedAt: new Date(now).toISOString(),
     expiresAt: now + VGCPASTES_SOURCE_CACHE_TTL_MS,
   };
