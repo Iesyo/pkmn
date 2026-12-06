@@ -43,6 +43,9 @@ export async function GET(request: Request) {
 
   try {
     const source = await loadVgcPastesFormat(formatId, { force: refresh });
+    if (featuredOnly && source.teams.length && !source.featuredAvailable) {
+      return errorResponse("No pudimos cargar la pestaña Featured. Pulsa Actualizar para reintentar.", 502);
+    }
     return Response.json(buildVgcPastesScoutingSearchResponse(source.format, source.teams, {
       fetchedAt: source.fetchedAt,
       pokemon,
