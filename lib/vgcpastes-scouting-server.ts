@@ -2,6 +2,8 @@ import {
   buildVgcPastesCsvUrl,
   getVgcPastesFormat,
   parseVgcPastesTeams,
+  parseVgcPastesFeatured,
+  mergeVgcPastesFeatured,
   type VgcPastesFormat,
   type VgcPastesTeam,
 } from "@/lib/vgcpastes-scouting";
@@ -50,25 +52,48 @@ export async function loadVgcPastesFormat(
   const cached = cache.get(format.id);
   if (!options.force && cached && cached.expiresAt > now) return cached;
 
-  // No verified M-D tab yet: return an empty current corpus, never an old tab.
-  if (!format.gid) return { format, teams: [], fetchedAt: new Date(now).toISOString(), expiresAt: now };
   const fetcher = options.fetcher ?? fetch;
-  const response = await fetcher(buildVgcPastesCsvUrl(format), {
-    headers: { accept: "text/csv,text/plain;q=0.9,*/*;q=0.1" },
-    redirect: "manual",
-    signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS),
-  });
-  if (response.status >= 300 && response.status < 400) {
-    throw new Error("VGCPastes intentó redirigir la fuente pública");
+  const fetchSheet = async (featured = false) => {
+    const response = await fetcher(buildVgcPastesCsvUrl(format, featured), {
+      headers: { accept: "text/csv,text/plain;q=0.9,*/*;q=0.1" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS),
+    });
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error("VGCPastes intentó redirigir la fuente pública");
+    }
+    if ((featured || !format.gid) && [400, 404].includes(response.status)) return null;
+    if (!response.ok) throw new Error(`VGCPastes respondió ${response.status}`);
+    const csv = await readBoundedCsv(response);
+    if ((featured || !format.gid) && /(?:sheet (?:not found|does not exist)|no sheet with|unknown sheet|invalid sheet)/i.test(csv.slice(0, 2000))) return null;
+    return csv;
+  };
+  const general = await fetchSheet();
+  let teams = general === null ? [] : parseVgcPastesTeams(general, !format.gid);
+  // A named-sheet request must never silently fall back to another tab.
+  const prefix = /^champions-m-([a-z])$/.exec(format.id)?.[1]?.toUpperCase();
+  if (!format.gid && prefix && teams.some(team => !new RegExp("^M" + prefix + "[0-9]+$", "i").test(team.id))) {
+    teams = [];
   }
-  if (!response.ok) throw new Error(`VGCPastes respondió ${response.status}`);
-
-  const teams = parseVgcPastesTeams(await readBoundedCsv(response));
+  let featuredUnavailable = false;
+  if (teams.length) {
+    try {
+      const featured = await fetchSheet(true);
+      if (featured !== null) {
+        teams = mergeVgcPastesFeatured(teams, parseVgcPastesFeatured(featured));
+      } else featuredUnavailable = true;
+    } catch (error) {
+      // General remains usable; an unavailable secondary sheet is unknown,
+      // not evidence that every team is non-featured.
+      featuredUnavailable = true;
+      console.warn("VGCPastes Featured unavailable", format.id, error);
+    }
+  }
   const entry: FormatCacheEntry = {
     format,
     teams,
     fetchedAt: new Date(now).toISOString(),
-    expiresAt: now + VGCPASTES_SOURCE_CACHE_TTL_MS,
+    expiresAt: now + (!teams.length || featuredUnavailable ? 5 * 60 * 1000 : VGCPASTES_SOURCE_CACHE_TTL_MS),
   };
   cache.set(format.id, entry);
   return entry;
