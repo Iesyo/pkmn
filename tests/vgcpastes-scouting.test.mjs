@@ -190,7 +190,7 @@ test("serves repeated Pokemon params and bounded competitive filters from one ca
   const requested = [];
   globalThis.fetch = async (input) => {
     requested.push(String(input));
-    return new Response(new URL(String(input)).searchParams.get("sheet")?.endsWith("Featured Teams") ? featuredCsv("MC030", "MC029", "MC999") : vgcpastesCsv(30), { headers: { "content-type": "text/csv" } });
+    return new Response(new URL(String(input)).searchParams.get("range") === "A3:B" ? featuredCsv("MC030", "MC029", "MC999") : vgcpastesCsv(30), { headers: { "content-type": "text/csv" } });
   };
 
   try {
@@ -231,7 +231,7 @@ test("keeps each VGCPastes format cached for twelve hours unless refresh is forc
   let requests = 0;
   const fetcher = async (input) => {
     requests += 1;
-    return new Response(new URL(String(input)).searchParams.get("sheet")?.endsWith("Featured Teams") ? featuredCsv("MC002") : vgcpastesCsv(2), { headers: { "content-type": "text/csv" } });
+    return new Response(new URL(String(input)).searchParams.get("range") === "A3:B" ? featuredCsv("MC002") : vgcpastesCsv(2), { headers: { "content-type": "text/csv" } });
   };
   const startedAt = Date.parse("2026-09-13T01:00:00.000Z");
 
@@ -314,7 +314,8 @@ test("future regulation uses the exact sheet title instead of requiring a GID", 
   assert.equal(general.searchParams.get("sheet"),"Champions M-E");
   assert.equal(general.searchParams.get("gid"),null);
   assert.equal(featured.searchParams.get("sheet"),"Champions M-E Featured Teams");
-  assert.equal(featured.searchParams.get("range"),"A:AU");
+  assert.equal(featured.searchParams.get("range"),"A3:B");
+  assert.equal(featured.searchParams.get("headers"),"1");
 });
 
 
@@ -326,7 +327,7 @@ test("missing Featured sheet uses the same twelve-hour cache and permits manual 
   const now = Date.parse("2026-12-06T12:00:00Z");
   const fetcher = async (input) => {
     requests++;
-    if (new URL(String(input)).searchParams.get("sheet")?.endsWith("Featured Teams")) {
+    if (new URL(String(input)).searchParams.get("range") === "A3:B") {
       return published ? new Response(featuredCsv("MC002")) : new Response(null, {status:404});
     }
     return new Response(vgcpastesCsv(2));
@@ -343,5 +344,39 @@ test("missing Featured sheet uses the same twelve-hour cache and permits manual 
     assert.equal(refreshed.teams.filter(t=>t.featured).length,1);
   } finally {
     serverModule.clearVgcPastesScoutingCache();
+  }
+});
+
+
+test("Featured uses the verified GID and only its two real columns", async () => {
+  const m=await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
+  const url=new URL(m.buildVgcPastesCsvUrl(m.getVgcPastesFormat("champions-m-c"),true));
+  assert.equal(url.searchParams.get("gid"),"1195919278");
+  assert.equal(url.searchParams.get("range"),"A3:B");
+  assert.equal(url.searchParams.get("headers"),"1");
+  const result=m.parseVgcPastesFeatured('"Team ID","Category"\r\n"MC1037","In Person Event"\r\n"MC1036","In Person Event"');
+  assert.equal(result.size,2);
+});
+test("Featured API returns actual highlighted teams, not an empty list on import failure", async () => {
+  const server=await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
+  const {GET}=await vite.ssrLoadModule("/app/api/vgcpastes-scouting/route.ts");
+  const originalFetch=globalThis.fetch;
+  let valid=false;
+  server.clearVgcPastesScoutingCache();
+  globalThis.fetch=async input => new Response(new URL(String(input)).searchParams.get("range")==="A3:B" ? (valid?featuredCsv("MC002"):"invalid headers") : vgcpastesCsv(2));
+  try {
+    const request=()=>new Request("http://localhost/api/vgcpastes-scouting?format=champions-m-c&featuredOnly=1&refresh=1");
+    assert.equal((await GET(request())).status,502);
+    valid=true;
+    const response=await GET(request());
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.pagination.totalItems,1);
+    assert.equal(data.pagination.totalAvailable,2);
+    assert.equal(data.teams[0].id,"MC002");
+    assert.equal(data.teams[0].featured,true);
+  } finally {
+    globalThis.fetch=originalFetch;
+    server.clearVgcPastesScoutingCache();
   }
 });
