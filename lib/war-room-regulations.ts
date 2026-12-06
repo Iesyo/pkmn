@@ -2,16 +2,19 @@ import { toId } from "./pokemon-data";
 import { CHAMPIONS_REGULATION, CHAMPIONS_REGULATION_CACHE_ID } from "./champions-regulation.mjs";
 
 export const WAR_ROOM_CURRENT_FORMAT_ID = `champions-${CHAMPIONS_REGULATION_CACHE_ID}` as const;
-const md = CHAMPIONS_REGULATION === "M-D";
-
-const ALL_REGULATIONS = [
-  { formatId: "champions-m-d", formatLabel: "Champions M-D", shortLabel: "M-D", regulationWeight: 1, historical: false, setEvidenceEligible: true },
-  { formatId: "champions-m-c", formatLabel: "Champions M-C", shortLabel: "M-C", regulationWeight: md ? 0.65 : 1, historical: md, setEvidenceEligible: true },
-  { formatId: "champions-m-b", formatLabel: "Champions M-B", shortLabel: "M-B", regulationWeight: md ? 0.45 : 0.65, historical: true, setEvidenceEligible: true },
-  { formatId: "champions-m-a", formatLabel: "Champions M-A", shortLabel: "M-A", regulationWeight: md ? 0.30 : 0.45, historical: true, setEvidenceEligible: true },
+const activeLetter = /^M-([A-Z])$/.exec(CHAMPIONS_REGULATION)?.[1] ?? "C";
+const recencyWeights = [1, 0.65, 0.45, 0.30];
+export const WAR_ROOM_REGULATION_EVIDENCE = [
+  ...Array.from({length: activeLetter.charCodeAt(0) - 64}, (_, index) => {
+    const shortLabel = "M-" + String.fromCharCode(activeLetter.charCodeAt(0) - index);
+    return {
+      formatId: "champions-" + shortLabel.toLowerCase(), formatLabel: "Champions " + shortLabel,
+      shortLabel, regulationWeight: recencyWeights[index] ?? 0.2,
+      historical: index !== 0, setEvidenceEligible: true,
+    };
+  }),
   { formatId: "sv-regulation-i", formatLabel: "SV Regulation I", shortLabel: "SV-I", regulationWeight: 0.2, historical: true, setEvidenceEligible: false },
-] as const;
-export const WAR_ROOM_REGULATION_EVIDENCE = ALL_REGULATIONS.filter(entry => md || entry.formatId !== "champions-m-d");
+];
 export type WarRoomRegulationEvidence = (typeof WAR_ROOM_REGULATION_EVIDENCE)[number];
 export const WAR_ROOM_HISTORICAL_REGULATIONS = WAR_ROOM_REGULATION_EVIDENCE.filter(entry => entry.historical);
 
