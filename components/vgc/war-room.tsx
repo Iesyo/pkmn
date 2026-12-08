@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
+import { currentWarRoomSeason, warRoomReadiness, warRoomCatalogMessage } from "@/lib/war-room-current.mjs";
 import type { OpponentMetaResponse } from "@/lib/opponent-meta-presets";
 import { parseShowdownPaste } from "@/lib/paste";
 import { getSpriteUrl, toId } from "@/lib/pokemon-data";
@@ -49,7 +50,6 @@ import {
   type WarRoomPasteEvidenceTeam,
 } from "@/lib/war-room-paste-evidence";
 import {
-  WAR_ROOM_FORMAT_ID,
   MAX_WAR_ROOM_LOCKED_IDENTITIES,
   MAX_WAR_ROOM_MEMBER_SUGGESTIONS,
   applyWarRoomSetSuggestion,
@@ -133,7 +133,7 @@ const MODES: Array<{
     id: "audit",
     label: "Auditar mi Team",
     short: "Audit",
-    description: `Legalidad ${CHAMPIONS_REGULATION}, amenazas, cores desfavorables y huecos reales.`,
+    description: "Legalidad vigente, amenazas, cores desfavorables y huecos reales.",
     icon: Shield,
   },
   {
@@ -771,7 +771,17 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
   }, [groups, initialTeam]);
   const [mode, setMode] = useState<WarRoomMode>("audit");
   const [teamId, setTeamId] = useState(initialTeam?.id ?? "");
-  const [resources, setResources] = useState<{ corpus: WarRoomCorpusResponse; snapshot: ShowdownSnapshot } | null>(null);
+  const [loadedResources, setResources] = useState<{ corpus: WarRoomCorpusResponse; snapshot: ShowdownSnapshot } | null>(null);
+  const [season, setSeason] = useState(() => currentWarRoomSeason());
+  const { catalogReady, legacyReady } = warRoomReadiness(season);
+  const resources = catalogReady && loadedResources?.corpus.regulation === season?.regulation ? loadedResources : null;
+  useEffect(() => {
+    const update = () => setSeason(currentWarRoomSeason());
+    update();
+    const timer = window.setInterval(update, 60_000);
+    window.addEventListener("focus", update);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", update); };
+  }, []);
   const [resourceError, setResourceError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [rivalQuery, setRivalQuery] = useState("");
@@ -818,11 +828,14 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
 
   useEffect(() => {
     let active = true;
+    if (!catalogReady || !season) return;
+    const formatId = season.formatId;
     const load = async () => {
+      setResources(null);
       setResourceError("");
       try {
         const [response, snapshot] = await Promise.all([
-          fetch(`/api/war-room?format=${WAR_ROOM_FORMAT_ID}`, { cache: "no-store" }),
+          fetch(`/api/war-room?format=${formatId}`, { cache: "no-store" }),
           loadShowdownSnapshot(),
         ]);
         const payload = await readJson(response);
@@ -835,7 +848,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
     };
     void load();
     return () => { active = false; };
-  }, [reloadKey]);
+  }, [reloadKey, season, catalogReady]);
 
   const audit = useMemo(() => workingTeam && resources
     ? auditTeam(workingTeam.pokemon.filter((set) => set.species.trim()), resources.corpus.teams, resources.snapshot, { teamFormat: workingTeam.format })
@@ -1244,7 +1257,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         <div className="h-px bg-gradient-to-r from-rose-400 via-amber-300 to-cyan-300" />
         <div className="p-5">
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
-            <div className="max-w-3xl"><div className="flex flex-wrap items-center gap-2"><Swords className="size-5 text-rose-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-200">War Room</p><Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">Champions {CHAMPIONS_REGULATION}</Badge></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Del dato a una decisión de torneo</h1><p className="mt-1 text-xs leading-5 text-slate-500">Audita, prepara, optimiza y prueba el Team en combate. Cada conclusión declara si proviene del set exacto, del team preview o del corpus.</p></div>
+            <div className="max-w-3xl"><div className="flex flex-wrap items-center gap-2"><Swords className="size-5 text-rose-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-200">War Room</p><Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">Champions {season?.regulation ?? "sin confirmar"}</Badge></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Del dato a una decisión de torneo</h1><p className="mt-1 text-xs leading-5 text-slate-500">Audita, prepara, optimiza y prueba el Team en combate. Cada conclusión declara si proviene del set exacto, del team preview o del corpus.</p></div>
             <div className="min-w-0 xl:w-[420px]"><label className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Team y versión de trabajo</label><Select value={selectedTeam?.id ?? ""} onValueChange={changeTeam}><SelectTrigger className="mt-2 w-full border-white/10 bg-slate-950/70"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200">{versions.map((version) => { const storedGroup = groups.find((group) => group.versions.some((entry) => entry.id === version.id)); return <SelectItem key={version.id} value={version.id}>{storedGroup ? `${storedGroup.name} · v${formatVersion(version)}` : `${version.name} · borrador`}</SelectItem>; })}</SelectContent></Select></div>
           </div>
           <div className="mt-5 grid gap-2 border-t border-white/7 pt-5 md:grid-cols-2 xl:grid-cols-4">
@@ -1261,22 +1274,18 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         </div>
       </section>
 
-      {!resources ? (
+      {!catalogReady ? <section className="rounded-2xl border border-amber-300/20 p-4 text-xs text-amber-200">{warRoomCatalogMessage(season)}</section> : null}
+      {mode === "sparring" && !legacyReady ? <section className="rounded-2xl border border-amber-300/20 p-4 text-xs text-amber-200">Sparring necesita un motor y modelo validados para {season?.regulation ?? "la regulación vigente"}.</section> : null}
+      {catalogReady && !resources ? (
         <section className="rounded-[24px] border border-white/8 bg-slate-900/40 px-6 py-20 text-center">
           {resourceError ? <><AlertTriangle className="mx-auto size-8 text-rose-300" /><h2 className="mt-3 text-lg font-black text-white">War Room no pudo iniciar</h2><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-500">{resourceError}</p><Button type="button" variant="outline" onClick={() => setReloadKey((value) => value + 1)} className="mt-5 gap-2 border-cyan-300/18 bg-cyan-300/7 text-cyan-100"><RefreshCw className="size-4" />Reintentar</Button></> : <><Loader2 className="mx-auto size-8 animate-spin text-cyan-300" /><h2 className="mt-3 text-sm font-black text-white">Cruzando regulación, Pokédex y corpus…</h2><p className="mt-1 text-xs text-slate-600">La primera carga puede tardar unos segundos.</p></>}
         </section>
       ) : null}
 
-      {resources && workingTeam && mode === "audit" && audit ? (
-        <div className="space-y-4">
-          <AuditView result={audit} />
-          <OpenVgcAudit key={workingTeamKey} team={workingTeam} />
-          <details className="rounded-2xl border border-white/8 bg-slate-950/40 p-4">
-            <summary className="cursor-pointer text-xs font-semibold text-slate-400">Auditoría empírica anterior (LIGHT M-C, histórica)</summary>
-            <div className="mt-3"><WarRoomAutoLab team={workingTeam} corpusTeams={resources.corpus.teams} /></div>
-          </details>
-        </div>
+      {workingTeam && mode === "audit" && season ? (
+        <OpenVgcAudit key={season.formatId + ":" + workingTeamKey} team={workingTeam} season={season} />
       ) : null}
+      {resources && workingTeam && mode === "audit" && audit ? <AuditView result={audit} /> : null}
 
       {resources && workingTeam && mode === "matchup" ? <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} onSelect={(team) => void selectRival(team)} /><MatchupView result={matchup} rivalState={rivalState} /></div> : null}
 
@@ -1295,13 +1304,13 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
             onLoadMeta={() => void loadMeta()}
             onOpenBuilder={() => onOpenBuilder(workingTeam)}
             onCompare={openOptimizationComparison}
-            canCompare={hasOptimizationChanges}
+            canCompare={legacyReady && hasOptimizationChanges}
             comparisonOpen={Boolean(optimizationComparison)}
             onApplySet={applySetSuggestion}
             onApplyMember={(member) => void applyMember(member)}
             onUndoChange={undoOptimizationChange}
           />
-          {optimizationComparison ? (
+          {legacyReady && optimizationComparison ? (
             <div id="war-room-optimization-comparison" className="scroll-mt-4">
               <WarRoomAutoLab
                 key={optimizationComparison.token}
@@ -1315,7 +1324,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         </div>
       ) : null}
 
-      {resources && workingTeam && mode === "sparring" ? <WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /> : null}
+      {legacyReady && resources && workingTeam && mode === "sparring" ? <WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /> : null}
     </div>
   );
 }
