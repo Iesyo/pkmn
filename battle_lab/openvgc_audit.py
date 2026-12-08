@@ -1,5 +1,6 @@
 """Isolated OpenVGC audit worker + loopback job API; no import of Torch in Nana."""
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -14,10 +15,21 @@ VERSION = "0.3.0"
 ACTIVE = {"queued", "running"}
 
 
+def json_safe(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    if hasattr(value, "tolist"):
+        return json_safe(value.tolist())
+    return value
+
+
 def write_json(path, data):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False,
-                              default=lambda x: x.tolist()), encoding="utf-8")
+    tmp.write_text(json.dumps(json_safe(data), ensure_ascii=False, allow_nan=False), encoding="utf-8")
     for attempt in range(5):
         try:
             os.replace(tmp, path)
@@ -77,29 +89,60 @@ def worker(root, folder):
         os.environ.pop("OPENVGC_STANDIN_REGULATION", None)
         from vgc_trainer.formats import CURRENT
         from vgc_trainer.amp import pick_device
+        from vgc_suite import __version__
         from vgc_suite.core.models import newest_checkpoint
-        from vgc_suite.core.teams import read_team, legal
+        from vgc_suite.core.teams import validated_sets
         from vgc_suite.core.validator import run_validation
+        from vgc_trainer.search import guessed_spreads
+        from vgc_trainer.showdown.live_search import spread_source
+        import vgc_engine as ve
+        if __version__ != VERSION:
+            raise ValueError("Esta integración requiere openVGCengine " + VERSION + ".")
         if CURRENT != FORMAT:
             raise ValueError("El runtime no tiene M-D como regulación nativa.")
         checkpoint = newest_checkpoint()
         if checkpoint.name != CHECKPOINT or checkpoint.resolve() != (root / "models" / CHECKPOINT).resolve():
             raise ValueError("El checkpoint activo no corresponde a openVGCengine v0.3.0.")
 
-        def validated(paste):
-            six_blocks(paste)
-            team, _notes = legal(read_team(paste, FORMAT), FORMAT)
-            if len(team) != 6:
-                raise ValueError("El motor no devolvió seis sets.")
-            return team
+        corpus = None
+        stat_names = ("hp", "atk", "def", "spa", "spd", "spe")
 
-        # The user's exact allocation must not be replaced by a usage guess.
-        for block in six_blocks(request["teamPaste"]):
-            if not any(line.startswith("EVs:") for line in block.splitlines()):
-                raise ValueError("El Team propio necesita Stat Points explícitos en los seis sets.")
-            if not any(line.strip().endswith(" Nature") for line in block.splitlines()):
-                raise ValueError("El Team propio necesita naturalezas explícitas.")
-        team = validated(request["teamPaste"])
+        def validated(paste, exact=False):
+            nonlocal corpus
+            blocks = six_blocks(paste)
+            has_spread = [any(line.strip().startswith("EVs:") for line in block.splitlines()) for block in blocks]
+            has_nature = [any(line.strip().endswith(" Nature") for line in block.splitlines()) for block in blocks]
+            if exact and (not all(has_spread) or not all(has_nature)):
+                raise ValueError("El Team propio necesita Stat Points y naturalezas explícitos en los seis sets.")
+            # Use Showdown's own parse and validation rather than playable_sheet:
+            # the latter may silently remove unsupported moves or replace items/abilities.
+            sets = validated_sets(paste, FORMAT, parse_only=True)
+            if len(sets) != 6 or any(len(s.get("moves", [])) != 4 or not s.get("ability") for s in sets):
+                raise ValueError("Se requieren seis Pokémon con cuatro movimientos y habilidad.")
+            inferred = 0
+            if not exact and (not all(has_spread) or not all(has_nature)):
+                if corpus is None:
+                    corpus = spread_source(None)
+                for i, s in enumerate(sets):
+                    if not has_nature[i]:
+                        s["nature"] = ""
+                guesses = guessed_spreads([sets], corpus)[0]
+                for i, s in enumerate(sets):
+                    nature, evs = guesses[i]
+                    if not has_spread[i]:
+                        s["evs"] = dict(zip(stat_names, evs))
+                    if not has_nature[i]:
+                        s["nature"] = nature
+                    if not has_spread[i] or not has_nature[i]:
+                        inferred += 1
+            checked = validated_sets(json.dumps(sets), FORMAT)
+            if len(checked) != 6 or any(len(s.get("moves", [])) != 4 for s in checked):
+                raise ValueError("Showdown no devolvió seis sets completos.")
+            # Do not repair unsupported battle mechanics: reject them explicitly.
+            ve.BattlePool(1).register_team(checked)
+            return checked, inferred
+
+        team, _ = validated(request["teamPaste"], exact=True)
         field, rejected, accepted = [], [], []
         candidates = request["opponents"]
         seen = set()
@@ -111,8 +154,9 @@ def worker(root, folder):
                 continue
             seen.add(row["id"])
             try:
-                field.append((row["id"], validated(row["teamPaste"])))
-                accepted.append({"id": row["id"], "label": row["label"]})
+                sets, inferred = validated(row["teamPaste"])
+                field.append((row["id"], sets))
+                accepted.append({"id": row["id"], "label": row["label"], "inferredSets": inferred})
             except Exception as error:
                 rejected.append({"id": row["id"], "reason": str(error)[:300]})
         if len(field) < 6:
@@ -124,12 +168,12 @@ def worker(root, folder):
         progress("games", "Simulando con " + str(device), 0, total)
         report = run_validation(
             team, field, checkpoint, games=total, seed=request["seed"],
-            dev=device, field_name="VGCPastes M-D", fmt=None,
+            dev=device, weights=[1.0] * len(field), field_name="VGCPastes M-D", fmt=None,
             search_games=per if searched else 0,
             progress=lambda msg, done=None, total=None, phase=None:
                 progress("games", msg, done, total),
         )
-        if not report.get("games") or not report.get("opponents"):
+        if not report.get("games") or not report.get("opponents") or not math.isfinite(report["overall"]["score"]):
             raise ValueError("El motor no completó ninguna batalla.")
         result = {"engine": "openVGCengine", "version": VERSION, "format": FORMAT,
                   "checkpoint": checkpoint.name, "device": str(device), "mode": request["mode"],
@@ -167,6 +211,7 @@ def install_routes(app, service):
         gamesPerOpponent: int = Field(ge=8, le=64)
         mode: Literal["fast", "search"] = "fast"
         seed: int = Field(default=42, ge=0, le=2147483647)
+        teamKey: str = Field(default="", max_length=200)
 
     jobs = {}
     service.openvgc_active_job = None
@@ -196,7 +241,10 @@ def install_routes(app, service):
             installation()
         except ValueError as error:
             return {"ready": False, "message": str(error), "version": VERSION, "format": FORMAT}
-        return {"ready": True, "version": VERSION, "format": FORMAT}
+        active = service.openvgc_active_job
+        return {"ready": True, "version": VERSION, "format": FORMAT,
+                "activeJobId": active["id"] if openvgc_is_running(service) else None,
+                "activeTeamKey": active["teamKey"] if openvgc_is_running(service) else None}
 
     @app.post("/openvgc-audit")
     async def launch(request: Request):
@@ -224,7 +272,8 @@ def install_routes(app, service):
         except OSError as error:
             temp.cleanup()
             raise HTTPException(503, "No se pudo iniciar el Python de openVGCengine.") from error
-        job = {"id": uuid.uuid4().hex[:16], "folder": folder, "temp": temp, "process": process}
+        job = {"id": uuid.uuid4().hex[:16], "folder": folder, "temp": temp, "process": process,
+               "teamKey": request.teamKey}
         jobs[job["id"]] = job
         service.openvgc_active_job = job
         return snapshot(job)
