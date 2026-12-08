@@ -22,16 +22,17 @@ type Matchup = {
 type Result = {
   version: string; checkpoint: string; device: string; mode: string;
   requestedGames: number; requestedOpponents: number;
-  accepted: { id: string; label: string }[];
+  accepted: { id: string; label: string; inferredSets?: number }[];
   rejected: { id: string; reason: string }[];
   report: {
     games: number; overall: { score: number; ci: number[] };
     opponents: Matchup[];
-    mons: { mon: string; brought: number; led: number; score_when_brought: number | null }[];
+    mons: { mon: string; brought: number; led: number; score_when_brought: number | null; fainted: number | null; mega: number | null; switch: number; moves: { move: string; share: number; games: number }[] }[];
     leads: { lead: string; share: number }[];
     caveats: string[];
   };
 };
+type Health = { ready: boolean; message?: string; activeJobId?: string; activeTeamKey?: string };
 type Job = {
   id: string; phase: "queued" | "running" | "completed" | "error" | "cancelled";
   stage?: string; message: string; completed?: number; total?: number;
@@ -82,6 +83,7 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
   const [job, setJob] = useState<Job | null>(null);
   const [jobId, setJobId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [launching, setLaunching] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [ready, setReady] = useState<boolean | null>(null);
@@ -91,8 +93,13 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
 
   async function check() {
     try {
-      const result = await payload<{ ready: boolean; message?: string }>(await fetch(API + "/health", { cache: "no-store" }));
+      const result = await payload<Health>(await fetch(API + "/health", { cache: "no-store" }));
       setReady(result.ready);
+      if (result.activeJobId) {
+        if (result.activeTeamKey === key) setJobId(result.activeJobId);
+        setError(result.activeTeamKey === key ? "" : "Hay una auditoría activa para otro Team.");
+        return false;
+      }
       setError(result.ready ? "" : result.message ?? "Motor no configurado.");
       return result.ready;
     } catch (e) {
@@ -104,10 +111,11 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
 
   useEffect(() => {
     let alive = true;
-    fetch(API + "/health", { cache: "no-store" }).then(response => payload<{ ready: boolean; message?: string }>(response)).then(result => {
+    fetch(API + "/health", { cache: "no-store" }).then(response => payload<Health>(response)).then(result => {
       if (!alive) return;
       setReady(result.ready);
       if (!result.ready) setError(result.message ?? "Motor no configurado.");
+      if (result.activeJobId && result.activeTeamKey === key) setJobId(result.activeJobId);
     }).catch(() => {
       if (alive) { setReady(false); setError("Battle Lab local no responde o necesita reiniciarse."); }
     });
@@ -130,7 +138,7 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
         }
         const next = await payload<Job>(response);
         if (abort.signal.aborted) return;
-        setJob(next); failures = 0;
+        setJob(next); if (failures >= 3) setError(""); failures = 0;
         if (active(next)) timer = setTimeout(poll, 1100);
       } catch (e) {
         if (abort.signal.aborted) return;
@@ -144,12 +152,12 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
   }, [jobId, key]);
 
   async function start() {
-    if (loading || active(job)) return;
+    if (loading || launching || active(job)) return;
     const abort = new AbortController();
     controller.current = abort;
     setError(""); setLoading(true); setMessage("Consultando VGCPastes M-D…"); setJob(null); setJobId("");
     try {
-      if (!(await check())) return;
+      if (!(await check()) || abort.signal.aborted) return;
       const teamPaste = serializeShowdownPaste(team.pokemon, team.mechanics ?? ["mega"]);
       const rows = (await fetchField(abort.signal)).slice(0, Math.min(200, spec.opponents * 2));
       const opponents: { id: string; label: string; teamPaste: string }[] = [];
@@ -171,16 +179,17 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
       setMessage("Iniciando validación con el motor M-D…");
       // Do not abort the POST once dispatched; retain its job ID for reload recovery.
       if (abort.signal.aborted) return;
+      setLoading(false); setLaunching(true);
       const next = await payload<Job>(await fetch(API, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ teamPaste, opponents, opponentLimit: spec.opponents, gamesPerOpponent: spec.games, mode, seed: 42 }),
+        body: JSON.stringify({ teamPaste, opponents, opponentLimit: spec.opponents, gamesPerOpponent: spec.games, mode, seed: 42, teamKey: key }),
       }));
       try { sessionStorage.setItem(key, next.id); } catch { /* storage unavailable */ }
       if (!abort.signal.aborted) { setJob(next); setJobId(next.id); }
     } catch (e) {
       if (!abort.signal.aborted) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (!abort.signal.aborted) { setLoading(false); setMessage(""); }
+      if (!abort.signal.aborted) { setLoading(false); setLaunching(false); setMessage(""); }
     }
   }
 
@@ -194,7 +203,7 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
 
   const result = job?.result;
   const progress = job?.total && job.completed != null ? Math.min(100, job.completed / job.total * 100) : 0;
-  const busy = loading || active(job);
+  const busy = loading || launching || active(job);
   return (
     <section className="space-y-4 rounded-3xl border border-emerald-300/20 bg-slate-950/65 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -213,12 +222,12 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
       <p className="text-xs text-slate-400">{spec.opponents} rivales M-D objetivo · {spec.opponents * spec.games} partidas objetivo. {mode === "fast" ? "Fast muestrea rivales; el número real por rival puede variar." : "Search examina respuestas y reparte partidas por rival y lado; puede ser lento en CPU."} Los spreads desconocidos de rivales se infieren según el motor.</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || ready !== true || team.format !== "champions"} onClick={() => void start()}>Auditar mi Team</Button>
-        {busy && <Button variant="outline" onClick={() => void cancel()}>Cancelar</Button>}
+        {(loading || active(job)) && <Button variant="outline" onClick={() => void cancel()}>Cancelar</Button>}
         {!busy && ready !== true && <Button variant="outline" onClick={() => void check()}>Comprobar instalación</Button>}
       </div>
       {team.format !== "champions" && <p className="text-xs text-amber-300">Selecciona un Team de Pokémon Champions.</p>}
       {error && <p className="text-xs text-rose-300">{error}</p>}
-      {(loading || job) && <div className="space-y-2 text-xs text-slate-300">
+      {(loading || launching || job) && <div className="space-y-2 text-xs text-slate-300">
         <p>{message || job?.message} {job?.elapsedSeconds != null ? " · " + Math.round(job.elapsedSeconds) + " s" : ""}</p>
         {job?.total ? <><Progress value={progress} /><p>{Math.floor(job.completed ?? 0)} / {job.total} {job.stage === "preflight" ? "pastes" : "partidas"}{job.stage === "games" && active(job) && progress > 0 && job.elapsedSeconds != null ? " · ETA aprox. " + Math.round(job.elapsedSeconds * (100 / progress - 1)) + " s" : ""}</p></> : null}
       </div>}
@@ -226,7 +235,7 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <div><p className="text-xs text-slate-400">Resultado global</p><strong className="text-2xl text-white">{pct(result.report.overall.score)}</strong><p className="text-xs text-slate-400">IC aprox. {pct(result.report.overall.ci[0])} – {pct(result.report.overall.ci[1])}</p></div>
           <div><p className="text-xs text-slate-400">Partidas completadas</p><strong className="text-2xl text-white">{result.report.games}/{result.requestedGames}</strong></div>
-          <div><p className="text-xs text-slate-400">Rivales evaluados</p><strong className="text-2xl text-white">{result.report.opponents.length}/{result.requestedOpponents}</strong><p className="text-xs text-slate-400">{result.accepted.length} validados · {result.rejected.length} rechazados</p></div>
+          <div><p className="text-xs text-slate-400">Rivales evaluados</p><strong className="text-2xl text-white">{result.report.opponents.length}/{result.requestedOpponents}</strong><p className="text-xs text-slate-400">{result.accepted.length} validados · {result.rejected.length} rechazados · {result.accepted.reduce((total, row) => total + (row.inferredSets ?? 0), 0)} sets inferidos</p></div>
         </div>
         <p className="text-xs text-slate-400">{result.checkpoint} · {result.device} · {result.mode}</p>
         {(result.report.games !== result.requestedGames || result.report.opponents.length < result.requestedOpponents) && <p className="text-xs text-amber-300">Cobertura parcial: interpreta el resultado solo sobre las partidas y rivales realmente evaluados.</p>}
@@ -241,7 +250,9 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
         </div>
         <h3 className="font-bold text-white">Uso de tus Pokémon</h3>
         <div className="grid gap-2 sm:grid-cols-2">
-          {result.report.mons.map(mon => <div key={mon.mon} className="rounded-xl border border-white/10 p-3 text-xs text-slate-300"><strong>{mon.mon}</strong><p>Pick {pct(mon.brought)} · Lead {pct(mon.led)} · Score cuando entra {pct(mon.score_when_brought)}</p></div>)}
+          {result.report.mons.map(mon => <div key={mon.mon} className="rounded-xl border border-white/10 p-3 text-xs text-slate-300"><strong>{mon.mon}</strong><p>Pick {pct(mon.brought)} · Lead {pct(mon.led)} · Score cuando entra {pct(mon.score_when_brought)}</p>
+            <p>KO recibido {pct(mon.fainted)} · Switch {pct(mon.switch)}{mon.mega != null ? " · Mega " + pct(mon.mega) : ""}</p>
+            <p className="mt-2 text-slate-400">{mon.moves.map(move => move.move + ": " + pct(move.share)).join(" · ")}</p></div>)}
         </div>
         <h3 className="font-bold text-white">Leads frecuentes</h3>
         <p className="text-xs text-slate-300">{result.report.leads.map(row => row.lead + " (" + pct(row.share) + ")").join(" · ")}</p>
