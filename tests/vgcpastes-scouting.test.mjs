@@ -313,6 +313,8 @@ test("future regulation uses the exact sheet title instead of requiring a GID", 
   const featured=new URL(m.buildVgcPastesCsvUrl(format,true));
   assert.equal(general.searchParams.get("sheet"),"Champions M-E");
   assert.equal(general.searchParams.get("gid"),null);
+  assert.equal(general.searchParams.get("range"),"A3:AS");
+  assert.equal(general.searchParams.get("headers"),"1");
   assert.equal(featured.searchParams.get("sheet"),"Champions M-E Featured Teams");
   assert.equal(featured.searchParams.get("range"),"A3:B");
   assert.equal(featured.searchParams.get("headers"),"1");
@@ -375,6 +377,55 @@ test("Featured API returns actual highlighted teams, not an empty list on import
     assert.equal(data.pagination.totalAvailable,2);
     assert.equal(data.teams[0].id,"MC002");
     assert.equal(data.teams[0].featured,true);
+  } finally {
+    globalThis.fetch=originalFetch;
+    server.clearVgcPastesScoutingCache();
+  }
+});
+
+
+test("Scouting discovers a newer published regulation without activating it in the battle engine", async () => {
+  const m=await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
+  const server=await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
+  const {GET}=await vite.ssrLoadModule("/app/api/vgcpastes-scouting/route.ts");
+  const originalFetch=globalThis.fetch;
+  const base=m.VGCPASTES_FORMATS[0];
+  const nextLetter=String.fromCharCode(base.id.at(-1).charCodeAt(0)+1);
+  const nextId="champions-m-"+nextLetter;
+  const next=m.getVgcPastesFormat(nextId);
+  const nextPrefix="M"+nextLetter.toUpperCase();
+  const basePrefix="M"+base.id.at(-1).toUpperCase();
+  let published=false, requests=0;
+  server.clearVgcPastesScoutingCache();
+  globalThis.fetch=async input=>{
+    requests++;
+    const query=new URL(String(input)).searchParams;
+    if(query.get("range")==="A3:B") return new Response(null,{status:404});
+    if((next.gid && query.get("gid")===next.gid)||query.get("sheet")===next.label) {
+      return published?new Response(vgcpastesCsv(2).replaceAll(/MC(?=\d)/g,nextPrefix)):new Response(null,{status:404});
+    }
+    if((base.gid&&query.get("gid")===base.gid)||query.get("sheet")===base.label) return new Response(vgcpastesCsv(2).replaceAll(/MC(?=\d)/g,basePrefix));
+    return new Response(null,{status:404});
+  };
+  try {
+    const endpoint="http://localhost/api/vgcpastes-scouting?format=latest";
+    const first=await GET(new Request(endpoint));
+    assert.equal(first.status,200);
+    assert.equal((await first.json()).format.id,base.id);
+    const before=requests;
+    published=true;
+    assert.equal((await (await GET(new Request(endpoint))).json()).format.id,base.id);
+    assert.equal(requests,before,"discovery misses use twelve-hour cache");
+    const response=await GET(new Request(endpoint+"&refresh=1"));
+    assert.equal(response.status,200);
+    const payload=await response.json();
+    assert.equal(payload.format.id,nextId);
+    assert.equal(payload.formats[0].id,nextId);
+    assert.equal(payload.pagination.totalAvailable,2);
+    assert.ok(m.isVgcPastesScoutingResponse(payload));
+    assert.equal(m.VGCPASTES_FORMATS[0].id,base.id,"battle release registry unchanged");
+    const historical=await GET(new Request("http://localhost/api/vgcpastes-scouting?format="+base.id+"&discover=1"));
+    assert.equal((await historical.json()).format.id,base.id);
   } finally {
     globalThis.fetch=originalFetch;
     server.clearVgcPastesScoutingCache();
