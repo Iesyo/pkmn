@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 
 import { WarRoomAutoLab } from "@/components/vgc/war-room-auto-lab";
+import { OpenVgcAudit } from "@/components/vgc/openvgc-audit";
 import { WarRoomSparring } from "@/components/vgc/war-room-sparring";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1269,7 +1270,11 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
       {resources && workingTeam && mode === "audit" && audit ? (
         <div className="space-y-4">
           <AuditView result={audit} />
-          <WarRoomAutoLab team={workingTeam} corpusTeams={resources.corpus.teams} />
+          <OpenVgcAudit key={workingTeamKey} team={workingTeam} />
+          <details className="rounded-2xl border border-white/8 bg-slate-950/40 p-4">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-400">Auditoría empírica anterior (LIGHT M-C, histórica)</summary>
+            <div className="mt-3"><WarRoomAutoLab team={workingTeam} corpusTeams={resources.corpus.teams} /></div>
+          </details>
         </div>
       ) : null}
 
