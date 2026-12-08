@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 
 const BATTLE_LAB_LOOPBACK = "http://127.0.0.1:8765";
-const ALLOWED_PATH = /^(?:health|model-info|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
+const ALLOWED_PATH = /^(?:health|model-info|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
 
 async function forward(
   request: Request,
@@ -27,10 +27,10 @@ async function forward(
       signal: AbortSignal.timeout(relativePath === "model-info" ? 300_000 : 30_000),
     });
     const body = await upstream.text();
-    if (upstream.status === 404 && relativePath.startsWith("auto-lab")) {
+    if (upstream.status === 404 && (relativePath.startsWith("auto-lab") || relativePath === "openvgc-audit/health" || relativePath === "openvgc-audit")) {
       return Response.json(
         {
-          detail: "Auto Lab no está cargado en el runtime local. Reinicia Nana/Battle Lab desde la rama actual para activar las rutas /auto-lab.",
+          detail: "Auditoría no cargada en el runtime local. Reinicia Nana/Battle Lab desde la rama actual.",
         },
         { status: 503, headers: { "cache-control": "no-store" } },
       );
