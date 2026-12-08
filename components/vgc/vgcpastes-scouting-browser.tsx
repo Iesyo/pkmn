@@ -264,7 +264,7 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
       setLoading(true);
       setError("");
       try {
-        const params = new URLSearchParams({ format: formatId, page: String(page), pageSize: "24" });
+        const params = new URLSearchParams({ format: formatId, page: String(page), pageSize: "24", discover: "1" });
         pokemon.forEach((species) => params.append("pokemon", species));
         if (filters.player) params.set("player", filters.player);
         if (filters.event) params.set("event", filters.event);
@@ -276,7 +276,6 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
         if (filters.featuredOnly) params.set("featuredOnly", "1");
         if (refreshNextRequest.current) {
           params.set("refresh", "1");
-          params.set("discover", "1");
           refreshNextRequest.current = false;
         }
         const response = await fetch(`/api/vgcpastes-scouting?${params.toString()}`, { cache: "no-store", signal: controller.signal });
