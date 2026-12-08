@@ -8,7 +8,7 @@ import {
   buildVgcPastesScoutingSearchResponse,
   normalizeVgcPastesScoutingSpeciesFilters,
 } from "@/lib/vgcpastes-scouting-search";
-import { loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
+import { cachedVgcPastesFormats, discoverVgcPastesFormats, loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,8 +23,8 @@ function positiveInteger(value: string | null, fallback: number, maximum: number
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const formatId = url.searchParams.get("format") || DEFAULT_VGCPASTES_FORMAT_ID;
-  if (!getVgcPastesFormat(formatId)) {
+  const requestedFormat = url.searchParams.get("format") || "";
+  if (requestedFormat && requestedFormat !== "latest" && !getVgcPastesFormat(requestedFormat)) {
     return errorResponse("Ese formato no está disponible en VGCPastes.", 400);
   }
 
@@ -42,12 +42,18 @@ export async function GET(request: Request) {
   const refresh = url.searchParams.get("refresh") === "1";
 
   try {
-    const source = await loadVgcPastesFormat(formatId, { force: refresh });
+    const auto = !requestedFormat || requestedFormat === "latest";
+    const discovery = auto || url.searchParams.get("discover") === "1"
+      ? await discoverVgcPastesFormats({ force: refresh })
+      : { formats: cachedVgcPastesFormats(), probed: [] };
+    const formatId = auto ? discovery.formats[0]?.id ?? DEFAULT_VGCPASTES_FORMAT_ID : requestedFormat;
+    const source = await loadVgcPastesFormat(formatId, { force: refresh && !discovery.probed.includes(formatId) });
     if (featuredOnly && source.teams.length && !source.featuredAvailable) {
       return errorResponse("No pudimos cargar la pestaña Featured. Pulsa Actualizar para reintentar.", 502);
     }
     return Response.json(buildVgcPastesScoutingSearchResponse(source.format, source.teams, {
       fetchedAt: source.fetchedAt,
+      formats: [...new Map([...discovery.formats, source.format].map(format => [format.id, format])).values()],
       pokemon,
       player,
       event,
@@ -63,7 +69,7 @@ export async function GET(request: Request) {
       headers: { "cache-control": "no-store" },
     });
   } catch (error) {
-    console.error("Failed to load VGCPastes scouting source", { formatId, error });
+    console.error("Failed to load VGCPastes scouting source", { formatId: requestedFormat || "latest", error });
     return errorResponse("No pudimos cargar VGCPastes ahora. Inténtalo nuevamente.", 502);
   }
 }
