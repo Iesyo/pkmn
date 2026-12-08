@@ -7,6 +7,8 @@ import { serializeShowdownPaste } from "@/lib/team-builder";
 import type { TeamVersion } from "@/lib/types";
 import type { VgcPastesScoutingResponse, VgcPastesTeam } from "@/lib/vgcpastes-scouting";
 
+import type { WarRoomSeason } from "@/lib/war-room-current.mjs";
+
 const API = "/api/battle-lab/openvgc-audit";
 const presets = [
   { label: "Rápido", opponents: 18, games: 12 },
@@ -32,7 +34,7 @@ type Result = {
     caveats: string[];
   };
 };
-type Health = { ready: boolean; message?: string; activeJobId?: string; activeTeamKey?: string };
+type Health = { ready: boolean; format?: string; version?: string; message?: string; activeJobId?: string; activeTeamKey?: string };
 type Job = {
   id: string; phase: "queued" | "running" | "completed" | "error" | "cancelled";
   stage?: string; message: string; completed?: number; total?: number;
@@ -49,19 +51,20 @@ async function payload<T>(response: Response): Promise<T> {
 const pct = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? (value * 100).toFixed(1) + "%" : "—";
 const active = (job: Job | null) => job?.phase === "queued" || job?.phase === "running";
 
-async function fetchField(signal: AbortSignal) {
+async function fetchField(season: WarRoomSeason, signal: AbortSignal) {
   const rows: VgcPastesTeam[] = [];
   for (let page = 1; page <= 20; page++) {
     const response = await payload<VgcPastesScoutingResponse>(await fetch(
-      "/api/vgcpastes-scouting?format=champions-m-d&hasPaste=1&pageSize=48&page=" + page,
+      "/api/vgcpastes-scouting?format=" + encodeURIComponent(season.formatId) + "&hasPaste=1&pageSize=48&page=" + page,
       { cache: "no-store", signal }
     ));
-    if (response.format.id !== "champions-m-d") throw new Error("La fuente no devolvió M-D.");
+    if (response.format.id !== season.formatId) throw new Error("La fuente no devolvió " + season.regulation + ".");
     rows.push(...response.teams);
     if (page >= response.pagination.totalPages) break;
   }
   const seen = new Set<string>();
-  return rows.filter(row => /^MD\d+$/i.test(row.id) && row.pokepasteUrl)
+  const prefix = season.regulation.replace("-", "");
+  return rows.filter(row => row.id.toUpperCase().startsWith(prefix) && /^\d+$/.test(row.id.slice(prefix.length)) && row.pokepasteUrl)
     .sort((a, b) => (Date.parse(b.dateShared) || 0) - (Date.parse(a.dateShared) || 0) || a.id.localeCompare(b.id))
     .filter(row => {
       if (seen.has(row.pokepasteUrl)) return false;
@@ -77,7 +80,7 @@ function reportKey(team: TeamVersion) {
   return "openvgc-audit:" + team.id + ":" + (hash >>> 0);
 }
 
-export function OpenVgcAudit({ team }: { team: TeamVersion }) {
+export function OpenVgcAudit({ team, season }: { team: TeamVersion; season: WarRoomSeason }) {
   const [preset, setPreset] = useState(0);
   const [mode, setMode] = useState<"fast" | "search">("fast");
   const [job, setJob] = useState<Job | null>(null);
@@ -88,13 +91,20 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
   const [error, setError] = useState("");
   const [ready, setReady] = useState<boolean | null>(null);
   const controller = useRef<AbortController | null>(null);
-  const key = reportKey(team);
+  const key = season.formatId + ":" + reportKey(team);
+  const [engineVersion, setEngineVersion] = useState("");
   const spec = presets[preset];
 
   async function check() {
     try {
       const result = await payload<Health>(await fetch(API + "/health", { cache: "no-store" }));
-      setReady(result.ready);
+      const compatible = result.ready && result.format === season.battleFormat;
+      setReady(compatible);
+      setEngineVersion(result.version ?? "");
+      if (!compatible) {
+        setError(result.ready ? "El motor instalado no soporta " + season.regulation + "." : result.message ?? "Motor no configurado.");
+        return false;
+      }
       if (result.activeJobId) {
         if (result.activeTeamKey === key) setJobId(result.activeJobId);
         setError(result.activeTeamKey === key ? "" : "Hay una auditoría activa para otro Team.");
@@ -113,15 +123,17 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
     let alive = true;
     fetch(API + "/health", { cache: "no-store" }).then(response => payload<Health>(response)).then(result => {
       if (!alive) return;
-      setReady(result.ready);
-      if (!result.ready) setError(result.message ?? "Motor no configurado.");
-      if (result.activeJobId && result.activeTeamKey === key) setJobId(result.activeJobId);
+      const compatible = result.ready && result.format === season.battleFormat;
+      setReady(compatible);
+      setEngineVersion(result.version ?? "");
+      if (!compatible) setError(result.ready ? "El motor instalado no soporta " + season.regulation + "." : result.message ?? "Motor no configurado.");
+      if (compatible && result.activeJobId && result.activeTeamKey === key) setJobId(result.activeJobId);
     }).catch(() => {
       if (alive) { setReady(false); setError("Battle Lab local no responde o necesita reiniciarse."); }
     });
     try { setJobId(sessionStorage.getItem(key) ?? ""); } catch { /* storage unavailable */ }
     return () => { alive = false; controller.current?.abort(); };
-  }, [key]);
+  }, [key, season.battleFormat, season.regulation]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -155,11 +167,11 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
     if (loading || launching || active(job)) return;
     const abort = new AbortController();
     controller.current = abort;
-    setError(""); setLoading(true); setMessage("Consultando VGCPastes M-D…"); setJob(null); setJobId("");
+    setError(""); setLoading(true); setMessage("Consultando VGCPastes " + season.regulation + "…"); setJob(null); setJobId("");
     try {
       if (!(await check()) || abort.signal.aborted) return;
       const teamPaste = serializeShowdownPaste(team.pokemon, team.mechanics ?? ["mega"]);
-      const rows = (await fetchField(abort.signal)).slice(0, Math.min(200, spec.opponents * 2));
+      const rows = (await fetchField(season, abort.signal)).slice(0, Math.min(200, spec.opponents * 2));
       const opponents: { id: string; label: string; teamPaste: string }[] = [];
       for (let i = 0; i < rows.length; i += 6) {
         const batch = await Promise.all(rows.slice(i, i + 6).map(async row => {
@@ -173,10 +185,10 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
         }));
         if (abort.signal.aborted) return;
         for (const row of batch) if (row) opponents.push(row);
-        setMessage("Pastes M-D: " + opponents.length + " recuperados de " + Math.min(i + 6, rows.length) + " revisados");
+        setMessage("Pastes " + season.regulation + ": " + opponents.length + " recuperados de " + Math.min(i + 6, rows.length) + " revisados");
       }
-      if (opponents.length < 6) throw new Error("No hay suficientes pastes M-D disponibles.");
-      setMessage("Iniciando validación con el motor M-D…");
+      if (opponents.length < 6) throw new Error("No hay suficientes pastes " + season.regulation + " disponibles.");
+      setMessage("Iniciando validación con el motor " + season.regulation + "…");
       // Do not abort the POST once dispatched; retain its job ID for reload recovery.
       if (abort.signal.aborted) return;
       setLoading(false); setLaunching(true);
@@ -208,7 +220,7 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
     <section className="space-y-4 rounded-3xl border border-emerald-300/20 bg-slate-950/65 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">openVGCengine · v0.3.0 · M-D</p>
+          <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">openVGCengine {engineVersion ? "· v" + engineVersion : ""} · {season.regulation}</p>
           <h2 className="mt-1 text-lg font-black text-white">Auditoría profunda de combate</h2>
           <p className="mt-1 text-xs text-slate-400">Motor Rust y política PPO. Ambos equipos son pilotados por la IA; no es un pronóstico de victorias humanas.</p>
         </div>
@@ -219,7 +231,7 @@ export function OpenVgcAudit({ team }: { team: TeamVersion }) {
         <Button disabled={busy} variant={mode === "fast" ? "default" : "outline"} onClick={() => setMode("fast")}>Fast</Button>
         <Button disabled={busy} variant={mode === "search" ? "default" : "outline"} onClick={() => setMode("search")}>Search</Button>
       </div>
-      <p className="text-xs text-slate-400">{spec.opponents} rivales M-D objetivo · {spec.opponents * spec.games} partidas objetivo. {mode === "fast" ? "Fast muestrea rivales; el número real por rival puede variar." : "Search examina respuestas y reparte partidas por rival y lado; puede ser lento en CPU."} Los spreads desconocidos de rivales se infieren según el motor.</p>
+      <p className="text-xs text-slate-400">{spec.opponents} rivales {season.regulation} objetivo · {spec.opponents * spec.games} partidas objetivo. {mode === "fast" ? "Fast muestrea rivales; el número real por rival puede variar." : "Search examina respuestas y reparte partidas por rival y lado; puede ser lento en CPU."} Los spreads desconocidos de rivales se infieren según el motor.</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || ready !== true || team.format !== "champions"} onClick={() => void start()}>Auditar mi Team</Button>
         {(loading || active(job)) && <Button variant="outline" onClick={() => void cancel()}>Cancelar</Button>}
