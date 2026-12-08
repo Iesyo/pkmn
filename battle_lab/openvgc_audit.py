@@ -55,7 +55,7 @@ def installation():
         root / "venv/Scripts/python.exe", root / "venv/bin/python",
         root / "python/python.exe", root / "python/bin/python3",
     ]
-    python = next((p.expanduser().resolve() for p in options if p.is_file()), None)
+    python = next((p.expanduser().absolute() for p in options if p.expanduser().is_file()), None)
     if python is None:
         raise ValueError("No encontramos Python de openVGCengine; configura OPENVGCENGINE_PYTHON con su ejecutable.")
     for name in ("suite/vgc_suite/core/validator.py", "trainer/vgc_trainer/formats.py",
