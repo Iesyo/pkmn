@@ -1,3 +1,5 @@
+import { currentWarRoomSeason, warRoomReadiness } from "@/lib/war-room-current.mjs";
+
 export const dynamic = "force-dynamic";
 
 const BATTLE_LAB_LOOPBACK = "http://127.0.0.1:8765";
@@ -14,11 +16,26 @@ async function forward(
   }
 
   const method = request.method.toUpperCase();
+  const season = currentWarRoomSeason();
+  if (method === "POST" && ["sparring", "auto-lab", "auto-lab/validate"].includes(relativePath)
+      && !warRoomReadiness(season).legacyReady) {
+    return Response.json({ detail: "El motor y modelo de Battle Lab todavía no están certificados para " + (season?.regulation ?? "la regulación vigente") + "." }, { status: 409 });
+  }
+  if (method === "POST" && relativePath === "openvgc-audit" && !season) {
+    return Response.json({ detail: "No hay una regulación vigente confirmada." }, { status: 409 });
+  }
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
 
   try {
+    if (method === "POST" && relativePath === "openvgc-audit") {
+      const check = await fetch(BATTLE_LAB_LOOPBACK + "/openvgc-audit/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const status = check.ok ? await check.json() : null;
+      if (!status?.ready || status.format !== season?.battleFormat) {
+        return Response.json({ detail: "OpenVGC no está listo para la regulación oficial vigente: " + (season?.regulation ?? "desconocida") + "." }, { status: 409 });
+      }
+    }
     const upstream = await fetch(`${BATTLE_LAB_LOOPBACK}/${relativePath}`, {
       method,
       headers,
