@@ -412,13 +412,9 @@ function recordValue(value: unknown) {
 
 function isKnownFormat(value: unknown) {
   const format = recordValue(value);
-  return Boolean(
-    format
-    && typeof format.id === "string"
-    && typeof format.label === "string"
-    && typeof format.gid === "string"
-    && (() => { const entry = getVgcPastesFormat(format.id); return entry?.id === format.id && entry.label === format.label && entry.gid === format.gid; })(),
-  );
+  if (!format || typeof format.id !== "string" || typeof format.label !== "string" || typeof format.gid !== "string") return false;
+  const entry = getVgcPastesFormat(format.id);
+  return Boolean(entry && entry.id === format.id && entry.label === format.label && entry.gid === format.gid);
 }
 
 function isValidPokemonFilterList(value: unknown) {
