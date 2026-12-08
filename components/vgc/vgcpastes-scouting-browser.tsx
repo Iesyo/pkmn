@@ -51,7 +51,6 @@ import { getSpriteUrl } from "@/lib/pokemon-data";
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 import type { PokemonSet } from "@/lib/types";
 import {
-  DEFAULT_VGCPASTES_FORMAT_ID,
   isVgcPastesScoutingResponse,
   MAX_VGCPASTES_POKEMON_FILTERS,
   type VgcPastesScoutingResponse,
@@ -234,7 +233,7 @@ function LoadingState() {
 
 export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (request: TournamentTeamBuilderImport) => void }) {
   const [data, setData] = useState<VgcPastesScoutingResponse | null>(null);
-  const [formatId, setFormatId] = useState<string>(DEFAULT_VGCPASTES_FORMAT_ID);
+  const [formatId, setFormatId] = useState<string>("latest");
   const [pokemon, setPokemon] = useState<string[]>([]);
   const [filterDraft, setFilterDraft] = useState<CompetitiveFilters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<CompetitiveFilters>(EMPTY_FILTERS);
@@ -277,6 +276,7 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
         if (filters.featuredOnly) params.set("featuredOnly", "1");
         if (refreshNextRequest.current) {
           params.set("refresh", "1");
+          params.set("discover", "1");
           refreshNextRequest.current = false;
         }
         const response = await fetch(`/api/vgcpastes-scouting?${params.toString()}`, { cache: "no-store", signal: controller.signal });
@@ -297,6 +297,12 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
     void load();
     return () => controller.abort();
   }, [formatId, pokemon, filters, page, reloadKey]);
+
+  // A data refresh is not a page reload; no focus or visibility handler.
+  useEffect(() => {
+    const timer = window.setInterval(() => setReloadKey(value => value + 1), 12 * 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   async function downloadTeamPaste(team: VgcPastesTeam, signal?: AbortSignal) {
     const cacheKey = team.pokepasteUrl;
@@ -465,7 +471,7 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
         <div className="p-5">
           <div><div className="flex items-center gap-2"><Search className="size-5 text-cyan-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-cyan-200">VGCPastes Repository</p></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Archivo de equipos por formato</h1><p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">Explora equipos públicos, filtra cores y guarda referencias en tu biblioteca personal.</p></div>
           <div className="mt-5 grid gap-3 border-t border-white/7 pt-5 lg:grid-cols-[minmax(220px,0.8fr)_minmax(320px,1.4fr)_auto] lg:items-end">
-            <div className="grid gap-2"><label className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">Formato</label><Select value={formatId} onValueChange={changeFormat}><SelectTrigger className="w-full border-white/10 bg-slate-950/70"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200">{data.formats.map((format) => <SelectItem key={format.id} value={format.id}>{format.label}</SelectItem>)}</SelectContent></Select></div>
+            <div className="grid gap-2"><label className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">Formato</label><Select value={formatId} onValueChange={changeFormat}><SelectTrigger className="w-full border-white/10 bg-slate-950/70"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200"><SelectItem value="latest">Automático · {data.formats[0]?.label ?? "Última regulación"}</SelectItem>{data.formats.map((format) => <SelectItem key={format.id} value={format.id}>{format.label}</SelectItem>)}</SelectContent></Select></div>
             <div className="grid min-w-0 gap-2"><div className="flex items-center justify-between gap-3"><label className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">Buscar core · hasta {MAX_VGCPASTES_POKEMON_FILTERS} Pokémon</label><span className="text-[9px] font-semibold text-slate-600">AND · deben aparecer todos</span></div><Combobox items={data.pokemonOptions} multiple value={pokemon} onValueChange={(value: string[]) => { setPokemon(value.slice(0, MAX_VGCPASTES_POKEMON_FILTERS)); setPage(1); }}><ComboboxValue>{(selectedValue: string[]) => <ComboboxChips ref={pokemonAnchor} className="min-h-10 border-white/10 bg-slate-950/70">{selectedValue.map((species) => <ComboboxChip key={species} className="bg-cyan-300/10 text-cyan-100">{species}</ComboboxChip>)}<ComboboxChipsInput placeholder={selectedValue.length ? (selectedValue.length >= MAX_VGCPASTES_POKEMON_FILTERS ? `Máximo ${MAX_VGCPASTES_POKEMON_FILTERS} Pokémon` : "Añadir otro Pokémon") : "Ej. Sneasler"} disabled={selectedValue.length >= MAX_VGCPASTES_POKEMON_FILTERS} /></ComboboxChips>}</ComboboxValue><ComboboxContent anchor={pokemonAnchor} className="border-white/10 bg-slate-950"><ComboboxEmpty>No encontramos ese Pokémon en este formato.</ComboboxEmpty><ComboboxList>{(species: string) => <ComboboxItem key={species} value={species} disabled={pokemon.length >= MAX_VGCPASTES_POKEMON_FILTERS && !pokemon.includes(species)}>{species}</ComboboxItem>}</ComboboxList></ComboboxContent></Combobox></div>
             <div className="flex items-center gap-2"><Popover open={filterMenuOpen} onOpenChange={setFilterMenuOpen}><PopoverTrigger asChild><Button type="button" variant="outline" className={`h-10 gap-2 border-violet-300/20 bg-violet-300/7 text-xs font-black text-violet-200 hover:bg-violet-300/12 ${competitiveActive ? "ring-1 ring-violet-300/20" : ""}`}><Filter className="size-4" />Filtros{activeFilterCount > 0 ? <Badge variant="outline" className="ml-0.5 border-violet-200/20 bg-violet-200/10 px-1.5 text-[9px] text-violet-100">{activeFilterCount}</Badge> : null}</Button></PopoverTrigger><PopoverContent align="end" sideOffset={8} className="w-[min(92vw,36rem)] border-white/10 bg-slate-950 p-4 text-slate-200 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><div className="flex items-center gap-2"><Filter className="size-4 text-violet-300" /><p className="text-xs font-black text-white">Filtros competitivos</p></div><p className="mt-1 text-[10px] leading-4 text-slate-500">Refina el archivo sin ocupar espacio cuando no los necesitas.</p></div>{competitiveActive ? <Badge variant="outline" className="border-violet-300/15 bg-violet-300/7 text-[9px] text-violet-200">{activeFilterCount} activos</Badge> : null}</div><div className="mt-4 grid gap-2 sm:grid-cols-2"><Input type="search" value={filterDraft.player} onChange={(event) => setFilterDraft((value) => ({ ...value, player: event.target.value }))} placeholder="Jugador / owner" /><Input type="search" value={filterDraft.event} onChange={(event) => setFilterDraft((value) => ({ ...value, event: event.target.value }))} placeholder="Torneo / evento" /><Input type="search" value={filterDraft.rank} onChange={(event) => setFilterDraft((value) => ({ ...value, rank: event.target.value }))} placeholder="Rank / placement" /><Input type="search" value={filterDraft.date} onChange={(event) => setFilterDraft((value) => ({ ...value, date: event.target.value }))} placeholder="Fecha, ej. 10 Sep 2026" /></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><label className="inline-flex items-center gap-2 text-[10px] text-slate-400"><Checkbox checked={filterDraft.hasEvs} onCheckedChange={(checked) => setFilterDraft((value) => ({ ...value, hasEvs: checked === true }))} />Con EVs</label><label className="inline-flex items-center gap-2 text-[10px] text-slate-400"><Checkbox checked={filterDraft.hasPaste} onCheckedChange={(checked) => setFilterDraft((value) => ({ ...value, hasPaste: checked === true }))} />Con PokéPaste</label><label className="inline-flex items-center gap-2 text-[10px] text-slate-400"><Checkbox checked={filterDraft.hasReplica} onCheckedChange={(checked) => setFilterDraft((value) => ({ ...value, hasReplica: checked === true }))} />Con Replica Code</label><label className="inline-flex items-center gap-2 text-[10px] text-slate-400"><Checkbox checked={filterDraft.featuredOnly} onCheckedChange={(checked) => setFilterDraft((value) => ({ ...value, featuredOnly: checked === true }))} />Solo Featured</label></div><div className="mt-4 flex justify-end gap-2 border-t border-white/7 pt-4"><Button variant="ghost" size="sm" onClick={clearCompetitiveFilters}>Limpiar</Button><Button variant="outline" size="sm" onClick={applyCompetitiveFilters} className="gap-1.5 border-violet-300/20 bg-violet-300/7 text-violet-200"><Filter className="size-3.5" />Aplicar filtros</Button></div></PopoverContent></Popover><Button type="button" variant="outline" onClick={() => { refreshNextRequest.current = true; setReloadKey((value) => value + 1); }} disabled={loading} className="h-10 gap-2 border-cyan-300/20 bg-cyan-300/7 text-xs font-black text-cyan-200"><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />Actualizar</Button></div>
           </div>
