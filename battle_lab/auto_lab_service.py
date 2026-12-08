@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from battle_lab import local_sparring_service as local
 from battle_lab import vgc_bench_battle as battle
 from battle_lab.auto_lab import AdaptiveSamplingPlan, AutoLabTeam, run_auto_lab_gauntlet
+from battle_lab.openvgc_audit import install_routes as install_openvgc_routes, openvgc_is_running
 from battle_lab.showdown_smoke import DEFAULT_FORMAT, validate_team
 
 
@@ -187,7 +188,7 @@ def install_auto_lab_service() -> type:
         return None
 
     async def start(self: Any, request: Any):
-        if self.active_auto_lab is not None:
+        if openvgc_is_running(self) or self.active_auto_lab is not None:
             raise HTTPException(status_code=409, detail="Auto Lab está ejecutando un Gauntlet; espera a que termine antes de iniciar Sparring.")
         return await original_start(self, request)
 
@@ -230,7 +231,7 @@ def install_auto_lab_service() -> type:
     ) -> dict[str, Any]:
         if self.active_session is not None:
             raise HTTPException(status_code=409, detail="Hay un Sparring activo; termínalo antes de prevalidar Auto Lab.")
-        if self.active_auto_lab is not None:
+        if openvgc_is_running(self) or self.active_auto_lab is not None:
             raise HTTPException(status_code=409, detail="Ya existe un Gauntlet Auto Lab activo.")
         await self.ensure_ready()
         results = await validate_auto_lab_payloads(self.showdown_root, request.teams)
@@ -239,7 +240,7 @@ def install_auto_lab_service() -> type:
     async def start_auto_lab(self: Any, request: StartAutoLabRequest) -> AutoLabJob:
         if self.active_session is not None:
             raise HTTPException(status_code=409, detail="Hay un Sparring activo; termínalo antes de ejecutar Auto Lab.")
-        if self.active_auto_lab is not None:
+        if openvgc_is_running(self) or self.active_auto_lab is not None:
             raise HTTPException(status_code=409, detail="Ya existe un Gauntlet Auto Lab activo.")
         if request.initialBattlesPerOpponent % 2:
             raise HTTPException(
@@ -390,6 +391,7 @@ def install_auto_lab_service() -> type:
 
     def build_app(service: Any):
         app = original_build_app(service)
+        install_openvgc_routes(app, service)
 
         @app.post("/auto-lab/validate")
         async def validate_auto_lab_route(request: ValidateAutoLabTeamsRequest) -> dict[str, Any]:
