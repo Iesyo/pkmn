@@ -1,4 +1,5 @@
 import { listScoutingPasteDetails } from "@/db/scouting-pastes";
+import { currentWarRoomSeason, warRoomReadiness, warRoomCatalogMessage } from "@/lib/war-room-current.mjs";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { parseShowdownPaste } from "@/lib/paste";
 import {
@@ -143,6 +144,8 @@ function pasteSignature(team: WarRoomPasteEvidenceTeam) {
 }
 
 export async function POST(request: Request) {
+  const season = currentWarRoomSeason();
+  if (!warRoomReadiness(season).catalogReady) return errorResponse(warRoomCatalogMessage(season), 409);
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BYTES) {
     return errorResponse("La solicitud de evidencia es demasiado grande.", 413);
