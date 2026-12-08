@@ -1,0 +1,261 @@
+"""Isolated OpenVGC audit worker + loopback job API; no import of Torch in Nana."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+FORMAT = "gen9championsvgc2026regmd"
+CHECKPOINT = "ckpt_61000.pt"
+VERSION = "0.3.0"
+ACTIVE = {"queued", "running"}
+
+
+def write_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False,
+                              default=lambda x: x.tolist()), encoding="utf-8")
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def installation():
+    value = os.environ.get("OPENVGCENGINE_ROOT", "").strip()
+    if not value:
+        raise ValueError("Configura OPENVGCENGINE_ROOT con la instalación oficial de openVGCengine 0.3.0.")
+    root = Path(value).expanduser().resolve()
+    override = os.environ.get("OPENVGCENGINE_PYTHON", "").strip()
+    options = [Path(override)] if override else [
+        root / ".venv/Scripts/python.exe", root / ".venv/bin/python",
+        root / "venv/Scripts/python.exe", root / "venv/bin/python",
+        root / "python/python.exe", root / "python/bin/python3",
+    ]
+    python = next((p.expanduser().resolve() for p in options if p.is_file()), None)
+    if python is None:
+        raise ValueError("No encontramos Python de openVGCengine; configura OPENVGCENGINE_PYTHON con su ejecutable.")
+    for name in ("suite/vgc_suite/core/validator.py", "trainer/vgc_trainer/formats.py",
+                 "suite/pins.json", "models/" + CHECKPOINT):
+        if not (root / name).is_file():
+            raise ValueError("Instalación v0.3.0 incompleta: falta " + name)
+    return root, python
+
+
+def six_blocks(paste):
+    import re
+    blocks = re.split(r"\n\s*\n", paste.replace("\r\n", "\n").strip())
+    if len(blocks) != 6 or any("\n" not in block for block in blocks):
+        raise ValueError("Se requieren seis sets en formato Showdown.")
+    return blocks
+
+
+def worker(root, folder):
+    request = read_json(folder / "request.json")
+    start = time.monotonic()
+
+    def progress(stage, message, done=0, total=0):
+        write_json(folder / "state.json", {"phase": "running", "stage": stage,
+                   "message": str(message), "completed": float(done or 0), "total": float(total or 0),
+                   "elapsedSeconds": round(time.monotonic() - start, 1)})
+
+    try:
+        progress("loading", "Cargando motor y modelo de M-D")
+        os.chdir(root)
+        sys.path[:0] = [str(root / "trainer"), str(root / "suite")]
+        os.environ.pop("OPENVGC_STANDIN_REGULATION", None)
+        from vgc_trainer.formats import CURRENT
+        from vgc_trainer.amp import pick_device
+        from vgc_suite.core.models import newest_checkpoint
+        from vgc_suite.core.teams import read_team, legal
+        from vgc_suite.core.validator import run_validation
+        if CURRENT != FORMAT:
+            raise ValueError("El runtime no tiene M-D como regulación nativa.")
+        checkpoint = newest_checkpoint()
+        if checkpoint.name != CHECKPOINT or checkpoint.resolve() != (root / "models" / CHECKPOINT).resolve():
+            raise ValueError("El checkpoint activo no corresponde a openVGCengine v0.3.0.")
+
+        def validated(paste):
+            six_blocks(paste)
+            team, _notes = legal(read_team(paste, FORMAT), FORMAT)
+            if len(team) != 6:
+                raise ValueError("El motor no devolvió seis sets.")
+            return team
+
+        # The user's exact allocation must not be replaced by a usage guess.
+        for block in six_blocks(request["teamPaste"]):
+            if not any(line.startswith("EVs:") for line in block.splitlines()):
+                raise ValueError("El Team propio necesita Stat Points explícitos en los seis sets.")
+            if not any(line.strip().endswith(" Nature") for line in block.splitlines()):
+                raise ValueError("El Team propio necesita naturalezas explícitas.")
+        team = validated(request["teamPaste"])
+        field, rejected, accepted = [], [], []
+        candidates = request["opponents"]
+        seen = set()
+        for index, row in enumerate(candidates):
+            if len(field) >= request["opponentLimit"]:
+                break
+            progress("preflight", "Validando " + row["id"], index, len(candidates))
+            if row["id"] in seen:
+                continue
+            seen.add(row["id"])
+            try:
+                field.append((row["id"], validated(row["teamPaste"])))
+                accepted.append({"id": row["id"], "label": row["label"]})
+            except Exception as error:
+                rejected.append({"id": row["id"], "reason": str(error)[:300]})
+        if len(field) < 6:
+            raise ValueError("Menos de seis equipos M-D válidos. Revisa el corpus y los errores de legalidad.")
+        device = pick_device()
+        per = request["gamesPerOpponent"]
+        total = len(field) * per
+        searched = request["mode"] == "search"
+        progress("games", "Simulando con " + str(device), 0, total)
+        report = run_validation(
+            team, field, checkpoint, games=total, seed=request["seed"],
+            dev=device, field_name="VGCPastes M-D", fmt=None,
+            search_games=per if searched else 0,
+            progress=lambda msg, done=None, total=None, phase=None:
+                progress("games", msg, done, total),
+        )
+        if not report.get("games") or not report.get("opponents"):
+            raise ValueError("El motor no completó ninguna batalla.")
+        result = {"engine": "openVGCengine", "version": VERSION, "format": FORMAT,
+                  "checkpoint": checkpoint.name, "device": str(device), "mode": request["mode"],
+                  "requestedGames": total, "requestedOpponents": request["opponentLimit"],
+                  "accepted": accepted, "rejected": rejected, "report": report}
+        write_json(folder / "result.json", result)
+        write_json(folder / "state.json", {"phase": "completed", "stage": "done", "message": "Auditoría terminada",
+                   "completed": report["games"], "total": total,
+                   "elapsedSeconds": round(time.monotonic() - start, 1)})
+    except Exception as error:
+        write_json(folder / "state.json", {"phase": "error", "stage": "error",
+                   "message": str(error)[:1500], "elapsedSeconds": round(time.monotonic() - start, 1)})
+        raise
+
+
+def openvgc_is_running(service):
+    job = getattr(service, "openvgc_active_job", None)
+    return job is not None and job["process"].poll() is None
+
+
+def install_routes(app, service):
+    from fastapi import HTTPException
+    from pydantic import BaseModel, Field
+    from typing import Literal
+
+    class Rival(BaseModel):
+        id: str = Field(min_length=1, max_length=96)
+        label: str = Field(min_length=1, max_length=160)
+        teamPaste: str = Field(min_length=1, max_length=16000)
+
+    class Request(BaseModel):
+        teamPaste: str = Field(min_length=1, max_length=16000)
+        opponents: list[Rival] = Field(min_length=6, max_length=200)
+        opponentLimit: int = Field(ge=6, le=100)
+        gamesPerOpponent: int = Field(ge=8, le=64)
+        mode: Literal["fast", "search"] = "fast"
+        seed: int = Field(default=42, ge=0, le=2147483647)
+
+    jobs = {}
+    service.openvgc_active_job = None
+
+    def snapshot(job):
+        folder = job["folder"]
+        try:
+            state = read_json(folder / "state.json")
+        except (OSError, ValueError):
+            state = {"phase": "queued", "message": "Iniciando motor"}
+        code = job["process"].poll()
+        if code is not None:
+            if job.get("cancelled"):
+                state = {"phase": "cancelled", "message": "Auditoría cancelada."}
+            elif state.get("phase") in ACTIVE or (code and state.get("phase") != "error"):
+                state = {"phase": "error", "message": "El proceso terminó sin resultado (código %s)." % code}
+        if state.get("phase") == "completed":
+            try:
+                state["result"] = read_json(folder / "result.json")
+            except (OSError, ValueError):
+                state = {"phase": "error", "message": "Resultado del motor ilegible."}
+        return {"id": job["id"], **state}
+
+    @app.get("/openvgc-audit/health")
+    async def health():
+        try:
+            installation()
+        except ValueError as error:
+            return {"ready": False, "message": str(error), "version": VERSION, "format": FORMAT}
+        return {"ready": True, "version": VERSION, "format": FORMAT}
+
+    @app.post("/openvgc-audit")
+    async def launch(request: Request):
+        if openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None:
+            raise HTTPException(409, "Termina la auditoría o Sparring activo antes de iniciar otra simulación.")
+        if request.gamesPerOpponent % 2:
+            raise HTTPException(422, "Usa un número par de batallas por rival.")
+        try:
+            root, python = installation()
+            six_blocks(request.teamPaste)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        for old in list(jobs.values()):
+            if old["process"].poll() is not None and len(jobs) >= 8:
+                old["temp"].cleanup()
+                jobs.pop(old["id"], None)
+        temp = tempfile.TemporaryDirectory(prefix="pkmn-openvgc-")
+        folder = Path(temp.name)
+        write_json(folder / "request.json", request.model_dump())
+        try:
+            with (folder / "worker.log").open("w", encoding="utf-8") as log:
+                process = subprocess.Popen([str(python), str(Path(__file__).resolve()), "--worker",
+                                            str(root), str(folder)], cwd=root,
+                                           stdout=log, stderr=subprocess.STDOUT)
+        except OSError as error:
+            temp.cleanup()
+            raise HTTPException(503, "No se pudo iniciar el Python de openVGCengine.") from error
+        job = {"id": uuid.uuid4().hex[:16], "folder": folder, "temp": temp, "process": process}
+        jobs[job["id"]] = job
+        service.openvgc_active_job = job
+        return snapshot(job)
+
+    @app.get("/openvgc-audit/{job_id}")
+    async def status(job_id: str):
+        if job_id not in jobs:
+            raise HTTPException(404, "Auditoría no encontrada.")
+        return snapshot(jobs[job_id])
+
+    @app.post("/openvgc-audit/{job_id}/cancel")
+    async def cancel(job_id: str):
+        if job_id not in jobs:
+            raise HTTPException(404, "Auditoría no encontrada.")
+        job = jobs[job_id]
+        if job["process"].poll() is None:
+            job["cancelled"] = True
+            job["process"].terminate()
+        return snapshot(job)
+
+    @app.on_event("shutdown")
+    async def shutdown():
+        for job in jobs.values():
+            process = job["process"]
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            job["temp"].cleanup()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4 or sys.argv[1] != "--worker":
+        raise SystemExit("Usage: openvgc_audit.py --worker ROOT JOB_DIR")
+    worker(Path(sys.argv[2]), Path(sys.argv[3]))
