@@ -23,3 +23,6 @@ Abre Auditar mi Team, selecciona un equipo Champions con seis sets legales M-D y
 
 ## Validación y alcance
 Se comprobó sintaxis Python y el flujo API/subproceso con upstream simulado. Pendiente ejecución real del binario y modelo en ROG, build de frontend y validación de legalidad/rendimiento con equipos M-D. No promocionar a main antes de validar.
+
+## Regulación oficial vigente
+War Room resuelve la temporada por el calendario oficial de `lib/war-room-current.mjs`, no por la última pestaña de VGCPastes ni por la versión global instalada. M-D está vigente del 2 de diciembre de 2026 02:00 UTC al 3 de marzo de 2027 02:00 UTC (fin exclusivo). OpenVGC puede auditar M-D aun mientras el catálogo estructural siga en M-C. El catálogo, matchup, optimizador y Sparring requieren compatibilidad con la temporada vigente; el comparador LIGHT no se ejecuta con un modelo anterior. Al anunciarse una nueva regulación se incorpora al calendario con sus fechas oficiales, se actualizan y validan los motores y se verifica el corpus. Si vence el calendario sin una temporada nueva confirmada, no se permite iniciar una simulación con datos obsoletos. No hay actualización automática de binarios ni descubrimiento automático de anuncios oficiales.
