@@ -1,9 +1,8 @@
-import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
+import { currentWarRoomSeason, warRoomReadiness, warRoomCatalogMessage } from "@/lib/war-room-current.mjs";
 import { listScoutingPasteDetails } from "@/db/scouting-pastes";
 import { loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
 import { loadCurrentTournamentScoutingSnapshot } from "@/lib/tournament-scouting-server";
 import {
-  WAR_ROOM_FORMAT_ID,
   buildWarRoomCorpusResponse,
 } from "@/lib/war-room";
 import { WAR_ROOM_HISTORICAL_REGULATIONS } from "@/lib/war-room-regulations";
@@ -19,9 +18,11 @@ function errorResponse(error: string, status: number) {
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const formatId = url.searchParams.get("format") || WAR_ROOM_FORMAT_ID;
-  if (formatId !== WAR_ROOM_FORMAT_ID) {
-    return errorResponse(`War Room trabaja contra la regulación vigente Champions ${CHAMPIONS_REGULATION}.`, 400);
+  const season = currentWarRoomSeason();
+  if (!season || !warRoomReadiness(season).catalogReady) return errorResponse(warRoomCatalogMessage(season), 409);
+  const formatId = url.searchParams.get("format") || season.formatId;
+  if (formatId !== season.formatId) {
+    return errorResponse("War Room solo admite la regulación oficial vigente: " + season.regulation, 400);
   }
 
   try {
