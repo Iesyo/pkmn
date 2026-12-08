@@ -1,5 +1,6 @@
 import {
   buildVgcPastesCsvUrl,
+  VGCPASTES_FORMATS,
   getVgcPastesFormat,
   parseVgcPastesTeams,
   parseVgcPastesFeatured,
@@ -21,6 +22,8 @@ type FormatCacheEntry = {
 };
 
 const cache = new Map<string, FormatCacheEntry>();
+let discoveryCache: { formats: VgcPastesFormat[]; expiresAt: number } | null = null;
+let discoveryInFlight: Promise<{ formats: VgcPastesFormat[]; probed: string[] }> | null = null;
 
 async function readBoundedCsv(response: Response) {
   const declaredLength = Number(response.headers.get("content-length"));
@@ -36,6 +39,8 @@ async function readBoundedCsv(response: Response) {
 
 export function clearVgcPastesScoutingCache() {
   cache.clear();
+  discoveryCache = null;
+  discoveryInFlight = null;
 }
 
 export async function loadVgcPastesFormat(
@@ -73,7 +78,7 @@ export async function loadVgcPastesFormat(
   let teams = general === null ? [] : parseVgcPastesTeams(general, !format.gid);
   // A named-sheet request must never silently fall back to another tab.
   const prefix = /^champions-m-([a-z])$/.exec(format.id)?.[1]?.toUpperCase();
-  if (!format.gid && prefix && teams.some(team => !new RegExp("^M" + prefix + "[0-9]+$", "i").test(team.id))) {
+  if (prefix && teams.some(team => !new RegExp("^M" + prefix + "[0-9]+$", "i").test(team.id))) {
     teams = [];
   }
   let featuredAvailable = false;
@@ -104,4 +109,46 @@ export async function loadVgcPastesFormat(
   };
   cache.set(format.id, entry);
   return entry;
+}
+
+
+// Scouting is a public archive, not the battle-engine legality registry.
+// Probe successive regulation names; stop at the first unpublished or empty
+// sheet. The same twelve-hour policy applies to discovery, including misses.
+export function cachedVgcPastesFormats() {
+  return discoveryCache?.formats ?? VGCPASTES_FORMATS;
+}
+
+export async function discoverVgcPastesFormats(options: { force?: boolean; now?: number; fetcher?: typeof fetch } = {}) {
+  const now = options.now ?? Date.now();
+  if (!options.force && discoveryCache && discoveryCache.expiresAt > now) {
+    return { formats: discoveryCache.formats, probed: [] };
+  }
+  if (discoveryInFlight) return discoveryInFlight;
+  const run = async () => {
+    const formats = new Map([...VGCPASTES_FORMATS, ...(discoveryCache?.formats ?? [])].map(format => [format.id, format]));
+    const probed: string[] = [];
+    const letters = [...formats.keys()].map(id => /^champions-m-([a-z])$/.exec(id)?.[1] ?? "").filter(Boolean).sort();
+    const start = letters.at(-1)?.charCodeAt(0) ?? 96;
+    for (let code = start + 1; code <= 122; code++) {
+      const id = "champions-m-" + String.fromCharCode(code);
+      try {
+        const source = await loadVgcPastesFormat(id, options);
+        probed.push(id);
+        if (!source.teams.length) break;
+        formats.set(id, source.format);
+      } catch (error) {
+        console.warn("VGCPastes discovery stopped at", id, error);
+        break;
+      }
+    }
+    const ordered = [...formats.values()].sort((a,b) => b.id.localeCompare(a.id, "en"));
+    // Scarlet/Violet remains last regardless of alphabetical ordering.
+    const result = [...ordered.filter(f => f.id.startsWith("champions-")), ...ordered.filter(f => !f.id.startsWith("champions-"))];
+    discoveryCache = { formats: result, expiresAt: now + VGCPASTES_SOURCE_CACHE_TTL_MS };
+    return { formats: result, probed };
+  };
+  discoveryInFlight = run();
+  try { return await discoveryInFlight; }
+  finally { discoveryInFlight = null; }
 }
