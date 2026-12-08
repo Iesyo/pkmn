@@ -8,7 +8,7 @@ export const VGCPASTES_GRID_RANGE = "A:AS";
 // spreadsheet publication. New regulation tabs are addressed by exact title.
 export interface VgcPastesFormat { id: string; label: string; gid: string }
 const LEGACY_GIDS: Record<string, string> = {
-  "M-C": "2001945654", "M-B": "1458357160", "M-A": "791705272",
+  "M-D": "1931060032", "M-C": "2001945654", "M-B": "1458357160", "M-A": "791705272",
 };
 // Verified sheet IDs for the published historical tabs. Future tabs still
 // resolve by exact title without any manual GID configuration.
@@ -270,7 +270,12 @@ export function parseVgcPastesTeams(csv: string, allowEmpty = false): VgcPastesT
 
 export function getVgcPastesFormat(formatId: string | null | undefined): VgcPastesFormat | null {
   const normalized = cleanText(formatId, DEFAULT_VGCPASTES_FORMAT_ID).toLowerCase();
-  return VGCPASTES_FORMATS.find((format) => format.id === normalized) ?? null;
+  const known = VGCPASTES_FORMATS.find((format) => format.id === normalized);
+  if (known) return known;
+  const match = /^champions-m-([a-z])$/.exec(normalized);
+  if (!match) return null;
+  const regulation = "M-" + match[1].toUpperCase();
+  return { id: normalized, label: "Champions " + regulation, gid: LEGACY_GIDS[regulation] ?? "" };
 }
 
 export function buildVgcPastesSheetUrl(format: VgcPastesFormat) {
@@ -288,8 +293,8 @@ export function buildVgcPastesCsvUrl(format: VgcPastesFormat, featured = false) 
     ...(gid ? { gid } : { sheet: title }),
     // Featured needs only the ID and category. Start at the actual header
     // (row 3), avoiding GViz's concatenation of the two decorative rows.
-    headers: featured ? "1" : "3",
-    range: featured ? "A3:B" : VGCPASTES_GRID_RANGE,
+    headers: featured || !gid ? "1" : "3",
+    range: featured ? "A3:B" : !gid ? "A3:AS" : VGCPASTES_GRID_RANGE,
   });
   return `https://docs.google.com/spreadsheets/d/${VGCPASTES_SPREADSHEET_ID}/gviz/tq?${query.toString()}`;
 }
@@ -325,6 +330,7 @@ export function buildVgcPastesScoutingResponse(
   teams: VgcPastesTeam[],
   options: {
     fetchedAt?: string;
+    formats?: VgcPastesFormat[];
     pokemon?: string | string[];
     player?: string;
     event?: string;
@@ -384,7 +390,7 @@ export function buildVgcPastesScoutingResponse(
     source: { label: "VGCPastes Repository", url: buildVgcPastesSheetUrl(format) },
     fetchedAt: options.fetchedAt ?? new Date().toISOString(),
     format,
-    formats: [...VGCPASTES_FORMATS],
+    formats: options.formats ?? [...new Map([format, ...VGCPASTES_FORMATS].map(entry => [entry.id, entry])).values()],
     pokemonOptions,
     query: { pokemon, player, event, rank, date, hasEvs, hasPaste, hasReplica, featuredOnly, page, pageSize },
     pagination: {
@@ -411,7 +417,7 @@ function isKnownFormat(value: unknown) {
     && typeof format.id === "string"
     && typeof format.label === "string"
     && typeof format.gid === "string"
-    && VGCPASTES_FORMATS.some((entry) => entry.id === format.id && entry.label === format.label && entry.gid === format.gid),
+    && (() => { const entry = getVgcPastesFormat(format.id); return entry?.id === format.id && entry.label === format.label && entry.gid === format.gid; })(),
   );
 }
 
@@ -433,7 +439,7 @@ export function isVgcPastesScoutingResponse(value: unknown): value is VgcPastesS
   const pagination = recordValue(root?.pagination);
   const query = recordValue(root?.query);
   const expectedSourceUrl = format && typeof format.id === "string"
-    ? VGCPASTES_FORMATS.find((entry) => entry.id === format.id)
+    ? getVgcPastesFormat(format.id)
     : null;
   return Boolean(
     root
@@ -444,7 +450,9 @@ export function isVgcPastesScoutingResponse(value: unknown): value is VgcPastesS
     && !Number.isNaN(Date.parse(root.fetchedAt))
     && isKnownFormat(format)
     && Array.isArray(root.formats)
-    && root.formats.length === VGCPASTES_FORMATS.length
+    && root.formats.length > 0 && root.formats.length <= 27
+    && root.formats.some(entry => recordValue(entry)?.id === format?.id)
+    && new Set(root.formats.map(entry => recordValue(entry)?.id)).size === root.formats.length
     && root.formats.every(isKnownFormat)
     && Array.isArray(root.pokemonOptions)
     && root.pokemonOptions.every((entry) => typeof entry === "string" && entry.length > 0 && entry.length <= MAX_POKEMON_NAME_LENGTH)
