@@ -61,12 +61,12 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     const field=fieldRef.current;if(!field)return;
     const measure=()=>{const rect=field.getBoundingClientRect(),slots:Record<string,{x:number;y:number}>={};field.querySelectorAll<HTMLElement>("[data-replay-slot]").forEach(el=>{const r=el.getBoundingClientRect(),slot=el.dataset.replaySlot;if(slot)slots[slot]={x:r.left-rect.left+r.width/2,y:r.top-rect.top+r.height/2};});setGeometry({width:rect.width,height:rect.height,slots});};
     measure();const observer=new ResizeObserver(measure);observer.observe(field);field.querySelectorAll<HTMLElement>("[data-replay-slot]").forEach(el=>observer.observe(el));return()=>observer.disconnect();
-  },[scene,side,step]);
+  },[scene,side,step,allowPlayback]);
   useEffect(()=>{setStep(0);setPlaying(false);},[turn,side,allowPlayback]);
   useEffect(()=>{
     if(!allowPlayback||!playing)return;
     if(step>=count){setPlaying(false);return;}
-    const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),(scene?.frames[step]?.kind==="move"?1150:750)/speed);
+    const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),(step>0&&scene?.frames[step-1]?.kind==="move"?1150:750)/speed);
     return ()=>window.clearTimeout(id);
   },[allowPlayback,playing,step,count,speed,scene]);
   if(!scene)return <div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>;
