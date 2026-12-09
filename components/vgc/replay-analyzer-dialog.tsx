@@ -118,7 +118,7 @@ function ReplayReport({job}:{job:Job}){
   const [turn,setTurn]=useState(available[0]??1);
   const [side,setSide]=useState<Side>(r.turns[0]?.side??"p1");
   const [practice,setPractice]=useState(false),[revealed,setRevealed]=useState(false);
-  const [tab,setTab]=useState<"moves"|"matrix"|"hp"|"rng"|"events">("moves");
+  const [tab,setTab]=useState<"moves"|"matrix"|"hp"|"rng"|"events"|null>(null);
   const focus=r.turns.find(t=>t.turn===turn&&t.side===side);
   const hidden=practice&&!revealed;
   const chooseTurn=(n:number)=>{setTurn(n);setRevealed(false);};
@@ -135,8 +135,8 @@ function ReplayReport({job}:{job:Job}){
     </div>
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
-        {position!=null&&Number.isFinite(position)&&<div className="space-y-1"><div className="flex justify-between text-[11px]"><span className="text-emerald-200">{r.replay.players[side]} · {pct(position)}</span><span className="text-rose-200">{r.replay.players[other]} · {pct(1-position)}</span></div><div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" title="Valor estimado al inicio"><div className="bg-emerald-400/90 transition-[width] motion-reduce:transition-none" style={{width:Math.max(0,Math.min(100,position*100))+"%"}}/></div></div>}
-        {r.playback_log?<ReplayTurnScene log={r.playback_log} turn={turn} side={side} players={r.replay.players} allowPlayback={!hidden}/>:<Battlefield r={r} t={focus} side={side}/>}
+        {position!=null&&Number.isFinite(position)&&<div className="space-y-1"><div className="flex justify-between text-[11px]"><span className="text-emerald-200">{r.replay.players[side]} · {pct(position)}</span><span className="text-rose-200">{r.replay.players[other]} · {pct(1-position)}</span></div><div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" title="Valor estimado al inicio; lado rival = complemento"><div className="bg-emerald-400/90 transition-[width] motion-reduce:transition-none" style={{width:Math.max(0,Math.min(100,position*100))+"%"}}/></div></div>}
+        {r.playback_log?<ReplayTurnScene log={r.playback_log} turn={turn} side={side} players={r.replay.players} allowPlayback={!hidden}/>:<div><Battlefield r={r} t={focus} side={side}/><p className="mt-1 text-[10px] text-slate-400">Vuelve a analizar para habilitar la reproducción animada.</p></div>}
         <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
       </div>
       <div className="min-w-0 space-y-3">
@@ -149,14 +149,14 @@ function ReplayReport({job}:{job:Job}){
           </>:<p className="text-xs text-slate-400">Sin decisión evaluable.</p>}
         </section>
         {!hidden&&<section className="rounded-2xl border border-white/10 bg-slate-950/40 p-2">
-          <div role="tablist" aria-label="Detalle del turno" className="flex flex-wrap gap-1 border-b border-white/10 pb-2">{tabs.filter(t=>result.mode==="search"||!["matrix","rng"].includes(t.id)).map(t=><button key={t.id} role="tab" aria-selected={tab===t.id} onClick={()=>setTab(t.id)} className={"rounded-lg px-2.5 py-2 text-xs font-semibold "+(tab===t.id?"bg-cyan-300/15 text-cyan-200":"text-slate-400 hover:bg-white/5")}>{t.name}</button>)}</div>
-          <div className="pt-2" role="tabpanel">
+          <div role="tablist" aria-label="Detalle del turno" className="flex flex-wrap gap-1 border-b border-white/10 pb-2">{tabs.filter(t=>result.mode==="search"||!["matrix","rng"].includes(t.id)).map(t=><button key={t.id} role="tab" aria-selected={tab===t.id} onClick={()=>setTab(old=>old===t.id?null:t.id)} className={"rounded-lg px-2.5 py-2 text-xs font-semibold "+(tab===t.id?"bg-cyan-300/15 text-cyan-200":"text-slate-400 hover:bg-white/5")}>{t.name}</button>)}</div>
+          {tab!==null&&<div className="pt-2" role="tabpanel">
             {tab==="moves"&&<div className="space-y-2">{focus?.slots.map((s,i)=>s&&<div key={i} className="rounded-xl bg-white/[0.03] p-3 space-y-2"><div className="flex items-center justify-between gap-2"><strong className="text-xs">{s.mon}</strong><span className="text-[11px] text-cyan-200">{s.played??"—"}</span></div>{s.top.slice(0,3).map(([a,p])=><Meter key={a} title={a} value={p}/>)}<details className="text-xs text-slate-400"><summary>Más alternativas</summary>{s.top.slice(3).map(([a,p])=><Meter key={a} title={a} value={p}/>)}{s.after&&<p>Condicionado a {s.after.mon}: {s.after.act}{s.after.own_pick?" (supuesto IA)":""}</p>}</details></div>)}</div>}
             {tab==="matrix"&&focus&&<MatrixView key={focus.side+":"+focus.turn} t={focus} note={r.matrix_note}/>}
             {tab==="hp"&&<TurnHp r={r} turn={turn}/>}
             {tab==="rng"&&<div className="space-y-2 p-2 text-xs">{focus?.chance&&!focus.chance.skipped?<><div className="flex justify-between"><span>RNG</span><strong>{pp(focus.chance.dice)}</strong></div><div className="flex justify-between"><span>Decisiones</span><strong>{pp(focus.chance.choices)}</strong></div>{focus.chance.rolls?.map((x,i)=><p key={i}>{x.who} · {x.move} · {x.came} · {pp(x.effect)}</p>)}</>:<p>{focus?.chance?.skipped??"Sin estimación disponible."}</p>}</div>}
             {tab==="events"&&<div className="max-h-72 space-y-1 overflow-auto p-2 text-xs text-slate-300">{events.map((e,i)=><p key={i}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}{!events.length&&<p>Sin eventos.</p>}</div>}
-          </div>
+          </div>}
         </section>}
         {!hidden&&relevant.length>0&&<div className="flex flex-wrap items-center gap-1"><span className="text-xs text-slate-400">Revisar:</span>{relevant.slice(0,6).map(t=><Button key={t.turn} size="sm" variant="outline" onClick={()=>chooseTurn(t.turn)}>T{t.turn} · {pp(t.search?.median_gap)}</Button>)}</div>}
       </div>
