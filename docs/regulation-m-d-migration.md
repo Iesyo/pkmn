@@ -56,3 +56,7 @@ node scripts/migrate-champions-md.mjs
 ```
 
 El migrador prepara el snapshot desde Showdown 239efba02ba1247817ea972a52ba2d47d1e318b2 y damage-calc eb9c8c198f731a7ba12f1a2d0453d23e03b0869f, ejecuta gates de catálogo, daño CJS/ESM, Megas, objetos y mecánicas, respalda M-C, activa M-D y valida TypeScript; ante fallo durante activación restaura los archivos respaldados. Solo iniciar la app si termina correctamente. Los artefactos generados todavía no están publicados: deben verificarse en ROG. El GID M-D de VGCPastes sigue sin verificar, y los modelos M-C conservan su identidad. Pendientes: ejecución real, regresión completa, smoke test y revisión de sprites de Ledger.
+
+## Arranque automático en desarrollo (2026-12-09)
+
+`npm run dev` ahora comprueba la temporada oficial antes de iniciar Vite. Si corresponde M-D y el release instalado es M-C, ejecuta el migrador de arriba automáticamente; al completar todos sus gates, inicia la web con M-D. Si falla, muestra el error real en consola y conserva el catálogo anterior; War Room impide análisis incompatibles. No se activa M-D cambiando únicamente una etiqueta. La migración requiere Node >=22.18, red y dependencias del proyecto instaladas, y genera tres archivos versionados localmente (snapshot, índice de tipos y release); deben publicarse de forma coordinada tras verificar el resultado. No altera checkpoints de Nana. La activación completa aún necesita ejecución en la ROG.
