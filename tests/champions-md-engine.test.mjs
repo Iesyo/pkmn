@@ -29,6 +29,20 @@ for (const [name, engine] of [["browser", browser], ["commonjs", cjs]]) {
     assert.equal(MEGA_STONES.Tatsugirinite["Tatsugiri-Droopy"],"Tatsugiri-Droopy-Mega");
     assert.equal(MEGA_STONES.Heatranite.Heatran,"Heatran-Mega");
   });
+  test(name+": canonical Showdown Aegislash and Champions Meteor Assault", () => {
+    const gen = Generations.get(0);
+    const shield = gen.species.get("aegislashshield");
+    const aegislash = gen.species.get("aegislash");
+    assert.equal(aegislash.name, "Aegislash");
+    assert.deepEqual(aegislash.baseStats, shield.baseStats);
+    assert.equal(aegislash.baseStats.def, 140);
+    assert.equal(aegislash.baseStats.spd, 140);
+    assert.equal(gen.moves.get("meteorassault").basePower, 170);
+    assert.equal(new Move(0,"Meteor Assault").bp, 170);
+    assert.equal(Generations.get(8).moves.get("meteorassault").basePower, 150);
+    assert.ok(max("Sirfetch'd","Regice","Meteor Assault") > 0);
+    assert.ok(max("Gengar","Aegislash","Shadow Ball") > 0);
+  });
   test(name+": Regice vs Regice screenshot reproduction and old Indeedee regression", () => {
     const left={nature:"Bold",evs:{hp:32,def:30,spa:4}};
     const right={nature:"Modest",evs:{hp:32,def:2,spa:32}};
