@@ -110,7 +110,8 @@ def analyze_replay(request, checkpoint, device, progress):
     playback_commands = {"turn", "switch", "drag", "replace", "move", "-damage", "-heal", "-sethp", "faint",
                          "detailschange", "-formechange", "-status", "-curestatus", "swap", "-mega",
                          "-weather", "-fieldstart", "-fieldend", "-sidestart", "-sideend", "win", "tie",
-                         "-boost", "-unboost", "-setboost", "-clearboost", "-clearnegativeboost", "-clearpositiveboost", "-clearallboost"}
+                         "-boost", "-unboost", "-setboost", "-clearboost", "-clearnegativeboost", "-clearpositiveboost", "-clearallboost",
+                         "-singleturn", "-activate", "-end", "-fail"}
     public_lines = []
     source_lines = iter(raw.splitlines())
     for line in source_lines:
