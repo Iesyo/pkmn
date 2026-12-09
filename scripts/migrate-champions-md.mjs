@@ -1,6 +1,6 @@
 /**
  * Windows/Linux local M-D migration. Downloads only pinned upstream sources.
- * Requires a clean tracked checkout on desarrollo and a stopped app.
+ * Requires desarrollo, unchanged catalog/release artifacts, and a stopped app.
  * The current M-C snapshot/vendor remain installed until both candidates pass.
  */
 import { spawnSync, execFileSync } from "node:child_process";
@@ -19,14 +19,18 @@ const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 22 || (major === 22 && minor < 18)) throw new Error("M-D requires Node 22.18+ (Showdown upstream).");
 const git = (...args) => execFileSync("git",["-C",root,...args],{encoding:"utf8"}).trim();
 if (git("branch","--show-current") !== "desarrollo") throw new Error("Use the desarrollo branch.");
-if (git("status","--porcelain","--untracked-files=no")) throw new Error("Tracked changes exist. Commit or preserve them before running migration.");
+
 const releasePath = resolve(root,"lib/champions-release.json");
 const release = JSON.parse(await readFile(releasePath,"utf8"));
 if (release.regulation === "M-D") throw new Error("M-D already activated. Run the engine gate to verify it.");
 const snapshotPath = resolve(root,"public/data/showdown-dex.json.gz");
 const candidatePath = resolve(root,".cache/showdown-dex-m-d.json.gz");
 const vendor = resolve(root,"vendor/smogon-calc");
-const backupPaths = ["public/data/showdown-dex.json.gz","lib/pokemon-type-index.json","lib/champions-release.json","vendor/smogon-calc/dist","vendor/smogon-calc/package.json","package-lock.json"];
+const backupPaths = ["public/data/showdown-dex.json.gz","lib/pokemon-type-index.json","lib/champions-release.json"];
+// Only these artifacts are overwritten by activation. Preserve unrelated local changes.
+if (git("status","--porcelain","--untracked-files=no","--",...backupPaths)) {
+  throw new Error("Local changes in the catalog/release artifacts must be preserved before migration.");
+}
 const staging = await mkdtemp(resolve(tmpdir(),"pkmn-md-"));
 const show = resolve(staging,"showdown");
 let installing = false;
