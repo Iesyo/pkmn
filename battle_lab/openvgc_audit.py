@@ -157,7 +157,8 @@ def worker(root, folder):
             try:
                 sets, inferred = validated(row["teamPaste"])
                 field.append((row["id"], sets))
-                accepted.append({"id": row["id"], "label": row["label"], "inferredSets": inferred})
+                accepted.append({"id": row["id"], "label": row["label"], "inferredSets": inferred,
+                                 "archetypes": row.get("archetypes", [])})
             except Exception as error:
                 rejected.append({"id": row["id"], "reason": str(error)[:300]})
         if len(field) < 6:
@@ -264,7 +265,13 @@ def install_routes(app, service):
                 jobs.pop(old["id"], None)
         temp = tempfile.TemporaryDirectory(prefix="pkmn-openvgc-")
         folder = Path(temp.name)
-        write_json(folder / "request.json", request.model_dump())
+        # Reuse the previous audit's exact paste classifier in the host runtime.
+        # Keep the isolated upstream Python environment and battle loop unchanged.
+        from battle_lab.auto_lab_audit import classify_archetypes
+        data = request.model_dump()
+        for row in data["opponents"]:
+            row["archetypes"] = classify_archetypes(row["teamPaste"])
+        write_json(folder / "request.json", data)
         try:
             with (folder / "worker.log").open("w", encoding="utf-8") as log:
                 process = subprocess.Popen([str(python), str(Path(__file__).resolve()), "--worker",
