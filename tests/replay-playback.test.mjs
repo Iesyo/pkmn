@@ -12,3 +12,13 @@ test('public split, unknown HP, form and slot changes',()=>{
 test('mismatched actor does not overwrite active HP',()=>{
  const t=buildReplayPlayback('|switch|p1a: A|Garchomp|100/100\n|turn|1\n|-damage|p1a: B|5/100\n|turn|2');assert.equal(t[2].start.p1a.hp,100);assert.equal(t[1].frames.length,0);
 });
+
+test('weather, field and boosts persist across turns, clear and reset on switch',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Garchomp|100/100\n|-weather|Snow\n|-fieldstart|move: Psychic Terrain\n|turn|1\n|-unboost|p1a: A|spe|1\n|-boost|p1a: A|atk|2\n|turn|2\n|-clearnegativeboost|p1a: A\n|-fieldend|move: Psychic Terrain\n|-weather|none\n|turn|3\n|switch|p1a: B|Regieleki|100/100\n|turn|4');
+ assert.deepEqual(t[1].conditions,['Snow','Psychic Terrain']);
+ assert.deepEqual(t[2].start.p1a.boosts,{spe:-1,atk:2});
+ assert.deepEqual(t[3].start.p1a.boosts,{atk:2});
+ assert.deepEqual(t[3].conditions,[]);
+ assert.deepEqual(t[4].start.p1a.boosts,{});
+ assert.deepEqual(t[1].frames[0].active.p1a.boosts,{spe:-1});
+});
