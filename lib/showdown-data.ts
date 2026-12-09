@@ -156,7 +156,7 @@ export async function loadShowdownSnapshot({ fresh = false }: { fresh?: boolean 
 
   try {
     const persisted = await fetch("/api/showdown-data", { cache: "no-store" });
-    if (persisted.ok) return await decodeSnapshotResponse(persisted);
+    if (persisted.ok && persisted.status !== 204) return await decodeSnapshotResponse(persisted);
   } catch {
     // The bundled snapshot remains the safe fallback if D1 is unavailable.
   }
