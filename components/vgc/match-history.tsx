@@ -36,6 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { MatchQuickEntry } from "@/components/vgc/match-quick-entry";
+import { ReplayAnalyzerDialog } from "@/components/vgc/replay-analyzer-dialog";
 import { countMatchesByOrigin, filterMatchesByOrigin, getMatchOrigin, getMatchReplayHref, MAX_MATCH_NOTES_LENGTH, type MatchOrigin } from "@/lib/match-history";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import type { MatchRecord, TeamVersion } from "@/lib/types";
@@ -72,6 +73,16 @@ function OriginBadge({ match }: { match: MatchRecord }) {
   ) : (
     <Badge variant="outline" className="border-amber-300/20 bg-amber-300/8 text-[9px] text-amber-200">Champions</Badge>
   );
+}
+
+function isShowdownReplay(match: MatchRecord) {
+  if (getMatchOrigin(match) !== "showdown") return false;
+  try {
+    const url = new URL(match.replayUrl.trim());
+    return url.protocol === "https:" && url.host === "replay.pokemonshowdown.com" &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      /^[a-z0-9][a-z0-9-]+(?:\.(?:log|json))?\/?$/i.test(url.pathname.slice(1));
+  } catch { return false; }
 }
 
 function ReplayLink({ match }: { match: MatchRecord }) {
@@ -210,6 +221,7 @@ function MatchHistoryTable({
             <TableCell className="text-right">
               <div className="flex min-w-max items-center justify-end gap-1.5">
                 <ReplayLink match={match} />
+                {isShowdownReplay(match) && !version.demo ? <ReplayAnalyzerDialog match={match} version={version} /> : null}
                 {!version.demo ? (
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
