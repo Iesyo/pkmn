@@ -700,6 +700,30 @@
         "0": "Special Order"
       },
       "baseSpecies": "Tatsugiri"
+    },
+    "aegislash": {
+      "kind": "Species",
+      "id": "aegislash",
+      "name": "Aegislash",
+      "types": [
+        "Steel",
+        "Ghost"
+      ],
+      "baseStats": {
+        "hp": 60,
+        "atk": 50,
+        "def": 140,
+        "spa": 50,
+        "spd": 140,
+        "spe": 60
+      },
+      "weightkg": 53,
+      "abilities": {
+        "0": "Stance Change"
+      },
+      "otherFormes": [
+        "Aegislash-Blade"
+      ]
     }
   },
   "abilities": {
@@ -1276,7 +1300,8 @@
     "leafblade": "Leaf Blade",
     "leafstorm": "Leaf Storm",
     "solarblade": "Solar Blade",
-    "synthesis": "Synthesis"
+    "synthesis": "Synthesis",
+    "meteorassault": "Meteor Assault"
   },
   "moveOverrides": {
     "anchorshot": {
