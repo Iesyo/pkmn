@@ -16,29 +16,13 @@ const presets = [
   { label: "Profundo", opponents: 100, games: 10 },
 ];
 
-type Matchup = {
-  id: string; species: string[]; games: number; score: number; ci: number[];
-  unfinished: number; my_bring: { lead: string[]; back: string[] };
-  their_bring: { lead: string[]; back: string[] };
-};
-type Result = {
-  version: string; checkpoint: string; device: string; mode: string;
-  requestedGames: number; requestedOpponents: number;
-  accepted: { id: string; label: string; inferredSets?: number }[];
-  rejected: { id: string; reason: string }[];
-  report: {
-    games: number; overall: { score: number; ci: number[] };
-    opponents: Matchup[];
-    mons: { mon: string; brought: number; led: number; score_when_brought: number | null; fainted: number | null; mega: number | null; switch: number; moves: { move: string; share: number; games: number }[] }[];
-    leads: { lead: string; share: number }[];
-    caveats: string[];
-  };
-};
+import { OpenVgcAuditReport, type OpenVgcResult } from "@/components/vgc/openvgc-audit-report";
+
 type Health = { ready: boolean; format?: string; version?: string; message?: string; activeJobId?: string; activeTeamKey?: string };
 type Job = {
   id: string; phase: "queued" | "running" | "completed" | "error" | "cancelled";
   stage?: string; message: string; completed?: number; total?: number;
-  elapsedSeconds?: number; result?: Result;
+  elapsedSeconds?: number; result?: OpenVgcResult;
 };
 
 async function payload<T>(response: Response): Promise<T> {
@@ -48,7 +32,6 @@ async function payload<T>(response: Response): Promise<T> {
   }
   return body as T;
 }
-const pct = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? (value * 100).toFixed(1) + "%" : "—";
 const active = (job: Job | null) => job?.phase === "queued" || job?.phase === "running";
 
 async function fetchField(season: WarRoomSeason, signal: AbortSignal) {
@@ -243,34 +226,7 @@ export function OpenVgcAudit({ team, season }: { team: TeamVersion; season: WarR
         <p>{message || job?.message} {job?.elapsedSeconds != null ? " · " + Math.round(job.elapsedSeconds) + " s" : ""}</p>
         {job?.total ? <><Progress value={progress} /><p>{Math.floor(job.completed ?? 0)} / {job.total} {job.stage === "preflight" ? "pastes" : "partidas"}{job.stage === "games" && active(job) && progress > 0 && job.elapsedSeconds != null ? " · ETA aprox. " + Math.round(job.elapsedSeconds * (100 / progress - 1)) + " s" : ""}</p></> : null}
       </div>}
-      {result && <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div><p className="text-xs text-slate-400">Resultado global</p><strong className="text-2xl text-white">{pct(result.report.overall.score)}</strong><p className="text-xs text-slate-400">IC aprox. {pct(result.report.overall.ci[0])} – {pct(result.report.overall.ci[1])}</p></div>
-          <div><p className="text-xs text-slate-400">Partidas completadas</p><strong className="text-2xl text-white">{result.report.games}/{result.requestedGames}</strong></div>
-          <div><p className="text-xs text-slate-400">Rivales evaluados</p><strong className="text-2xl text-white">{result.report.opponents.length}/{result.requestedOpponents}</strong><p className="text-xs text-slate-400">{result.accepted.length} validados · {result.rejected.length} rechazados · {result.accepted.reduce((total, row) => total + (row.inferredSets ?? 0), 0)} sets inferidos</p></div>
-        </div>
-        <p className="text-xs text-slate-400">{result.checkpoint} · {result.device} · {result.mode}</p>
-        {(result.report.games !== result.requestedGames || result.report.opponents.length < result.requestedOpponents) && <p className="text-xs text-amber-300">Cobertura parcial: interpreta el resultado solo sobre las partidas y rivales realmente evaluados.</p>}
-        <h3 className="font-bold text-white">Matchups · peor a mejor</h3>
-        <div className="max-h-[480px] overflow-auto space-y-2">
-          {result.report.opponents.map(row => <article key={row.id} className="rounded-xl border border-white/10 p-3 text-xs text-slate-300">
-            <div className="flex justify-between gap-2"><strong>{row.id} · {result.accepted.find(x => x.id === row.id)?.label}</strong><strong>{pct(row.score)} · {row.games} partidas</strong></div>
-            <p>{row.species.join(" / ")}</p>
-            <p>Lead frecuente: {row.my_bring.lead.join(" + ")} · Back: {row.my_bring.back.join(" + ")}</p>
-            <p>IC aprox. {pct(row.ci[0])} – {pct(row.ci[1])}{row.unfinished ? " · " + row.unfinished + " sin terminar" : ""}</p>
-          </article>)}
-        </div>
-        <h3 className="font-bold text-white">Uso de tus Pokémon</h3>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {result.report.mons.map(mon => <div key={mon.mon} className="rounded-xl border border-white/10 p-3 text-xs text-slate-300"><strong>{mon.mon}</strong><p>Pick {pct(mon.brought)} · Lead {pct(mon.led)} · Score cuando entra {pct(mon.score_when_brought)}</p>
-            <p>KO recibido {pct(mon.fainted)} · Switch {pct(mon.switch)}{mon.mega != null ? " · Mega " + pct(mon.mega) : ""}</p>
-            <p className="mt-2 text-slate-400">{mon.moves.map(move => move.move + ": " + pct(move.share)).join(" · ")}</p></div>)}
-        </div>
-        <h3 className="font-bold text-white">Leads frecuentes</h3>
-        <p className="text-xs text-slate-300">{result.report.leads.map(row => row.lead + " (" + pct(row.share) + ")").join(" · ")}</p>
-        {result.rejected.length > 0 && <details className="text-xs text-slate-400"><summary>Rivales rechazados por el motor</summary>{result.rejected.map(row => <p key={row.id}>{row.id}: {row.reason}</p>)}</details>}
-        <p className="text-xs text-slate-400">Los resultados son autojuego y dependen de los sets, el muestreo y la política. Un pick frecuente no es necesariamente óptimo.</p>
-      </div>}
+      {result && <OpenVgcAuditReport result={result}/>}
     </section>
   );
 }
