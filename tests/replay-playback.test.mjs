@@ -22,3 +22,25 @@ test('weather, field and boosts persist across turns, clear and reset on switch'
  assert.deepEqual(t[4].start.p1a.boosts,{});
  assert.deepEqual(t[1].frames[0].active.p1a.boosts,{spe:-1});
 });
+
+test('explicit spread and single targets, never invent missing targets',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Regieleki|100/100\n|switch|p1b: D|Gardevoir|100/100\n|switch|p2a: B|Rillaboom|100/100\n|switch|p2b: C|Froslass|100/100\n|turn|1\n|move|p1a: A|Electroweb|p2a: B|[spread] p2a,p2b,p2a\n|move|p2a: B|Wood Hammer|p1b: D\n|move|p1b: D|Protect|p1b: D\n|move|p2b: C|Blizzard||[notarget]');
+ assert.deepEqual(t[1].frames[0].targets,['p2a','p2b']);
+ assert.equal(t[1].frames[0].label,'Electroweb');
+ assert.deepEqual(t[1].frames[1].targets,['p1b']);
+ assert.deepEqual(t[1].frames[2].targets,[]);
+ assert.deepEqual(t[1].frames[3].targets,[]);
+});
+test('Protect is confirmed by protocol, survives subsequent events and resets on next turn',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|100/100\n|switch|p2a: B|Rillaboom|100/100\n|turn|1\n|move|p1a: A|Detect|p1a: A\n|-singleturn|p1a: A|Protect\n|move|p2a: B|Wood Hammer|p1a: A\n|-activate|p1a: A|move: Protect\n|turn|2\n|move|p1a: A|Protect|p1a: A\n|-fail|p1a: A');
+ assert.deepEqual(t[1].frames[0].protectedSlots,[]);
+ assert.deepEqual(t[1].frames[1].protectedSlots,['p1a']);
+ assert.deepEqual(t[1].frames[2].protectedSlots,['p1a']);
+ assert.equal(t[1].frames[3].label,'Bloqueado');
+ assert.deepEqual(t[2].frames[0].protectedSlots,[]);
+ assert.deepEqual(t[2].frames[1].protectedSlots,[]);
+});
+test('protection cleared by observed end, switching or fainting',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|100/100\n|turn|1\n|-singleturn|p1a: A|Protect\n|-end|p1a: A|Protect\n|-singleturn|p1a: A|Protect\n|switch|p1a: B|Regieleki|100/100\n|-singleturn|p1a: B|Protect\n|faint|p1a: B');
+ for(const i of [1,3,5])assert.deepEqual(t[1].frames[i].protectedSlots,[]);
+});
