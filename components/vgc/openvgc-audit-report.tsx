@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { getSpriteUrl } from "@/lib/pokemon-data";
+import { pickComparison, scoreInterval } from "@/lib/openvgc-audit-metrics.mjs";
 
 type MoveUse = { move: string; share: number; games: number; targets?: { to: string; share: number }[] };
 type Mon = { mon: string; brought: number; led: number; score_when_brought: number | null; fainted: number | null; mega: number | null; switch: number; decisions?: number; moves: MoveUse[]; kos?: number; ko_list?: { victim: string; per_game: number }[] };
@@ -34,17 +35,6 @@ const pairNames = (s: string) => s.split(/\s*\+\s*|\//).map(n => n.trim()).filte
 const pairKey = (s: string) => pairNames(s).sort().join(" + ");
 const tone = (n: number) => n >= .55 ? "text-emerald-200" : n < .45 ? "text-rose-200" : "text-slate-200";
 const label = (n: number) => n >= .55 ? "Favorable" : n < .45 ? "Difícil" : "Parejo";
-
-// Wilson on the observed score; ties count as half points. Approximate for
-// fractional scores and correlated games, not an independent human win forecast.
-export function scoreInterval(score: number, games: number): [number, number] {
-  if (games <= 0) return [0, 1];
-  const p = Math.max(0, Math.min(1, score)), z = 1.95996398454;
-  const d = 1 + z * z / games;
-  const center = (p + z * z / (2 * games)) / d;
-  const margin = z * Math.sqrt(p * (1-p) / games + z*z / (4*games*games)) / d;
-  return [Math.max(0, center-margin), Math.min(1, center+margin)];
-}
 
 function Interval({ score, games }: { score: number; games: number }) {
   const [low, high] = scoreInterval(score, games);
@@ -142,14 +132,6 @@ export function OpenVgcAuditReport({result}: {result:OpenVgcResult}) {
   // Derive pooled points from actual sampled matchups, not the differently
   // weighted overall Search score. Fractions in the engine report are rounded.
   const pooledPoints=sorted.reduce((s,r)=>s+r.games*r.score,0);
-  const comparePick=(m:Mon)=>{
-    const n=Math.round(m.brought*report.games), other=report.games-n;
-    if(n<8||other<8||m.score_when_brought==null) return undefined;
-    const withPoints=m.score_when_brought*n;
-    const without=(pooledPoints-withPoints)/other;
-    if(without < -.01 || without > 1.01) return undefined;
-    return {withScore:m.score_when_brought,withoutScore:Math.max(0,Math.min(1,without)),withGames:n,withoutGames:other};
-  };
   const [overallLow,overallHigh]=report.overall.ci;
   // Fast uses a pooled result; Search uses a weighted opponent mean. Keep
   // the latter's upstream interval rather than applying a pooled formula.
@@ -174,7 +156,7 @@ export function OpenVgcAuditReport({result}: {result:OpenVgcResult}) {
     <section className={panel}><Button variant="outline" onClick={()=>setShowAll(v=>!v)}>{showAll?"Ocultar":"Ver"} todos los matchups ({coverage})</Button>{showAll && <div className="mt-4 grid gap-3 xl:grid-cols-2">{sorted.map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>}</section>
     <div className="grid gap-4 xl:grid-cols-2">
       <section className={panel}><Heading title="Leads propios" note="Frecuencia global de los cuatro leads principales. Score observado solo en los cruces detallados que devuelve el motor."/><div className="space-y-3">{report.leads.map(l=>{const names=pairNames(l.lead).map(n=>ownAliases[n]??n);const r=a.leads.find(x=>x.key===pairKey(names.join(" + ")));return <article key={l.lead} className={tile+" space-y-2"}><Strip names={names}/><Meter title="Frecuencia global" value={l.share}/>{r && <><Meter title="Score en cruces detallados" value={r.score} accent="violet"/><p className="text-[10px] text-slate-400">{r.games} partidas del detalle parcial</p></>}</article>})}</div><p className="mt-3 text-[10px] text-slate-400">Cobertura de cruces de leads: {a.leadCoverage}/{report.games} partidas.</p></section>
-      <section className={panel}><Heading title="Uso del roster" color="text-violet-300" note="Picks, leads, score condicionado, KO, Mega, switches y decisiones."/><div className="space-y-3">{[...report.mons].sort((x,y)=>y.brought-x.brought).map(m=><MonCard key={m.mon} mon={m} species={ownAliases[m.mon]??m.mon} games={report.games} comparison={comparePick(m)}/>)}</div></section>
+      <section className={panel}><Heading title="Uso del roster" color="text-violet-300" note="Picks, leads, score condicionado, KO, Mega, switches y decisiones."/><div className="space-y-3">{[...report.mons].sort((x,y)=>y.brought-x.brought).map(m=><MonCard key={m.mon} mon={m} species={ownAliases[m.mon]??m.mon} games={report.games} comparison={pickComparison(m,report.games,pooledPoints)}/>)}</div></section>
     </div>
     <section className={panel}><Heading title="Pokémon rivales ligados a derrotas" color="text-amber-300" note="Basado en los cuatro Pokémon realmente elegidos por el rival; no en el roster completo. Asociación, no causalidad. Score de tu equipo condicionado a ese pick."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.threats.filter(r=>r.games>=8&&r.rivals.size>=2&&r.score<.5).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><div className="flex items-center gap-2"><Sprite name={r.key} size={48}/><strong className="text-sm text-white">{r.key}</strong></div><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">≈ {r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>{!a.threats.some(r=>r.games>=8&&r.rivals.size>=2&&r.score<.5)&&<p className="text-xs text-slate-400">Sin señales negativas con muestra suficiente (mínimo 8 partidas y 2 rivales).</p>}</section>
     <section className={panel}><Heading title="Cores / leads rivales difíciles" color="text-amber-300" note="Cruces de leads observados en el detalle parcial (hasta seis por rival); no equivale a todos los picks ni a la distribución completa."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.cores.filter(r=>r.games>=4&&r.score<.5).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><Strip names={pairNames(r.key)}/><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales · muestra parcial</p></article>)}</div>{!a.cores.some(r=>r.games>=4&&r.score<.5)&&<p className="text-xs text-slate-400">Sin cruces negativos con al menos 4 partidas.</p>}</section>
