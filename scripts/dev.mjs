@@ -2,6 +2,9 @@ import { spawn } from "node:child_process";
 import { access, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHAMPIONS_REGULATION } from "../lib/champions-regulation.mjs";
+import { currentWarRoomSeason } from "../lib/war-room-current.mjs";
+import { ensureChampionsRelease } from "./ensure-champions-release.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const wranglerCli = resolve(
@@ -147,6 +150,12 @@ function run(command, args, environment, options = {}) {
     });
   });
 }
+
+await ensureChampionsRelease({
+  season: currentWarRoomSeason(),
+  installedRegulation: CHAMPIONS_REGULATION,
+  migrate: () => run(process.execPath, ["scripts/migrate-champions-md.mjs"], localEnvironment),
+});
 
 console.log("[local] Preparando la base SQLite...");
 await run(
