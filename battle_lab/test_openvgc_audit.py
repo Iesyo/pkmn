@@ -22,6 +22,26 @@ class AuditTests(unittest.TestCase):
         self.assertRaises(ValueError, audit.six_blocks, 'bad')
         self.assertEqual(audit.json_safe({'x': float('nan')}), {'x': None})
 
+    def test_default_installation_and_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            default, custom = base / "default", base / "custom"
+            for root in (default, custom):
+                for name in ("suite/vgc_suite/core/validator.py", "trainer/vgc_trainer/formats.py",
+                             "suite/pins.json", "models/" + audit.CHECKPOINT, ".venv/Scripts/python.exe"):
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            with patch.object(audit, "DEFAULT_WINDOWS_ROOT", default), patch.dict(os.environ, {
+                "OPENVGCENGINE_ROOT": "", "OPENVGCENGINE_PYTHON": "",
+            }):
+                self.assertEqual(audit.installation(), (default.resolve(), default / ".venv/Scripts/python.exe"))
+                os.environ["OPENVGCENGINE_ROOT"] = str(custom)
+                self.assertEqual(audit.installation(), (custom.resolve(), custom / ".venv/Scripts/python.exe"))
+                os.environ["OPENVGCENGINE_ROOT"] = str(base / "missing")
+                with self.assertRaisesRegex(ValueError, "No se encontró"):
+                    audit.installation()
+
     def test_job_flow(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
