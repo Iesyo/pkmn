@@ -12,6 +12,7 @@ import uuid
 FORMAT = "gen9championsvgc2026regmd"
 CHECKPOINT = "ckpt_61000.pt"
 VERSION = "0.3.0"
+DEFAULT_WINDOWS_ROOT = Path(r"D:\Descargas\openVGCengine-0.3.0-20261206-dcbae72-win64\openVGCengine")
 ACTIVE = {"queued", "running"}
 
 
@@ -46,9 +47,9 @@ def read_json(path):
 
 def installation():
     value = os.environ.get("OPENVGCENGINE_ROOT", "").strip()
-    if not value:
-        raise ValueError("Configura OPENVGCENGINE_ROOT con la instalación oficial de openVGCengine 0.3.0.")
-    root = Path(value).expanduser().resolve()
+    root = Path(value).expanduser().resolve() if value else DEFAULT_WINDOWS_ROOT.expanduser().resolve()
+    if not root.is_dir():
+        raise ValueError(f"No se encontró openVGCengine en {root}. Instala el motor en esa carpeta o configura OPENVGCENGINE_ROOT para otra ubicación.")
     override = os.environ.get("OPENVGCENGINE_PYTHON", "").strip()
     options = [Path(override)] if override else [
         root / ".venv/Scripts/python.exe", root / ".venv/bin/python",
@@ -57,7 +58,7 @@ def installation():
     ]
     python = next((p.expanduser().absolute() for p in options if p.expanduser().is_file()), None)
     if python is None:
-        raise ValueError("No encontramos Python de openVGCengine; configura OPENVGCENGINE_PYTHON con su ejecutable.")
+        raise ValueError(f"No encontramos Python de openVGCengine en {root}. Ejecuta setup.cmd o configura OPENVGCENGINE_PYTHON si utilizas otro entorno.")
     for name in ("suite/vgc_suite/core/validator.py", "trainer/vgc_trainer/formats.py",
                  "suite/pins.json", "models/" + CHECKPOINT):
         if not (root / name).is_file():
