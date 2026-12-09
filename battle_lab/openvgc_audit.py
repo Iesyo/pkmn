@@ -227,6 +227,13 @@ def install_routes(app, service):
         seed: int = Field(default=42, ge=0, le=2147483647)
         teamKey: str = Field(default="", max_length=200)
 
+    class ReplayRequest(BaseModel):
+        replayUrl: str = Field(min_length=1, max_length=500)
+        side: Literal["p1","p2","both"] = "both"
+        mode: Literal["fast","search"] = "fast"
+        paste_p1: str = Field(default="", max_length=16000)
+        paste_p2: str = Field(default="", max_length=16000)
+
     jobs = {}
     service.openvgc_active_job = None
 
@@ -257,8 +264,8 @@ def install_routes(app, service):
             return {"ready": False, "message": str(error), "version": VERSION, "format": FORMAT}
         active = service.openvgc_active_job
         return {"ready": True, "version": VERSION, "format": FORMAT,
-                "activeJobId": active["id"] if openvgc_is_running(service) else None,
-                "activeTeamKey": active["teamKey"] if openvgc_is_running(service) else None}
+                "activeJobId": active["id"] if openvgc_is_running(service) and active.get("kind") == "audit" else None,
+                "activeTeamKey": active["teamKey"] if openvgc_is_running(service) and active.get("kind") == "audit" else None}
 
     @app.post("/openvgc-audit")
     async def launch(request: Request):
@@ -271,18 +278,33 @@ def install_routes(app, service):
             six_blocks(request.teamPaste)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+        from battle_lab.auto_lab_audit import classify_archetypes
+        data = request.model_dump()
+        for row in data["opponents"]:
+            row["archetypes"] = classify_archetypes(row["teamPaste"])
+        return spawn(root, python, data, request.teamKey, "audit")
+
+    @app.post("/openvgc-replay")
+    async def launch_replay(request: ReplayRequest):
+        if openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None:
+            raise HTTPException(409, "Termina la simulación o análisis activo primero.")
+        try:
+            from battle_lab.openvgc_replay import replay_url
+            root, python = installation()
+            data = request.model_dump()
+            data["replayUrl"] = replay_url(request.replayUrl)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        data["kind"] = "replay"
+        return spawn(root, python, data, "", "replay")
+
+    def spawn(root, python, data, team_key, kind):
         for old in list(jobs.values()):
             if old["process"].poll() is not None and len(jobs) >= 8:
                 old["temp"].cleanup()
                 jobs.pop(old["id"], None)
         temp = tempfile.TemporaryDirectory(prefix="pkmn-openvgc-")
         folder = Path(temp.name)
-        # Reuse the previous audit's exact paste classifier in the host runtime.
-        # Keep the isolated upstream Python environment and battle loop unchanged.
-        from battle_lab.auto_lab_audit import classify_archetypes
-        data = request.model_dump()
-        for row in data["opponents"]:
-            row["archetypes"] = classify_archetypes(row["teamPaste"])
         write_json(folder / "request.json", data)
         try:
             with (folder / "worker.log").open("w", encoding="utf-8") as log:
@@ -293,21 +315,36 @@ def install_routes(app, service):
             temp.cleanup()
             raise HTTPException(503, "No se pudo iniciar el Python de openVGCengine.") from error
         job = {"id": uuid.uuid4().hex[:16], "folder": folder, "temp": temp, "process": process,
-               "teamKey": request.teamKey}
+               "teamKey": team_key, "kind": kind}
         jobs[job["id"]] = job
         service.openvgc_active_job = job
         return snapshot(job)
 
+    @app.get("/openvgc-replay/{job_id}")
+    async def replay_status(job_id: str):
+        if job_id not in jobs or jobs[job_id].get("kind") != "replay":
+            raise HTTPException(404, "Análisis no encontrado.")
+        return snapshot(jobs[job_id])
+
+    @app.post("/openvgc-replay/{job_id}/cancel")
+    async def replay_cancel(job_id: str):
+        if job_id not in jobs or jobs[job_id].get("kind") != "replay":
+            raise HTTPException(404, "Análisis no encontrado.")
+        return cancel_job(job_id)
+
     @app.get("/openvgc-audit/{job_id}")
     async def status(job_id: str):
-        if job_id not in jobs:
+        if job_id not in jobs or jobs[job_id].get("kind") != "audit":
             raise HTTPException(404, "Auditoría no encontrada.")
         return snapshot(jobs[job_id])
 
     @app.post("/openvgc-audit/{job_id}/cancel")
     async def cancel(job_id: str):
-        if job_id not in jobs:
+        if job_id not in jobs or jobs[job_id].get("kind") != "audit":
             raise HTTPException(404, "Auditoría no encontrada.")
+        return cancel_job(job_id)
+
+    def cancel_job(job_id):
         job = jobs[job_id]
         if job["process"].poll() is None:
             job["cancelled"] = True
