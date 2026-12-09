@@ -49,7 +49,7 @@ function legacyWriteText(text: string) {
 
 export function ClipboardFallback() {
   useEffect(() => {
-    if (window.isSecureContext && navigator.clipboard?.writeText) return;
+    if (window.isSecureContext && typeof navigator.clipboard?.writeText === "function") return;
 
     const fallback = { writeText: legacyWriteText };
     try {
