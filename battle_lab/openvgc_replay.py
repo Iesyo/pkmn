@@ -106,8 +106,8 @@ def analyze_replay(request, checkpoint, device, progress):
         search.load_foe_preview(str(pinned("preview_head")))
         done, total = [0], len(result["turns"])
         def step(message):
-            progress("review", message, done[0], total)
             done[0] += 1
+            progress("review", message, min(done[0], total), total)
         progress("review", "Preparando búsqueda por turno", 0, total)
         rv = review(log, sides, agent, search, str(ckpt), n=SEARCHES, own=own, progress=step)
         by = {(t["turn"],t["side"]):t for t in rv["turns"]}
@@ -119,4 +119,14 @@ def analyze_replay(request, checkpoint, device, progress):
         result["review"] = {"n":SEARCHES,"band":rv["band"]}
         result["luck"] = rv["luck"]
         result["fits"] = rv.get("fits", {})
+        if request.get("matrix", True):
+            from openvgc_replay_matrix import add_matrices
+            try:
+                add_matrices(log, sides, own, result, search, progress)
+            except Exception as exc:
+                import traceback
+                traceback.print_exc()
+                result["matrix_note"] = "No se pudo calcular la matriz: " + str(exc)[:250]
+        else:
+            result["matrix_note"] = "Matrices desactivadas en esta ejecución."
     return result
