@@ -100,68 +100,96 @@ function MatrixView({t,note}:{t:Turn;note?:string}){
   return <section className={box+" space-y-3"}><h3 className="font-bold text-white">Matriz de respuestas del rival</h3><p className="text-xs text-slate-400">Valor posterior a un turno, condicionado a ambas acciones. {m.seeds} muestras por celda con semillas comunes. Los SP y reservas rivales pueden ser inferidos. No es una simulación hasta el final. Selecciona una celda para estudiar ese escenario.</p><div className="overflow-x-auto"><table className="w-full min-w-[480px] border-separate border-spacing-1 text-left text-[11px]"><thead><tr><th className="p-2 text-slate-400">Tu acción / Rival</th>{m.columns.map((a,i)=><th key={i} className="min-w-28 rounded-lg bg-slate-800/70 p-2 align-top font-medium">{i===m.actual_column&&<span className="mb-1 block text-cyan-300">Real</span>}{a}</th>)}</tr></thead><tbody>{m.rows.map((a,i)=><tr key={i}><th className="min-w-28 rounded-lg bg-slate-800/70 p-2 font-medium">{i===m.actual_row&&<span className="mb-1 block text-cyan-300">Real</span>}{a}</th>{m.values![i].map((v,j)=><td key={j} className={"rounded-lg p-3 text-center font-mono text-sm font-bold "+(v==null?"bg-slate-800 text-slate-400":v>=.60?"bg-emerald-500/20 text-emerald-200":v>=.45?"bg-amber-500/15 text-amber-200":"bg-rose-500/20 text-rose-200")+(selection[0]===i&&selection[1]===j?" ring-2 ring-white":i===m.actual_row&&j===m.actual_column?" ring-1 ring-cyan-300":"")}><button type="button" className="w-full rounded focus-visible:outline focus-visible:outline-cyan-300" aria-pressed={selection[0]===i&&selection[1]===j} onClick={()=>setSelection([i,j])}>{pct(v)}</button></td>)}</tr>)}</tbody></table></div><div className="rounded-xl border border-white/10 bg-slate-900/60 p-3 text-xs space-y-2"><p className="font-bold text-cyan-200">Escenario seleccionado</p><p>{m.rows[selection[0]]}</p><p className="text-slate-400">Contra: {m.columns[selection[1]]}</p><strong className="block text-lg text-white">{pct(m.values[selection[0]]?.[selection[1]])}</strong><p>Comparación con la combinación real: {m.values[selection[0]]?.[selection[1]]!=null&&m.values[0]?.[0]!=null?pp(m.values[selection[0]][selection[1]]!-m.values[0][0]!):"No evaluable"}</p></div>{!!m.unavailable&&<p className="text-xs text-amber-300">{m.unavailable} combinaciones no evaluables; no se rellenaron con supuestos.</p>}</section>
 }
 function Curve({r,selected,onSelect,side,practice}:{r:Report;selected:number;onSelect:(n:number)=>void;side:Side;practice:boolean}){
-  const available=replayTurns(r), max=Math.max(1,...available), w=650,h=195;
-  const x=(t:number)=>45+(t-1)/Math.max(1,max-1)*580, y=(p:number)=>155-p*130;
-  return <div className="rounded-xl border border-white/10 bg-slate-950/50 p-2"><h3 className="text-xs font-bold text-white">Evolución · valor estimado</h3>
-    <svg viewBox={"0 0 "+w+" "+h} className="mt-1 h-24 w-full" role="img" aria-label="Curva de estimación por turno">
-      {[0,.25,.5,.75,1].map(p=><g key={p}><line x1={45} x2={625} y1={y(p)} y2={y(p)} stroke="#334155" strokeDasharray="4 4"/><text x={4} y={y(p)+4} fontSize="10" fill="#94a3b8">{p*100}%</text></g>)}
-      <line x1={x(selected)} x2={x(selected)} y1={25} y2={155} stroke="#94a3b8" strokeDasharray="2 4"/>
-      {(["p1","p2"] as Side[]).map(s=>{const values=(r.win_curve[s]??[]).filter(([t])=>!practice||t<=selected),color=s==="p1"?"#67e8f9":"#c4b5fd";return <g key={s}><polyline fill="none" stroke={color} strokeWidth="2.5" points={values.map(([t,p])=>x(t)+","+y(p)).join(" ")}/>{values.map(([t,p])=><circle key={t} cx={x(t)} cy={y(p)} r={t===selected?5:3} fill={color}/>)}</g>})}
-      <text x={45} y={178} fontSize="11" fill="#94a3b8">Turno 1</text><text x={580} y={178} fontSize="11" fill="#94a3b8">Turno {max}</text>
-    </svg><div className="flex flex-wrap gap-3 text-xs">{(["p1","p2"] as Side[]).filter(s=>r.win_curve[s]?.length).map(s=><span key={s} className={s==="p1"?"text-cyan-300":"text-violet-300"}>{r.replay.players[s]??s}</span>)}</div>
-    <div className="mt-3 flex flex-wrap gap-1">{available.map(t=>{const g=grade(practice?undefined:r.turns.find(x=>x.turn===t&&x.side===side),r.review?.band);return <button type="button" key={t} title={g.label} aria-pressed={selected===t} onClick={()=>onSelect(t)} className={"min-w-10 rounded-lg border px-2 py-1 text-xs "+g.cls+(selected===t?" ring-2 ring-cyan-300":"")}><b>{t}</b><span className="ml-1">{g.short}</span></button>})}</div>
-  </div>
+  const available=replayTurns(r), max=Math.max(1,...available);
+  const x=(t:number)=>12+(t-1)/Math.max(1,max-1)*296, y=(p:number)=>98-p*88;
+  const points=(r.win_curve[side]??[]).filter(([t,p])=>(!practice||t<=selected)&&Number.isFinite(p));
+  const line=points.map(([t,p])=>x(t)+","+y(p)).join(" ");
+  const fill=points.length?x(points[0][0])+",98 "+line+" "+x(points[points.length-1][0])+",98":"";
+  return <div className="space-y-1">
+    <div className="flex justify-between gap-1 text-xs"><strong>Victoria estimada</strong><span className="text-slate-400">{r.replay.players[side]}</span></div>
+    <svg viewBox="0 0 320 108" className="w-full rounded-sm bg-[#33442f]" role="img" aria-label="Valor estimado por turno">
+      <polygon points={fill} fill="#a9bb97"/>
+      <polyline points={line} fill="none" stroke="#e2e9da" strokeWidth="1.5"/>
+      <line x1={x(selected)} x2={x(selected)} y1={0} y2={108} stroke="#f1f5e9" strokeWidth="1"/>
+      {points.map(([t,p])=><circle key={t} cx={x(t)} cy={y(p)} r={t===selected?4:2} fill="#34452f" stroke="#f1f5e9"/>)}
+    </svg>
+    <div className="flex flex-wrap justify-between gap-0.5">{available.map(t=>{const g=grade(practice?undefined:r.turns.find(v=>v.turn===t&&v.side===side),r.review?.band);return <button type="button" key={t} title={g.label} aria-pressed={selected===t} onClick={()=>onSelect(t)} className={"min-w-6 rounded px-1 py-1 text-[10px] "+g.cls+(selected===t?" ring-1 ring-cyan-300 font-bold":"")}>{t}</button>})}</div>
+  </div>;
 }
+
+function LookAhead({t,note}:{t:Turn;note?:string}){
+  const m=t.matrix;
+  const [selected,setSelected]=useState(0);
+  if(!m?.rows||!m.columns||!m.values)return <p className="py-2 text-xs text-slate-400">{m?.skipped??note??"Sin respuestas calculadas para este turno."}</p>;
+  const real=m.actual_row??0, actual=m.actual_column??0;
+  const alternatives=m.rows.map((_,i)=>i).filter(i=>i!==real);
+  const best=alternatives.includes(selected)?selected:alternatives[0];
+  return <div className="space-y-2 text-xs">
+    {best!=null&&<label className="block text-slate-400">Comparar alternativa
+      <select className="mt-1 w-full rounded border border-white/10 bg-slate-900 p-1.5 text-slate-100" value={best} onChange={e=>setSelected(Number(e.target.value))}>
+        {alternatives.map(i=><option key={i} value={i}>{m.rows![i]}</option>)}
+      </select>
+    </label>}
+    <table className="w-full table-fixed text-left text-[11px]"><thead className="text-slate-400"><tr><th className="w-[64%] py-1 font-medium">Si el rival juega</th><th className="text-right font-medium">Real</th><th className="text-right font-medium">Alt.</th></tr></thead>
+      <tbody>{m.columns.map((action,j)=>{const played=m.values?.[real]?.[j],alt=best==null?undefined:m.values?.[best]?.[j];return <tr key={j} className={"border-t border-white/10 "+(j===actual?"bg-white/[0.06]":"")}><td className="break-words py-2 pr-1">{action}{j===actual&&<span className="block text-[10px] text-slate-400">Lo que hizo</span>}</td><td className="text-right font-mono">{pct(played)}</td><td className={"text-right font-mono "+(played!=null&&alt!=null&&alt>played?"font-bold text-emerald-200":"")}>{pct(alt)}</td></tr>})}</tbody>
+    </table>
+    <p className="text-[10px] text-slate-400">Valor tras un turno · {m.seeds??"—"} muestras. Alternativas evaluadas, no todas las posibles.</p>
+  </div>;
+}
+
 function ReplayReport({job}:{job:Job}){
   const result=job.result!,r=result.report;
   const available=replayTurns(r);
   const [turn,setTurn]=useState(available[0]??1);
   const [side,setSide]=useState<Side>(r.turns[0]?.side??"p1");
   const [practice,setPractice]=useState(false),[revealed,setRevealed]=useState(false);
-  const [tab,setTab]=useState<"moves"|"matrix"|"hp"|"rng"|"events"|null>(null);
   const focus=r.turns.find(t=>t.turn===turn&&t.side===side);
   const hidden=practice&&!revealed;
   const chooseTurn=(n:number)=>{setTurn(n);setRevealed(false);};
-  const position=focus?.win, other=side==="p1"?"p2":"p1";
+  const position=focus?.win, other:Side=side==="p1"?"p2":"p1";
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
-  const tabs=[{id:"moves",name:"Movimientos"},{id:"matrix",name:"Matriz"},{id:"hp",name:"PS finales"},{id:"rng",name:"RNG"},{id:"events",name:"Eventos"}] as const;
-  const relevant=r.turns.filter(t=>t.side===side&&t.search?.median_gap!=null&&(t.search.costly??0)>(t.search.n??0)/2).sort((a,b)=>(b.search?.median_gap??0)-(a.search?.median_gap??0));
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-1"><Button size="sm" variant="outline" disabled={available.indexOf(turn)<=0} onClick={()=>chooseTurn(available[available.indexOf(turn)-1])}>‹</Button><span className="min-w-24 text-center text-sm font-bold">Turno {turn}/{available[available.length-1]??turn}</span><Button size="sm" variant="outline" disabled={available.indexOf(turn)>=available.length-1} onClick={()=>chooseTurn(available[available.indexOf(turn)+1])}>›</Button></div>
-      <div className="flex flex-wrap gap-1">{(["p1","p2"] as Side[]).filter(s=>r.turns.some(t=>t.side===s)).map(s=><Button key={s} size="sm" variant={side===s?"default":"outline"} onClick={()=>{setSide(s);setRevealed(false);}}>{r.replay.players[s]??s}</Button>)}<Button size="sm" variant={practice?"default":"outline"} onClick={()=>{setPractice(v=>!v);setRevealed(false);}}>Practicar</Button></div>
+  const i=available.indexOf(turn);
+  const resultLabel=(s:Side)=>r.narration?.result===r.replay.players[s]?"WIN":r.narration?.result===r.replay.players[s==="p1"?"p2":"p1"]?"LOSS":"";
+  return <div className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+      {(["p1","p2"] as Side[]).map(s=><div key={s} className="flex flex-wrap items-center gap-2"><button type="button" onClick={()=>{if(r.turns.some(t=>t.side===s)){setSide(s);setRevealed(false);}}} disabled={!r.turns.some(t=>t.side===s)} className={"text-sm font-bold "+(side===s?"text-cyan-200":"text-slate-300")}>{r.replay.players[s]} {resultLabel(s)}</button><SpriteStrip names={r.species[s]??[]}/></div>)}
     </div>
-    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-3">
-        {position!=null&&Number.isFinite(position)&&<div className="space-y-1"><div className="flex justify-between text-[11px]"><span className="text-emerald-200">{r.replay.players[side]} · {pct(position)}</span><span className="text-rose-200">{r.replay.players[other]} · {pct(1-position)}</span></div><div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" title="Valor estimado al inicio; lado rival = complemento"><div className="bg-emerald-400/90 transition-[width] motion-reduce:transition-none" style={{width:Math.max(0,Math.min(100,position*100))+"%"}}/></div></div>}
-        {r.playback_log?<ReplayTurnScene log={r.playback_log} turn={turn} side={side} players={r.replay.players} allowPlayback={!hidden}/>:<div><Battlefield r={r} t={focus} side={side}/><p className="mt-1 text-[10px] text-slate-400">Vuelve a analizar para habilitar la reproducción animada.</p></div>}
+    <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,2.65fr)_minmax(280px,1fr)]">
+      <main className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-baseline gap-1"><strong className="text-xl">Turno {turn}</strong><span className="text-xs text-slate-400">de {available[available.length-1]??turn}</span></div><div className="flex flex-wrap gap-1">{(["p1","p2"] as Side[]).filter(s=>r.turns.some(t=>t.side===s)).map(s=><Button key={s} size="sm" variant={side===s?"default":"outline"} onClick={()=>{setSide(s);setRevealed(false);}}>{r.replay.players[s]}</Button>)}<Button size="sm" variant={practice?"default":"outline"} onClick={()=>{setPractice(v=>!v);setRevealed(false);}}>Practicar</Button></div></div>
+        <div className="flex gap-2">
+          {position!=null&&Number.isFinite(position)&&<div className="relative mt-10 mb-1 hidden w-8 shrink-0 overflow-hidden rounded-sm bg-[#34452f] sm:block" title="Valor estimado al inicio; rival = complemento"><div className="absolute inset-x-0 bottom-0 bg-[#a9bb97]" style={{height:Math.max(0,Math.min(100,position*100))+"%"}}/><span className="absolute inset-x-0 top-2 text-center text-[10px] font-bold text-white">{Math.round((1-position)*100)}</span><span className="absolute inset-x-0 bottom-2 text-center text-[10px] font-bold text-slate-900">{Math.round(position*100)}</span></div>}
+          <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} allowPlayback={!hidden}/>:<div><Battlefield r={r} t={focus} side={side}/><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
+        </div>
+        {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:focus?<div className="space-y-1">
+          {search&&!search.skipped?<>{[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-white/20 bg-white/[0.04]"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-emerald-300/20 bg-emerald-400/10"}].map((item,j)=><div key={j} className={"flex flex-wrap items-center gap-3 rounded-sm border px-3 py-2 text-xs "+item.cls}><strong className="min-w-24">{item.label}</strong><span className="min-w-0 flex-1 break-words">{item.action??"—"}</span><strong className="font-mono">{pct(item.value)}</strong></div>)}</>:focus.slots.filter((s):s is Slot=>!!s).map((s,j)=><div key={j} className="flex flex-wrap gap-2 rounded border border-white/10 p-2 text-xs"><strong>{s.mon}</strong><span>{s.played??"No observado"}</span><span className="ml-auto text-cyan-200">IA: {s.top[0]?.[0]??"—"} · {pct(s.top[0]?.[1])}</span></div>)}
+        </div>:null}
+        <div className="flex flex-wrap items-center justify-center gap-1">
+          <Button size="sm" variant="outline" disabled={i<=0} onClick={()=>chooseTurn(available[0])}>Primero</Button>
+          <Button size="sm" variant="outline" disabled={i<=0} onClick={()=>chooseTurn(available[i-1])}>Anterior</Button>
+          <span className="px-2 text-xs font-bold">T{turn}</span>
+          <Button size="sm" variant="outline" disabled={i>=available.length-1} onClick={()=>chooseTurn(available[i+1])}>Siguiente</Button>
+          <Button size="sm" variant="outline" disabled={i>=available.length-1} onClick={()=>chooseTurn(available[available.length-1])}>Último</Button>
+        </div>
+      </main>
+      <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
         <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
-      </div>
-      <div className="min-w-0 space-y-3">
-        <section className={box+" space-y-3"}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-white">Decisión · T{turn}</h3>{!hidden&&result.mode==="search"&&<span title={g.label} className={"rounded-full border px-2 py-1 text-xs font-bold "+g.cls}>{g.label}</span>}</div>
-          {hidden?<><p className="text-sm text-slate-300">¿Qué jugarías en esta posición?</p><Button onClick={()=>setRevealed(true)}>Revelar análisis</Button></>:focus?<>
-            {search&&!search.skipped?<><div className="grid gap-2 sm:grid-cols-2">{[{label:"Jugada real",action:search.played,value:search.played_win},{label:"Alternativa IA",action:search.best,value:search.best_win}].map((item,i)=><div key={item.label} className={"min-w-0 rounded-xl border p-3 "+(i?"border-emerald-400/25 bg-emerald-400/5":"border-white/10 bg-white/5")}><p className="text-xs text-slate-400">{item.label}</p><p className="mt-2 break-words text-sm font-medium">{item.action??"—"}</p><strong className={"mt-2 block text-xl font-black "+(i?"text-emerald-200":"text-slate-100")}>{pct(item.value)}</strong></div>)}</div><div className="flex items-center justify-between text-xs"><span className="text-slate-400">Diferencia mediana</span><strong>{pp(search.median_gap)}</strong></div>{!!search.assumed?.length&&<p className="text-xs text-amber-300">Acciones supuestas</p>}</>:<div className="grid gap-2 sm:grid-cols-2">{focus.slots.filter((s):s is Slot=>!!s).map((s,i)=><div key={i} className="rounded-xl border border-white/10 p-3"><p className="text-xs font-bold text-cyan-200">{s.mon}</p><p className="mt-1 text-sm">{s.played??"No observado"}</p><p className="mt-2 text-xs text-slate-400">IA: {s.top[0]?.[0]??"—"} · {pct(s.top[0]?.[1])}</p></div>)}</div>}
-            {search?.skipped&&<p className="text-xs text-slate-400">{search.skipped}</p>}
-            {result.mode==="fast"&&<p className="text-[11px] text-slate-400">Fast · preferencias de la política</p>}
-          </>:<p className="text-xs text-slate-400">Sin decisión evaluable.</p>}
-        </section>
-        {!hidden&&<section className="rounded-2xl border border-white/10 bg-slate-950/40 p-2">
-          <div role="tablist" aria-label="Detalle del turno" className="flex flex-wrap gap-1 border-b border-white/10 pb-2">{tabs.filter(t=>result.mode==="search"||!["matrix","rng"].includes(t.id)).map(t=><button key={t.id} role="tab" aria-selected={tab===t.id} onClick={()=>setTab(old=>old===t.id?null:t.id)} className={"rounded-lg px-2.5 py-2 text-xs font-semibold "+(tab===t.id?"bg-cyan-300/15 text-cyan-200":"text-slate-400 hover:bg-white/5")}>{t.name}</button>)}</div>
-          {tab!==null&&<div className="pt-2" role="tabpanel">
-            {tab==="moves"&&<div className="space-y-2">{focus?.slots.map((s,i)=>s&&<div key={i} className="rounded-xl bg-white/[0.03] p-3 space-y-2"><div className="flex items-center justify-between gap-2"><strong className="text-xs">{s.mon}</strong><span className="text-[11px] text-cyan-200">{s.played??"—"}</span></div>{s.top.slice(0,3).map(([a,p])=><Meter key={a} title={a} value={p}/>)}<details className="text-xs text-slate-400"><summary>Más alternativas</summary>{s.top.slice(3).map(([a,p])=><Meter key={a} title={a} value={p}/>)}{s.after&&<p>Condicionado a {s.after.mon}: {s.after.act}{s.after.own_pick?" (supuesto IA)":""}</p>}</details></div>)}</div>}
-            {tab==="matrix"&&focus&&<MatrixView key={focus.side+":"+focus.turn} t={focus} note={r.matrix_note}/>}
-            {tab==="hp"&&<TurnHp r={r} turn={turn}/>}
-            {tab==="rng"&&<div className="space-y-2 p-2 text-xs">{focus?.chance&&!focus.chance.skipped?<><div className="flex justify-between"><span>RNG</span><strong>{pp(focus.chance.dice)}</strong></div><div className="flex justify-between"><span>Decisiones</span><strong>{pp(focus.chance.choices)}</strong></div>{focus.chance.rolls?.map((x,i)=><p key={i}>{x.who} · {x.move} · {x.came} · {pp(x.effect)}</p>)}</>:<p>{focus?.chance?.skipped??"Sin estimación disponible."}</p>}</div>}
-            {tab==="events"&&<div className="max-h-72 space-y-1 overflow-auto p-2 text-xs text-slate-300">{events.map((e,i)=><p key={i}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}{!events.length&&<p>Sin eventos.</p>}</div>}
-          </div>}
-        </section>}
-        {!hidden&&relevant.length>0&&<div className="flex flex-wrap items-center gap-1"><span className="text-xs text-slate-400">Revisar:</span>{relevant.slice(0,6).map(t=><Button key={t.turn} size="sm" variant="outline" onClick={()=>chooseTurn(t.turn)}>T{t.turn} · {pp(t.search?.median_gap)}</Button>)}</div>}
-      </div>
+        {!hidden&&<>
+          <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Log del turno</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto text-slate-400">{events.map((e,j)=><p key={j}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}</div></details>
+          <div className="space-y-2"><strong className="text-sm">{r.replay.players[side]}</strong>
+            {result.mode==="search"&&<div className="flex items-center justify-between gap-1 text-xs"><span className={"rounded px-1.5 py-1 "+g.cls}>{g.label}</span><span>{pp(search?.median_gap)}</span></div>}
+            {search&&!search.skipped?<div className="rounded-sm border border-emerald-300/20 bg-emerald-400/10 p-3"><div className="flex justify-between text-sm font-bold text-emerald-200"><span>Alternativa</span><span>{pp(search.median_gap)}</span></div><p className="mt-2 text-xs">{search.best??"—"}</p>{!!search.assumed?.length&&<p className="mt-1 text-[10px] text-amber-200">Acciones supuestas</p>}</div>:<p className="text-xs text-slate-400">{search?.skipped??"Fast · preferencias de la política"}</p>}
+          </div>
+          <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Otras opciones</summary><div className="mt-2 space-y-2">{focus?.slots.map((s,j)=>s&&<div key={j} className="space-y-1"><strong>{s.mon}</strong>{s.top.map(([a,p])=><Meter key={a} title={a} value={p}/>)}{s.after&&<p className="text-slate-400">Condicionado a {s.after.mon}: {s.after.act}</p>}</div>)}</div></details>
+          {result.mode==="search"&&focus&&<section><h3 className="text-sm font-bold">Respuestas del rival</h3><LookAhead key={side+":"+turn} t={focus} note={r.matrix_note}/></section>}
+          <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer">PS al finalizar</summary><TurnHp r={r} turn={turn}/></details>
+          {result.mode==="search"&&<details className="border-b border-white/10 py-2 text-xs"><summary className="cursor-pointer">RNG y matriz completa</summary>{focus?.chance&&!focus.chance.skipped?<div className="py-2"><p>RNG: {pp(focus.chance.dice)} · Decisiones: {pp(focus.chance.choices)}</p>{focus.chance.rolls?.map((x,j)=><p key={j}>{x.who} · {x.move} · {x.came} · {pp(x.effect)}</p>)}</div>:<p className="py-2 text-slate-400">Sin estimación disponible.</p>}{focus&&<MatrixView key={side+":"+turn} t={focus} note={r.matrix_note}/>}</details>}
+        </>}
+      </aside>
     </div>
-    <details className="rounded-xl border border-white/10 p-3 text-xs text-slate-400"><summary className="cursor-pointer font-semibold">Equipos y datos del análisis</summary><div className="mt-3 grid gap-3 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}><strong className="text-slate-200">{r.replay.players[s]}</strong><SpriteStrip names={r.species[s]??[]}/><p>{evidence[r.set_evidence[s]]??"Sets desconocidos"}</p>{!!r.bring?.[s]?.assumed?.length&&<p>Picks supuestos: {r.bring[s]?.assumed.join(", ")}</p>}</div>)}</div><p className="mt-3">{r.format_name} · {result.checkpoint} · {result.device} · {result.mode} · {job.elapsedSeconds??"—"} s</p><p className="mt-1">Los valores son estimaciones del modelo; las acciones no observadas y sets inferidos pueden cambiar el análisis.</p>{!hidden&&focus&&result.mode==="search"&&<div className="mt-2"><JointReview t={focus} band={r.review?.band??.05}/></div>}</details>
+    <details className="border-t border-white/10 pt-2 text-xs text-slate-400"><summary className="cursor-pointer">Datos del análisis</summary><div className="mt-2 grid gap-2 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}>{r.replay.players[s]} · {evidence[r.set_evidence[s]]??"Sets desconocidos"}</div>)}</div><p>{r.format_name} · {result.checkpoint} · {result.device} · {result.mode} · {job.elapsedSeconds??"—"} s</p><p>Valores estimados, no resultados garantizados. Sets y acciones pueden ser inferidos.</p>{!hidden&&focus&&result.mode==="search"&&<JointReview t={focus} band={r.review?.band??.05}/>}</details>
   </div>;
 }
 async function readJob(response:Response):Promise<Job>{const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Error HTTP "+response.status);return data as Job;}
