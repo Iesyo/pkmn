@@ -431,3 +431,46 @@ test("Scouting discovers a newer published regulation without activating it in t
     server.clearVgcPastesScoutingCache();
   }
 });
+
+test("unconfirmed named tabs do not emit exception stacks or corrupt the current corpus", async () => {
+  const m = await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
+  const server = await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
+  server.clearVgcPastesScoutingCache();
+  const md = m.getVgcPastesFormat("champions-m-d");
+  const valid = vgcpastesCsv(2).replaceAll(/MC(?=\d)/g, "MD");
+  const notices = [], warnings = [];
+  const info = console.info, warn = console.warn;
+  let featuredPublished = false, nextPublished = false;
+  const fetcher = async input => {
+    const q = new URL(String(input)).searchParams;
+    if (q.get("sheet") === "Champions M-D Featured Teams") {
+      return new Response(featuredPublished ? featuredCsv("MD002") : '"Welcome to VGCPastes"');
+    }
+    if (q.get("sheet") === "Champions M-E") return new Response(nextPublished ? valid.replaceAll(/MD(?=\d)/g,"ME") : '"Welcome to VGCPastes"');
+    if (q.get("gid") === md.gid) return new Response(valid);
+    return new Response(null,{status:404});
+  };
+  try {
+    console.info = (...args) => notices.push(args);
+    console.warn = (...args) => warnings.push(args);
+    const initial = await server.loadVgcPastesFormat(md.id,{fetcher});
+    assert.equal(initial.teams.length,2);
+    assert.equal(initial.featuredAvailable,false);
+    const discovered = await server.discoverVgcPastesFormats({fetcher,force:true});
+    assert.equal(discovered.formats[0].id,md.id);
+    assert.equal(warnings.length,0);
+    assert.ok(notices.some(args=>String(args[0]).includes("Featured no confirmado")));
+    assert.ok(notices.some(args=>String(args[0]).includes("champions-m-e")));
+    featuredPublished = true;
+    nextPublished = true;
+    const later = await server.loadVgcPastesFormat(md.id,{fetcher,force:true});
+    assert.equal(later.featuredAvailable,true);
+    assert.equal(later.teams.filter(t=>t.featured).length,1);
+    const next = await server.discoverVgcPastesFormats({fetcher,force:true});
+    assert.equal(next.formats[0].id,"champions-m-e");
+  } finally {
+    console.info = info;
+    console.warn = warn;
+    server.clearVgcPastesScoutingCache();
+  }
+});
