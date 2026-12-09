@@ -24,10 +24,10 @@ function snapshotResponse(bytes: Uint8Array) {
 export async function GET() {
   try {
     const bytes = await getStoredShowdownSnapshotBytes();
-    return bytes ? snapshotResponse(bytes) : new Response(null, { status: 404 });
+    return bytes ? snapshotResponse(bytes) : new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   } catch (error) {
     console.error("Failed to read persisted Showdown snapshot", error);
-    return new Response(null, { status: 404 });
+    return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
   }
 }
 
