@@ -44,3 +44,9 @@ test('protection cleared by observed end, switching or fainting',()=>{
  const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|100/100\n|turn|1\n|-singleturn|p1a: A|Protect\n|-end|p1a: A|Protect\n|-singleturn|p1a: A|Protect\n|switch|p1a: B|Regieleki|100/100\n|-singleturn|p1a: B|Protect\n|faint|p1a: B');
  for(const i of [1,3,5])assert.deepEqual(t[1].frames[i].protectedSlots,[]);
 });
+
+test('confirmed breaking of protection removes shield',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|100/100\n|turn|1\n|-singleturn|p1a: A|Protect\n|-activate|p1a: A|move: Feint\n|-singleturn|p1a: A|Protect\n|-activate|p1a: A|move: Hyperspace Fury|[broken]');
+ assert.deepEqual(t[1].frames[1].protectedSlots,[]);
+ assert.deepEqual(t[1].frames[3].protectedSlots,[]);
+});
