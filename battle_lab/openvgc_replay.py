@@ -93,6 +93,14 @@ def analyze_replay(request, checkpoint, device, progress):
     result["format"] = fmt
     result["format_name"] = FORMATS[fmt].short
     result["species"] = log.species
+    # Only actual provided or published sets, never the guessed sets used for inference.
+    result["visible_sets"] = {
+        s: [{"species": st.get("species", ""), "ability": st.get("ability", ""),
+             "item": st.get("item", ""), "moves": st.get("moves", []),
+             "source": "paste" if s in own else "sheet"}
+            for st in (own.get(s) or log.sheets.get(s) or [])]
+        for s in ("p1", "p2")
+    }
     result["set_evidence"] = {s: ("paste" if s in own else "sheet_with_inferred_spreads" if log.sheets.get(s) else "inferred") for s in ("p1","p2")}
     # Expose official turn narration and the searched review, not fabricated outcomes.
     from vgc_suite.game_views import view_from_lines
