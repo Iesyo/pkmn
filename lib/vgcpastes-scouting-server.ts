@@ -5,6 +5,7 @@ import {
   parseVgcPastesTeams,
   parseVgcPastesFeatured,
   mergeVgcPastesFeatured,
+  VgcPastesHeaderError,
   type VgcPastesFormat,
   type VgcPastesTeam,
 } from "@/lib/vgcpastes-scouting";
@@ -97,7 +98,14 @@ export async function loadVgcPastesFormat(
     } catch (error) {
       // General remains usable; an unavailable secondary sheet is unknown,
       // not evidence that every team is non-featured.
-      console.warn("VGCPastes Featured unavailable", format.id, error);
+      const byTitle = new URL(buildVgcPastesCsvUrl(format, true)).searchParams.has("sheet");
+      if (byTitle && error instanceof VgcPastesHeaderError) {
+        // GViz may return a successful HTTP response without the requested tab's
+        // header. An optional, unverified tab is not a general-corpus failure.
+        console.info("VGCPastes: Featured no confirmado para " + format.label + "; se conserva el corpus general.");
+      } else {
+        console.warn("VGCPastes Featured unavailable", format.id, error instanceof Error ? error.message : String(error));
+      }
     }
   }
   const entry: FormatCacheEntry = {
@@ -138,7 +146,13 @@ export async function discoverVgcPastesFormats(options: { force?: boolean; now?:
         if (!source.teams.length) break;
         formats.set(id, source.format);
       } catch (error) {
-        console.warn("VGCPastes discovery stopped at", id, error);
+        if (!getVgcPastesFormat(id)?.gid && error instanceof VgcPastesHeaderError) {
+          // An unverified future sheet is not a published regulation. Preserve
+          // the latest valid format and retry on normal expiry or manual refresh.
+          console.info("VGCPastes: publicación de " + id + " aún no confirmada.");
+        } else {
+          console.warn("VGCPastes discovery stopped at", id, error instanceof Error ? error.message : String(error));
+        }
         break;
       }
     }
