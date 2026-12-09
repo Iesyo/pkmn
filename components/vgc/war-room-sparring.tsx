@@ -85,7 +85,7 @@ export function WarRoomSparring({
 
     refreshWhenActive();
     const panelObserver = panel ? new MutationObserver(refreshWhenActive) : null;
-    panelObserver?.observe(panel, {
+    if (panel && panelObserver) panelObserver.observe(panel, {
       attributes: true,
       attributeFilter: ["data-state", "hidden"],
     });
