@@ -762,11 +762,12 @@ function MatchupCard({ row, tone }: { row: MatchupRow; tone: "good" | "bad" }) {
 }
 
 function SelectionCard({ row }: { row: AutoLabAudit["selectionUsage"][number] }) {
+  const { scoreWhenNotSelected, matchedDeltaPercentagePoints, matchedStrata, smoothedScoreWhenSelected } = row;
   const hasComparison =
-    isFiniteNumber(row.scoreWhenNotSelected) &&
-    isFiniteNumber(row.matchedDeltaPercentagePoints) &&
-    isFiniteNumber(row.matchedStrata) &&
-    isFiniteNumber(row.smoothedScoreWhenSelected);
+    isFiniteNumber(scoreWhenNotSelected) &&
+    isFiniteNumber(matchedDeltaPercentagePoints) &&
+    isFiniteNumber(matchedStrata) &&
+    isFiniteNumber(smoothedScoreWhenSelected);
 
   return (
     <article className="rounded-2xl border border-white/8 bg-slate-950/50 p-4">
@@ -813,13 +814,13 @@ function SelectionCard({ row }: { row: AutoLabAudit["selectionUsage"][number] })
               <p className="mt-1.5 text-[11px] leading-4 text-slate-400">
                 {row.selectedGames} selecciones del barrido · {row.leadGames} leads. Score al elegirlo{" "}
                 {row.scoreWhenSelected.toFixed(1)}% vs{" "}
-                {row.scoreWhenNotSelected.toFixed(1)}% sin elegirlo.
+                {scoreWhenNotSelected.toFixed(1)}% sin elegirlo.
               </p>
               <p className="mt-1 text-[10px] leading-4 text-slate-500">
                 Δ ajustado por rival+lado{" "}
-                {row.matchedDeltaPercentagePoints >= 0 ? "+" : ""}
-                {row.matchedDeltaPercentagePoints.toFixed(1)} pp · {row.matchedStrata} estratos
-                comparables · suavizado {row.smoothedScoreWhenSelected.toFixed(1)}%.
+                {matchedDeltaPercentagePoints >= 0 ? "+" : ""}
+                {matchedDeltaPercentagePoints.toFixed(1)} pp · {matchedStrata} estratos
+                comparables · suavizado {smoothedScoreWhenSelected.toFixed(1)}%.
               </p>
             </>
           ) : (
@@ -876,8 +877,9 @@ function OpponentThreatCard({
   const displayLossRate = isFiniteNumber(row.smoothedLossRate)
     ? row.smoothedLossRate
     : row.lossRate;
+  const { lossRateWithout, matchedStrata } = row;
   const hasComparison =
-    isFiniteNumber(row.lossRateWithout) && isFiniteNumber(row.matchedStrata);
+    isFiniteNumber(lossRateWithout) && isFiniteNumber(matchedStrata);
 
   return (
     <article className="rounded-2xl border border-white/8 bg-slate-950/55 p-4">
@@ -908,7 +910,7 @@ function OpponentThreatCard({
             <>
               <p className="mt-2 text-[11px] leading-4 text-slate-400">
                 {row.lossGames}/{row.observedGames} derrotas cuando apareció · crudo{" "}
-                {row.lossRate.toFixed(1)}% vs {row.lossRateWithout.toFixed(1)}% sin verlo ·{" "}
+                {row.lossRate.toFixed(1)}% vs {lossRateWithout.toFixed(1)}% sin verlo ·{" "}
                 {row.uniqueOpponents} rivales.
               </p>
               <p className="mt-1 text-[10px] leading-4 text-slate-500">
@@ -942,8 +944,9 @@ function OpponentCoreCard({
   const displayLossRate = isFiniteNumber(row.smoothedLossRate)
     ? row.smoothedLossRate
     : row.lossRate;
+  const { lossRateWithout, matchedStrata } = row;
   const hasComparison =
-    isFiniteNumber(row.lossRateWithout) && isFiniteNumber(row.matchedStrata);
+    isFiniteNumber(lossRateWithout) && isFiniteNumber(matchedStrata);
 
   return (
     <article className="rounded-2xl border border-white/8 bg-slate-950/55 p-4">
@@ -966,7 +969,7 @@ function OpponentCoreCard({
         <>
           <p className="mt-2 text-[11px] leading-4 text-slate-400">
             {row.lossGames}/{row.observedGames} derrotas al aparecer · crudo{" "}
-            {row.lossRate.toFixed(1)}% vs {row.lossRateWithout.toFixed(1)}% sin ese lead ·{" "}
+            {row.lossRate.toFixed(1)}% vs {lossRateWithout.toFixed(1)}% sin ese lead ·{" "}
             {row.uniqueOpponents} rivales.
           </p>
           <p className="mt-1 text-[10px] leading-4 text-slate-500">
