@@ -1,0 +1,122 @@
+"""Replay Analyzer adapter for the pinned OpenVGC runtime.
+
+Only official Showdown replay links; no local files, Ledger or arbitrary URLs.
+"""
+import re
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+
+def replay_url(value):
+    try:
+        url = urlsplit(value.strip())
+        if (url.scheme != "https" or url.netloc.lower() != "replay.pokemonshowdown.com"
+                or url.query or url.fragment):
+            raise ValueError()
+        ident = url.path.strip("/")
+        ident = re.sub(r"\.(json|log)$", "", ident, flags=re.I)
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{1,199}", ident):
+            raise ValueError()
+        return "https://replay.pokemonshowdown.com/" + ident
+    except (ValueError, AttributeError):
+        raise ValueError("Se requiere un enlace HTTPS de replay.pokemonshowdown.com.") from None
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch_log(url):
+    from urllib.error import HTTPError, URLError
+    try:
+        with build_opener(NoRedirect).open(Request(replay_url(url) + ".log",
+                headers={"User-Agent":"LikeNoOneEverWas Replay Analyzer"}), timeout=20) as response:
+            data = response.read(5_000_001)
+    except (HTTPError, URLError) as exc:
+        raise ValueError("No se pudo descargar el replay de Showdown. Comprueba que el enlace esté publicado y accesible.") from exc
+    if len(data) > 5_000_000:
+        raise ValueError("Replay demasiado grande.")
+    return data.decode("utf-8-sig")
+
+
+def analyze_replay(request, checkpoint, device, progress):
+    from vgc_suite.core.replay import load_replay
+    from vgc_suite.core.positions import walk
+    from vgc_suite.core.analysis import analyze
+    from vgc_suite.core.models import load_agent
+    from vgc_suite.core.teams import validated_sets
+    from vgc_suite.formats import FORMATS, IN_ANALYZER, CURRENT
+    from vgc_trainer.formats import base_id
+    from vgc_trainer.showdown.tracker import to_id
+
+    source = replay_url(request["replayUrl"])
+    progress("replay", "Descargando replay de Showdown")
+    raw = fetch_log(source)
+    log = load_replay(raw)
+    log.source = source
+    # Never use upstream's fallback to CURRENT for an unrecognized tier.
+    fmt = base_id(log.fmt.partition("@@@")[0])
+    if fmt != CURRENT or fmt not in IN_ANALYZER:
+        raise ValueError("Primera versión: solo replays de la regulación M-D. Formato detectado: " + (log.fmt or "desconocido"))
+    if "|gametype|doubles" not in log.lines or not all(len(log.species.get(s, [])) == 6 for s in ("p1", "p2")):
+        raise ValueError("Se requiere un replay de dobles con Team Preview completo.")
+    if not any(line.startswith(("|win|", "|tie|")) for line in log.lines):
+        raise ValueError("El replay no contiene un resultado final.")
+    sides = ["p1", "p2"] if request["side"] == "both" else [request["side"]]
+    own = {}
+    for side in ("p1", "p2"):
+        paste = request.get("paste_" + side, "").strip()
+        if not paste:
+            continue
+        sets = validated_sets(paste, fmt, parse_only=True)
+        if len(sets) != 6 or sorted(to_id(s["species"]) for s in sets) != sorted(to_id(s) for s in log.species[side]):
+            raise ValueError("El paste de " + side + " no coincide con el roster del replay.")
+        if any(len(s.get("moves", [])) != 4 or not s.get("ability") for s in sets):
+            raise ValueError("El paste necesita seis sets completos.")
+        blocks = re.split(r"\n\s*\n", paste.replace("\r\n", "\n"))
+        if len(blocks) != 6 or not all(any(l.strip().startswith("EVs:") for l in b.splitlines()) and any(l.strip().endswith(" Nature") for l in b.splitlines()) for b in blocks):
+            raise ValueError("El paste opcional debe incluir SP y naturalezas explícitos; déjalo vacío para inferirlos.")
+        import json
+        own[side] = validated_sets(json.dumps(sets), fmt)
+    progress("loading", "Cargando modelo de análisis")
+    agent, ckpt = load_agent(checkpoint, device)
+    progress("positions", "Reconstruyendo posiciones y decisiones", 0, len(sides))
+    decisions = {}
+    for i, s in enumerate(sides):
+        decisions[s] = walk(log, s, own.get(s))
+        progress("positions", "Posiciones reconstruidas", i+1, len(sides))
+    if not all(decisions.values()):
+        raise ValueError("No se encontraron decisiones analizables para todos los lados elegidos.")
+    progress("policy", "Evaluando decisiones con la política")
+    result = analyze(log, decisions, agent, str(ckpt))
+    result["format"] = fmt
+    result["format_name"] = FORMATS[fmt].short
+    result["species"] = log.species
+    result["set_evidence"] = {s: ("paste" if s in own else "sheet_with_inferred_spreads" if log.sheets.get(s) else "inferred") for s in ("p1","p2")}
+    # Expose official turn narration and the searched review, not fabricated outcomes.
+    from vgc_suite.game_views import view_from_lines
+    view = view_from_lines(log.lines, sides[0], [])
+    result["narration"] = {"me":sides[0], "result":view["result"], "turns":view["turns"]}
+    if request["mode"] == "search":
+        from vgc_suite.core.bundle import path as pinned, live_search
+        from vgc_suite.core.review import SEARCHES, review
+        search = live_search(agent, 0)
+        search.load_reply_policy(str(pinned("reply_policy")))
+        search.load_foe_preview(str(pinned("preview_head")))
+        done, total = [0], len(result["turns"])
+        def step(message):
+            progress("review", message, done[0], total)
+            done[0] += 1
+        progress("review", "Preparando búsqueda por turno", 0, total)
+        rv = review(log, sides, agent, search, str(ckpt), n=SEARCHES, own=own, progress=step)
+        by = {(t["turn"],t["side"]):t for t in rv["turns"]}
+        for t in result["turns"]:
+            x = by.get((t["turn"],t["side"]), {})
+            for key in ("search","chance","swing"):
+                if key in x:
+                    t[key] = x[key]
+        result["review"] = {"n":SEARCHES,"band":rv["band"]}
+        result["luck"] = rv["luck"]
+        result["fits"] = rv.get("fits", {})
+    return result
