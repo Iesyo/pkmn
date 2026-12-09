@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import { buildReplayPlayback, type PlaybackMon } from "@/lib/replay-playback.mjs";
@@ -9,7 +10,7 @@ import { buildReplayPlayback, type PlaybackMon } from "@/lib/replay-playback.mjs
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet"};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
-function ActiveSprite({ mon, motion, step, near, sets }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[]}) {
+function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean}) {
   const sprite=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!sprite.current||!motion||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
@@ -32,8 +33,10 @@ function ActiveSprite({ mon, motion, step, near, sets }: {mon?:PlaybackMon;motio
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
   return <div className="group relative min-w-0 text-center">
-    <div className="relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center">
+    <div data-replay-slot={slot} className="relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center">
       <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><Image src={getSpriteUrl(mon.species)} alt={mon.species} width={168} height={168} unoptimized className="h-[clamp(96px,18vh,176px)] w-auto object-contain [image-rendering:pixelated]"/></div>
+      {action&&<div className="pointer-events-none absolute left-1/2 top-0 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 rounded-md border border-slate-500/25 bg-white/95 px-2 py-1 text-center text-xs font-bold leading-tight text-slate-800 shadow-sm" aria-label={mon.species+" · "+action}>{motion==="switch"&&<ArrowLeftRight className="size-3 shrink-0"/>}{action}</div>}
+      {shield&&<div className="pointer-events-none absolute left-1 bottom-4 z-10 rounded-full border border-teal-500/40 bg-white/95 p-1.5 text-teal-700 shadow-sm" title="Protección confirmada" aria-label="Protección activa"><ShieldCheck className="size-6"/></div>}
       {boosts.length>0&&<div className="absolute right-1 top-3 flex max-w-[40%] flex-wrap justify-end gap-1">{boosts.map(([stat,value])=><span key={stat} className={"rounded border border-current/20 bg-white/90 px-1 text-[10px] font-bold "+(value<0?"text-orange-700":"text-green-700")}>{value>0?"+":""}{value} {stat}</span>)}</div>}
       {mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
     </div>
@@ -51,41 +54,55 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
   const [showOrder,setShowOrder]=useState(false);
   const count=scene?.frames.length??0;
+  const fieldRef=useRef<HTMLDivElement>(null);
+  const markerId=useId().replace(/[^a-zA-Z0-9_-]/g,"");
+  const [geometry,setGeometry]=useState<{width:number;height:number;slots:Record<string,{x:number;y:number}>}>({width:0,height:0,slots:{}});
+  useLayoutEffect(()=>{
+    const field=fieldRef.current;if(!field)return;
+    const measure=()=>{const rect=field.getBoundingClientRect(),slots:Record<string,{x:number;y:number}>={};field.querySelectorAll<HTMLElement>("[data-replay-slot]").forEach(el=>{const r=el.getBoundingClientRect(),slot=el.dataset.replaySlot;if(slot)slots[slot]={x:r.left-rect.left+r.width/2,y:r.top-rect.top+r.height/2};});setGeometry({width:rect.width,height:rect.height,slots});};
+    measure();const observer=new ResizeObserver(measure);observer.observe(field);field.querySelectorAll<HTMLElement>("[data-replay-slot]").forEach(el=>observer.observe(el));return()=>observer.disconnect();
+  },[scene,side,step]);
   useEffect(()=>{setStep(0);setPlaying(false);},[turn,side,allowPlayback]);
   useEffect(()=>{
     if(!allowPlayback||!playing)return;
     if(step>=count){setPlaying(false);return;}
-    const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),700/speed);
+    const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),(scene?.frames[step]?.kind==="move"?1150:750)/speed);
     return ()=>window.clearTimeout(id);
-  },[allowPlayback,playing,step,count,speed]);
+  },[allowPlayback,playing,step,count,speed,scene]);
   if(!scene)return <div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>;
   const index=allowPlayback?Math.min(step,count):0;
   const frame=index>0?scene.frames[index-1]:undefined;
   const active=frame?.active??scene.start;
+  const previous=index>1?scene.frames[index-2]:undefined;
+  const attack=frame?.kind==="move"?frame:frame?.label==="Bloqueado"&&previous?.kind==="move"&&previous.targets?.includes(frame.actor??"")?previous:undefined;
+  const arrows=(attack?.targets??[]).flatMap(target=>{const from=geometry.slots[attack?.actor??""],to=geometry.slots[target];if(!from||!to)return [];const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);if(length<40)return [];const inset=Math.min(45,length/3);return [{target,x1:from.x+dx/length*inset,y1:from.y+dy/length*inset,x2:to.x-dx/length*inset,y2:to.y-dy/length*inset}];});
   const other=side==="p1"?"p2":"p1";
   const conditions=frame?.conditions??scene.conditions;
   const order=scene.frames.filter(f=>f.kind==="move"||f.kind==="switch");
   function row(s:Side,near:boolean){
     return <div className={"relative mx-auto w-[63%] max-w-[620px] "+(near?"mr-[23%]":"ml-[23%]")}>
       <div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>
-      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={frame?.actor===slot?frame.kind:undefined} step={index} near={near}/>;})}</div>
+      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={frame?.actor===slot?frame.kind:undefined} action={frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined} shield={frame?.protectedSlots?.includes(slot)??false} step={index} near={near}/>;})}</div>
     </div>;
   }
   function jump(n:number){setPlaying(false);setStep(n);}
   return <div className="space-y-1">
-    <div className="flex flex-wrap items-center gap-1 text-xs">
-      <Button type="button" variant="outline" size="sm" disabled={index===0} onClick={()=>jump(0)}>Antes</Button>
-      <Button type="button" variant="outline" size="sm" disabled={!allowPlayback||index===count} onClick={()=>jump(count)}>Después</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={!allowPlayback||count===0} onClick={()=>{if(index>=count)setStep(0);setPlaying(p=>!p);}}>{playing?"Ⅱ":"▶"}</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={!allowPlayback||index>=count} onClick={()=>jump(Math.min(count,index+1))}>Paso ›</Button>
-      <Button type="button" variant="ghost" size="sm" onClick={()=>setSpeed(s=>s===1?2:1)}>{speed}×</Button>
-      <span className="ml-auto font-mono text-slate-400">{index}/{count}</span>
-    </div>
-    <div className="relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px"}}>
+    <div ref={fieldRef} className="relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px"}}>
       <div className="absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1">{conditions.map(x=><span key={x} className="rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 text-xs font-semibold">{x}</span>)}</div>
       <div className="flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4">{row(other,false)}{row(side,true)}</div>
+      {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible"><defs><marker id={markerId} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#516b48"/></marker></defs>{arrows.map(a=><line key={a.target} x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="#516b48" strokeWidth="2.5" opacity=".78" strokeLinecap="round" markerEnd={"url(#"+markerId+")"}/>)}</svg>}
       {allowPlayback&&<div className="absolute bottom-2 right-2 z-10 max-w-[45%] rounded-md border border-[#c8d2c2] bg-[#f3f6ef]/95 text-[11px] shadow-sm"><button type="button" onClick={()=>setShowOrder(v=>!v)} className="flex w-full items-center gap-2 px-2 py-1 font-semibold">{showOrder?"▾":"▸"} Orden real <span className="ml-auto">{order.length}</span></button>{showOrder&&<div className="max-h-32 overflow-y-auto border-t border-[#c8d2c2] px-2 py-1">{order.map((f,i)=><p key={i} className="py-0.5">{i+1}. {f.text}{f.target&&f.active[f.target]?" → "+f.active[f.target].species:""}</p>)}</div>}</div>}
-      <div aria-live="polite" className="absolute bottom-2 left-2 max-w-[48%] truncate rounded bg-[#f4f6ef]/95 px-2 py-1 text-[11px] font-medium">{frame?.text??("T"+turn+" · Antes")}</div>
+      <div aria-live="polite" className="sr-only">{frame?.text??("T"+turn+" · Antes")}</div>
+      {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
+    </div>
+    <div className="flex flex-wrap items-center justify-center gap-1 pt-2 text-xs" aria-label="Controles de reproducción">
+      <Button type="button" variant="outline" size="sm" disabled={index===0} onClick={()=>jump(0)}>Antes</Button>
+      <Button type="button" variant="ghost" size="sm" aria-label="Evento anterior" title="Evento anterior" disabled={!allowPlayback||index===0} onClick={()=>jump(Math.max(0,index-1))}><StepBack className="size-4"/></Button>
+      <Button type="button" size="sm" aria-label={playing?"Pausar":"Reproducir"} disabled={!allowPlayback||count===0} onClick={()=>{if(index>=count)setStep(0);setPlaying(p=>!p);}}>{playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
+      <Button type="button" variant="ghost" size="sm" aria-label="Evento siguiente" title="Evento siguiente" disabled={!allowPlayback||index>=count} onClick={()=>jump(Math.min(count,index+1))}><StepForward className="size-4"/></Button>
+      <Button type="button" variant="outline" size="sm" disabled={!allowPlayback||index===count} onClick={()=>jump(count)}>Después</Button>
+      <Button type="button" variant="ghost" size="sm" onClick={()=>setSpeed(s=>s===1?2:1)} aria-label="Cambiar velocidad">{speed}×</Button>
+      <span className="font-mono text-slate-400">{index}/{count}</span>
     </div>
   </div>;
 }
