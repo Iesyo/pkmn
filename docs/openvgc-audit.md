@@ -8,11 +8,7 @@ La auditoría usa el release oficial [v0.3.0](https://github.com/HibikiDev/openV
 git switch desarrollo
 git pull --ff-only origin desarrollo
 ```
-3. En la misma terminal PowerShell donde arrancas normalmente Nana/Battle Lab, indica la carpeta real de OpenVGC:
-```powershell
-$env:OPENVGCENGINE_ROOT = 'C:\ruta\openVGCengine'
-```
-Si el intérprete privado no se detecta, configura también OPENVGCENGINE_PYTHON con la ruta absoluta a su python.exe. Usa el entorno Python de OpenVGC, no el de Nana. Reinicia el launcher habitual de Battle Lab y el frontend.
+3. La instalación predeterminada de Windows es `D:\Descargas\openVGCengine-0.3.0-20261206-dcbae72-win64\openVGCengine`. No necesitas configurar variables de entorno si usas esta carpeta. Ejecuta setup.cmd si todavía no instalaste las dependencias. Para otra ubicación, OPENVGCENGINE_ROOT es una sobrescritura opcional; OPENVGCENGINE_PYTHON permite elegir otro intérprete privado. Reinicia el launcher habitual de Battle Lab y el frontend.
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8765/openvgc-audit/health
 ```
