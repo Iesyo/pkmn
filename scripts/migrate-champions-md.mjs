@@ -37,7 +37,7 @@ let installing = false;
 const backup = resolve(root,".cache","md-backup-" + Date.now());
 const started = Date.now();
 let step = 0;
-function progress(label) { console.log("\n[M-D " + (++step) + " /7] " + label + " | " + Math.round((Date.now()-started)/1000) + " s elapsed"); }
+function progress(label) { console.log("\n[M-D " + (++step) + " /8] " + label + " | " + Math.round((Date.now()-started)/1000) + " s elapsed"); }
 function run(command,args,cwd=root,shell=false) {
   const result=spawnSync(command,args,{cwd,stdio:"inherit",shell});
   if (result.error) throw result.error;
@@ -61,6 +61,9 @@ async function restore() {
   }
 }
 try {
+  progress("Type-check application before generating or replacing any catalog artifacts");
+  await access(resolve(root,"node_modules/typescript/bin/tsc"));
+  run(node,[resolve(root,"node_modules/typescript/bin/tsc"),"--noEmit"]);
   progress("Checkout pinned Showdown");
   await checkout(show,"https://github.com/smogon/pokemon-showdown.git",MD_SHOWDOWN_REVISION);
   progress("Install and compile Showdown");
