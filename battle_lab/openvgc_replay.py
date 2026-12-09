@@ -101,7 +101,8 @@ def analyze_replay(request, checkpoint, device, progress):
     # Only battle events from the already downloaded public replay; no chat or HTML.
     playback_commands = {"turn", "switch", "drag", "replace", "move", "-damage", "-heal", "-sethp", "faint",
                          "detailschange", "-formechange", "-status", "-curestatus", "swap", "-mega",
-                         "-weather", "-fieldstart", "-fieldend", "-sidestart", "-sideend", "win", "tie"}
+                         "-weather", "-fieldstart", "-fieldend", "-sidestart", "-sideend", "win", "tie",
+                         "-boost", "-unboost", "-setboost", "-clearboost", "-clearnegativeboost", "-clearpositiveboost", "-clearallboost"}
     public_lines = []
     source_lines = iter(raw.splitlines())
     for line in source_lines:
