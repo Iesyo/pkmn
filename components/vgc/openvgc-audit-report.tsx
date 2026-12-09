@@ -1,0 +1,175 @@
+"use client";
+
+import Image from "next/image";
+import { useMemo, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { getSpriteUrl } from "@/lib/pokemon-data";
+
+type MoveUse = { move: string; share: number; games: number; targets?: { to: string; share: number }[] };
+type Mon = { mon: string; brought: number; led: number; score_when_brought: number | null; fainted: number | null; mega: number | null; switch: number; decisions?: number; moves: MoveUse[]; kos?: number; ko_list?: { victim: string; per_game: number }[] };
+type Pair = { mine: string; theirs: string; games: number; share: number; score: number };
+type Bring = { lead: string[]; back: string[] };
+export type Matchup = {
+  id: string; species: string[]; games: number; score: number; ci: number[];
+  unfinished: number; my_bring: Bring; their_bring: Bring;
+  detail?: { games: number; turns: number; mine: Mon[]; theirs: Mon[]; leads: Pair[]; pairings: Pair[] } | null;
+};
+export type OpenVgcResult = {
+  version: string; checkpoint: string; device: string; mode: string;
+  requestedGames: number; requestedOpponents: number;
+  accepted: { id: string; label: string; inferredSets?: number; archetypes?: string[] }[];
+  rejected: { id: string; reason: string }[];
+  report: {
+    team?: { species: string[] }; games: number; overall: { score: number; ci: number[] };
+    opponents: Matchup[]; mons: Mon[]; leads: { lead: string; share: number }[]; caveats: string[];
+  };
+};
+
+const pct = (n: number | null | undefined) => typeof n === "number" && Number.isFinite(n) ? (n * 100).toFixed(1) + "%" : "—";
+const panel = "rounded-[24px] border border-white/8 bg-slate-900/45 p-5";
+const tile = "rounded-2xl border border-white/8 bg-slate-950/55 p-4";
+const pairNames = (s: string) => s.split(/\s*\+\s*|\//).map(n => n.trim()).filter(Boolean);
+const pairKey = (s: string) => pairNames(s).sort().join(" + ");
+const tone = (n: number) => n >= .55 ? "text-emerald-200" : n < .45 ? "text-rose-200" : "text-slate-200";
+const label = (n: number) => n >= .55 ? "Favorable" : n < .45 ? "Difícil" : "Parejo";
+
+// Wilson on the observed score; ties count as half points. Approximate for
+// fractional scores and correlated games, not an independent human win forecast.
+export function scoreInterval(score: number, games: number): [number, number] {
+  if (games <= 0) return [0, 1];
+  const p = Math.max(0, Math.min(1, score)), z = 1.95996398454;
+  const d = 1 + z * z / games;
+  const center = (p + z * z / (2 * games)) / d;
+  const margin = z * Math.sqrt(p * (1-p) / games + z*z / (4*games*games)) / d;
+  return [Math.max(0, center-margin), Math.min(1, center+margin)];
+}
+
+function Interval({ score, games }: { score: number; games: number }) {
+  const [low, high] = scoreInterval(score, games);
+  return <span className="text-[10px] text-slate-400">IC95% aprox. {pct(low)}–{pct(high)}</span>;
+}
+function Sprite({ name, species = name, size = 38 }: { name: string; species?: string; size?: number }) {
+  return <Image src={getSpriteUrl(species)} alt={name} title={name} width={size} height={size} unoptimized className="shrink-0 object-contain" style={{width:size,height:size}} />;
+}
+function Strip({ names, aliases = {}, size = 36 }: { names: string[]; aliases?: Record<string,string>; size?: number }) {
+  return <div className="flex flex-wrap items-center gap-1.5">{names.map((name,i) => <span key={name+"-"+i} className="rounded-lg border border-white/8 bg-slate-950/70 p-1"><Sprite name={name} species={aliases[name] ?? name} size={size}/></span>)}</div>;
+}
+function Meter({ title, value, accent = "cyan", detail }: { title: string; value: number | null; accent?: "cyan" | "rose" | "violet" | "emerald"; detail?: string }) {
+  const colors = {cyan:"[&_[data-slot=progress-indicator]]:bg-cyan-300",rose:"[&_[data-slot=progress-indicator]]:bg-rose-300",violet:"[&_[data-slot=progress-indicator]]:bg-violet-300",emerald:"[&_[data-slot=progress-indicator]]:bg-emerald-300"};
+  return <div className="space-y-1"><div className="flex justify-between gap-2 text-[11px]"><span className="text-slate-300">{title}</span><strong className="font-mono text-slate-100">{pct(value)}</strong></div>{value != null && <Progress value={Math.max(0, Math.min(100,value*100))} className={"h-2 bg-white/7 "+colors[accent]}/ >}{detail && <p className="text-[10px] text-slate-400">{detail}</p>}</div>;
+}
+function Heading({ title, note, color = "text-cyan-300" }: {title:string;note?:string;color?:string}) {
+  return <div className="mb-4"><h3 className={"text-lg font-black "+color}>{title}</h3>{note && <p className="mt-1 text-xs leading-5 text-slate-400">{note}</p>}</div>;
+}
+
+type Aggregate = { key: string; games: number; points: number; rivals: Set<string> };
+function add(map: Map<string, Aggregate>, key: string, games: number, score: number, id: string) {
+  if (!key || games <= 0 || !Number.isFinite(score)) return;
+  const row = map.get(key) ?? { key, games: 0, points: 0, rivals: new Set<string>() };
+  row.games += games; row.points += games * score; row.rivals.add(id); map.set(key,row);
+}
+function aggregate(result: OpenVgcResult) {
+  const archetypes = new Map<string,Aggregate>(), threats = new Map<string,Aggregate>(), cores = new Map<string,Aggregate>(), leads = new Map<string,Aggregate>();
+  const meta = new Map(result.accepted.map(x=>[x.id,x]));
+  let leadCoverage = 0, detailedGames = 0;
+  for (const r of result.report.opponents) {
+    for (const tag of new Set(meta.get(r.id)?.archetypes ?? [])) add(archetypes,tag,r.games,r.score,r.id);
+    if (!r.detail) continue;
+    detailedGames += r.detail.games;
+    // Upstream points_brought uses focus-team points for BOTH roles. Its
+    // opponent rows already give our score conditional on their actual pick.
+    r.detail.theirs.forEach((m,i) => {
+      const n = Math.round(m.brought*r.detail!.games);
+      if (m.score_when_brought != null) add(threats,r.species[i] ?? m.mon,n,m.score_when_brought,r.id);
+    });
+    const aliases = Object.fromEntries(r.detail.theirs.map((m,i)=>[m.mon,r.species[i] ?? m.mon]));
+    const mineAliases = Object.fromEntries(result.report.mons.map((m,i)=>[m.mon,result.report.team?.species[i] ?? m.mon]));
+    const normalize = (s:string,a:Record<string,string>) => pairKey(pairNames(s).map(n=>a[n] ?? n).join(" + "));
+    // Upstream report returns only top six joint lead combinations per rival.
+    // These rows are a subset, not the complete lead distribution.
+    for (const l of r.detail.leads ?? []) {
+      leadCoverage += l.games;
+      add(cores,normalize(l.theirs,aliases),l.games,l.score,r.id);
+      add(leads,normalize(l.mine,mineAliases),l.games,l.score,r.id);
+    }
+  }
+  const rows = (map:Map<string,Aggregate>) => [...map.values()].map(r=>({...r,score:r.points/r.games}));
+  return {archetypes:rows(archetypes).sort((a,b)=>a.score-b.score), threats:rows(threats).sort((a,b)=>a.score-b.score), cores:rows(cores).sort((a,b)=>a.score-b.score), leads:rows(leads).sort((a,b)=>b.games-a.games), leadCoverage,detailedGames};
+}
+
+function MonCard({mon,species, games, rival=false}: {mon:Mon;species:string;games:number;rival?:boolean}) {
+  const brought = Math.round(mon.brought*games);
+  return <article className={tile+" space-y-3"}>
+    <div className="flex items-center gap-3"><Sprite name={mon.mon} species={species} size={58}/><div className="min-w-0 flex-1"><strong className="text-sm text-white">{mon.mon}</strong><p className="text-[11px] text-slate-400">≈ {brought} picks · {Math.round(mon.led*games)} leads</p></div><strong className={"font-mono text-lg "+(mon.score_when_brought==null?"text-slate-400":tone(mon.score_when_brought))}>{pct(mon.score_when_brought)}</strong></div>
+    <Meter title="Selección" value={mon.brought}/><Meter title="Lead" value={mon.led} accent="violet"/>
+    <Meter title={rival?"Nuestro score cuando lo eligen":"Score al elegirlo"} value={mon.score_when_brought} accent="emerald"/>
+    <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
+      <span>KO recibido: <b className="text-slate-200">{pct(mon.fainted)}</b></span><span>Switch: <b className="text-slate-200">{pct(mon.switch)}</b></span>
+      {mon.mega!=null && <span>Mega: <b className="text-slate-200">{pct(mon.mega)}</b></span>}
+      {mon.kos!=null && <span>KO atribuidos/pick: <b className="text-slate-200">{mon.kos}</b></span>}
+    </div>
+    <details><summary className="cursor-pointer text-xs font-bold text-cyan-200">Movimientos · {mon.decisions ?? "—"} decisiones</summary><div className="mt-3 space-y-2">{mon.moves.map(m=><div key={m.move}><Meter title={m.move} value={m.share} detail={pct(m.games)+" de picks con uso · cuota de decisiones"} />{m.targets?.length ? <p className="text-[10px] text-slate-400">Objetivos: {m.targets.map(t=>t.to+" "+pct(t.share)).join(" · ")}</p>:null}</div>)}</div></details>
+    {mon.ko_list?.length ? <p className="text-[10px] text-slate-400">KO atribuidos: {mon.ko_list.map(k=>k.victim+" "+k.per_game+"/pick").join(" · ")}</p>:null}
+  </article>;
+}
+function MatchupCard({row,meta,ownAliases}: {row:Matchup;meta?:OpenVgcResult["accepted"][number];ownAliases:Record<string,string>}) {
+  const aliases = Object.fromEntries((row.detail?.theirs ?? []).map((m,i)=>[m.mon,row.species[i] ?? m.mon]));
+  return <article className={tile+" space-y-3"}>
+    <div className="flex items-start justify-between gap-3"><div><strong className="text-sm text-white">{meta?.label ?? row.id}</strong><p className="text-[11px] text-slate-400">{row.id} · {row.games} partidas{row.unfinished ? " · "+row.unfinished+" sin terminar":""}</p></div><div className="text-right"><strong className={"font-mono text-xl font-black "+tone(row.score)}>{pct(row.score)}</strong><p className="text-[10px] text-slate-400">{label(row.score)}</p></div></div>
+    <Meter title="Score" value={row.score} accent={row.score<.45?"rose":"emerald"}/><Interval score={row.score} games={row.games}/>
+    <Strip names={row.species}/>
+    {!!meta?.archetypes?.length && <div className="flex flex-wrap gap-1">{meta.archetypes.map(t=><Badge key={t} variant="outline" className="text-[10px] text-slate-300">{t}</Badge>)}</div>}
+    <div className="grid gap-2 sm:grid-cols-2">{[{title:"Tus 4 frecuentes",bring:row.my_bring,aliases:ownAliases},{title:"Sus 4 frecuentes",bring:row.their_bring,aliases}].map(x=><div key={x.title} className="rounded-xl bg-white/[0.03] p-2"><p className="text-[10px] font-bold text-slate-300">{x.title}</p><p className="mt-1 text-[10px] text-cyan-300">Lead</p><Strip names={x.bring.lead} aliases={x.aliases} size={28}/><p className="mt-1 text-[10px] text-violet-300">Back</p><Strip names={x.bring.back} aliases={x.aliases} size={28}/></div>)}</div>
+    {row.detail && <details><summary className="cursor-pointer text-xs font-bold text-cyan-200">Análisis del matchup · {row.detail.turns} turnos de media</summary><div className="mt-3 space-y-3"><p className="text-xs text-slate-300">Cruces de leads frecuentes (hasta seis)</p>{row.detail.leads.map((l,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center justify-between gap-2"><Strip names={pairNames(l.mine)} aliases={ownAliases} size={26}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(l.theirs)} aliases={aliases} size={26}/><strong className={"text-xs "+tone(l.score)}>{pct(l.score)} · {l.games} p.</strong></div></div>)}<p className="text-xs text-slate-300">Selecciones de cuatro enfrentadas (hasta seis)</p>{row.detail.pairings.map((p,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center gap-2"><Strip names={pairNames(p.mine)} aliases={ownAliases} size={23}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(p.theirs)} aliases={aliases} size={23}/><strong className={"text-xs "+tone(p.score)}>{pct(p.score)} · {p.games} p.</strong></div></div>)}<h4 className="text-xs font-bold text-white">Tu roster en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.mine.map((m,i)=><MonCard key={i} mon={m} species={ownAliases[m.mon] ?? m.mon} games={row.detail!.games}/>)}</div><h4 className="text-xs font-bold text-white">Roster rival en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.theirs.map((m,i)=><MonCard key={i} mon={m} species={row.species[i] ?? m.mon} games={row.detail!.games} rival/>)}</div></div></details>}
+  </article>;
+}
+export function OpenVgcAuditReport({result}: {result:OpenVgcResult}) {
+  const [showAll,setShowAll]=useState(false);
+  const report=result.report;
+  const a=useMemo(()=>aggregate(result),[result]);
+  const meta=useMemo(()=>new Map(result.accepted.map(x=>[x.id,x])),[result]);
+  const ownAliases=Object.fromEntries(report.mons.map((m,i)=>[m.mon,report.team?.species[i] ?? m.mon]));
+  const sorted=[...report.opponents].sort((x,y)=>x.score-y.score || y.games-x.games || x.id.localeCompare(y.id));
+  const difficult=sorted.filter(r=>r.score<.45), favorable=sorted.filter(r=>r.score>=.55).reverse();
+  const coverage=report.opponents.length;
+  const inferred=result.accepted.reduce((s,r)=>s+(r.inferredSets??0),0);
+  const rosters=new Set(sorted.map(r=>[...r.species].sort().join("|"))).size;
+  const minGames=Math.min(...sorted.map(r=>r.games)), maxGames=Math.max(...sorted.map(r=>r.games));
+  const weighted=sorted.reduce((s,r)=>s+r.score,0)/Math.max(coverage,1);
+  const [overallLow,overallHigh]=report.overall.ci;
+  // Fast uses a pooled result; Search uses a weighted opponent mean. Keep
+  // the latter's upstream interval rather than applying a pooled formula.
+  const globalIC=result.mode==="fast"?scoreInterval(report.overall.score,report.games):[overallLow,overallHigh];
+  return <div className="space-y-4">
+    <section className={panel}>
+      <Heading title="Informe de combate" note="Autojuego OpenVGC · el motor pilota ambos equipos, no estima directamente tu win rate humano."/>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[[ "Resultado global",pct(report.overall.score),tone(report.overall.score)],["Score medio por rival",pct(weighted),"text-violet-200"],["Partidas",report.games+"/"+result.requestedGames,"text-cyan-200"],["Rivales",coverage+"/"+result.requestedOpponents,"text-cyan-200"]].map(([name,value,cls])=><div key={name} className={tile}><p className="text-xs text-slate-400">{name}</p><strong className={"text-2xl font-black "+cls}>{value}</strong></div>)}
+      </div>
+      <p className="mt-3 text-xs text-slate-400">IC95% aprox. {pct(globalIC[0])}–{pct(globalIC[1])} · {result.checkpoint} · {result.device} · {result.mode}</p>
+      <div className="mt-4 grid gap-2 sm:grid-cols-3 xl:grid-cols-6">{[["Rosters únicos",rosters],["Validados",result.accepted.length],["Rechazados",result.rejected.length],["Sets inferidos",inferred],["Partidas por rival",coverage?minGames+"–"+maxGames:"—"],["Sin terminar",sorted.reduce((s,r)=>s+(r.unfinished??0),0)]].map(([k,v])=><div key={k} className="rounded-xl border border-white/8 bg-slate-950/50 p-3"><p className="text-[10px] text-slate-400">{k}</p><strong className="text-sm text-white">{v}</strong></div>)}</div>
+      {(report.games!==result.requestedGames || coverage<result.requestedOpponents) && <p className="mt-3 text-xs text-amber-300">Cobertura parcial: interpreta solo las partidas realmente evaluadas.</p>}
+    </section>
+    <section className={panel}><Heading title="Rendimiento por arquetipo" color="text-fuchsia-300" note="Mismo clasificador de pastes de la auditoría anterior. Los estilos pueden solaparse."/>
+      {a.archetypes.length?<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{a.archetypes.map(r=><article key={r.key} className={tile+" space-y-2"}><strong className="text-sm text-white">{r.key}</strong><Meter title="Score" value={r.score} accent="violet"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>:<p className="text-xs text-slate-400">Esta ejecución no contiene etiquetas de arquetipo. Aparecerán en una nueva auditoría con el runtime actualizado.</p>}
+    </section>
+    <div className="grid gap-4 xl:grid-cols-2">
+      <section className={panel}><Heading title="Matchups favorables" color="text-emerald-200" note="Score ≥ 55%; señales exploratorias, no garantías."/><div className="space-y-3">{favorable.slice(0,5).map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>{!favorable.length && <p className="text-xs text-slate-400">Ninguno en este rango.</p>}</section>
+      <section className={panel}><Heading title="Matchups duros" color="text-rose-200" note="Score < 45%; ordenados de peor a mejor."/><div className="space-y-3">{difficult.slice(0,5).map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>{!difficult.length && <p className="text-xs text-slate-400">Ninguno en este rango.</p>}</section>
+    </div>
+    <section className={panel}><Button variant="outline" onClick={()=>setShowAll(v=>!v)}>{showAll?"Ocultar":"Ver"} todos los matchups ({coverage})</Button>{showAll && <div className="mt-4 grid gap-3 xl:grid-cols-2">{sorted.map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>}</section>
+    <div className="grid gap-4 xl:grid-cols-2">
+      <section className={panel}><Heading title="Leads propios" note="Frecuencia global de los cuatro leads principales. Score observado solo en los cruces detallados que devuelve el motor."/><div className="space-y-3">{report.leads.map(l=>{const names=pairNames(l.lead).map(n=>ownAliases[n]??n);const r=a.leads.find(x=>x.key===pairKey(names.join(" + ")));return <article key={l.lead} className={tile+" space-y-2"}><Strip names={names}/><Meter title="Frecuencia global" value={l.share}/>{r && <><Meter title="Score en cruces detallados" value={r.score} accent="violet"/><p className="text-[10px] text-slate-400">{r.games} partidas del detalle parcial</p></>}</article>})}</div><p className="mt-3 text-[10px] text-slate-400">Cobertura de cruces de leads: {a.leadCoverage}/{report.games} partidas.</p></section>
+      <section className={panel}><Heading title="Uso del roster" color="text-violet-300" note="Picks, leads, score condicionado, KO, Mega, switches y decisiones."/><div className="space-y-3">{[...report.mons].sort((x,y)=>y.brought-x.brought).map(m=><MonCard key={m.mon} mon={m} species={ownAliases[m.mon]??m.mon} games={report.games}/>)}</div></section>
+    </div>
+    <section className={panel}><Heading title="Pokémon rivales ligados a derrotas" color="text-amber-300" note="Basado en los cuatro Pokémon realmente elegidos por el rival; no en el roster completo. Asociación, no causalidad. Score de tu equipo condicionado a ese pick."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.threats.filter(r=>r.games>=8&&r.rivals.size>=2).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><div className="flex items-center gap-2"><Sprite name={r.key} size={48}/><strong className="text-sm text-white">{r.key}</strong></div><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">≈ {r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>{!a.threats.some(r=>r.games>=8&&r.rivals.size>=2)&&<p className="text-xs text-slate-400">Sin muestra suficiente (mínimo 8 partidas y 2 rivales).</p>}</section>
+    <section className={panel}><Heading title="Cores / leads rivales difíciles" color="text-amber-300" note="Cruces de leads observados en el detalle parcial (hasta seis por rival); no equivale a todos los picks ni a la distribución completa."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.cores.filter(r=>r.games>=4).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><Strip names={pairNames(r.key)}/><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales · muestra parcial</p></article>)}</div>{!a.cores.some(r=>r.games>=4)&&<p className="text-xs text-slate-400">Sin cruces con al menos 4 partidas.</p>}</section>
+    <section className={panel}><Heading title="Uso de movimientos" note="Cuota de decisiones y proporción de picks en los que se usó. No implica que un movimiento poco usado sea malo."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{report.mons.map(m=><article key={m.mon} className={tile+" space-y-3"}><div className="flex items-center gap-2"><Sprite name={m.mon} species={ownAliases[m.mon]??m.mon} size={46}/><strong className="text-sm text-white">{m.mon}</strong></div>{m.moves.map(move=><Meter key={move.move} title={move.move} value={move.share} detail={pct(move.games)+" de picks con uso"}/>)}</article>)}</div></section>
+    <section className={panel}><Heading title="Límites de evidencia" note="No mezclamos resultados LIGHT históricos con M-D. No hay replays individuales en este informe, así que no se pueden recuperar todavía el ajuste rival+lado, el score con/sin movimiento, ni los patrones de derrota basados en secuencias de turnos. Las frecuencias redondeadas se muestran como aproximadas."/>
+      {result.rejected.length>0&&<details className="text-xs text-slate-400"><summary>Rivales rechazados</summary>{result.rejected.map(r=><p key={r.id}>{r.id}: {r.reason}</p>)}</details>}
+      <p className="text-xs text-slate-400">Cobertura detallada: {a.detailedGames}/{report.games} partidas.</p>
+    </section>
+  </div>;
+}
