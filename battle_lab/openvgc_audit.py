@@ -233,6 +233,7 @@ def install_routes(app, service):
         mode: Literal["fast","search"] = "fast"
         paste_p1: str = Field(default="", max_length=16000)
         paste_p2: str = Field(default="", max_length=16000)
+        matrix: bool = True
 
     jobs = {}
     service.openvgc_active_job = None
