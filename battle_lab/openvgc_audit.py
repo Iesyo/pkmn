@@ -105,6 +105,18 @@ def worker(root, folder):
         if checkpoint.name != CHECKPOINT or checkpoint.resolve() != (root / "models" / CHECKPOINT).resolve():
             raise ValueError("El checkpoint activo no corresponde a openVGCengine v0.3.0.")
 
+        if request.get("kind") == "replay":
+            from openvgc_replay import analyze_replay
+            device = pick_device()
+            report = analyze_replay(request, checkpoint, device, progress)
+            write_json(folder / "result.json", {"engine": "openVGCengine", "version": VERSION,
+                       "format": report["format"], "checkpoint": checkpoint.name, "device": str(device),
+                       "mode": request["mode"], "report": report})
+            write_json(folder / "state.json", {"phase": "completed", "stage": "done", "message": "Análisis terminado",
+                       "completed": len(report["turns"]), "total": len(report["turns"]),
+                       "elapsedSeconds": round(time.monotonic() - start, 1)})
+            return
+
         corpus = None
         stat_names = ("hp", "atk", "def", "spa", "spd", "spe")
 
