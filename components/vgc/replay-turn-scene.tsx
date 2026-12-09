@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl } from "@/lib/pokemon-data";
@@ -55,7 +55,6 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const [showOrder,setShowOrder]=useState(false);
   const count=scene?.frames.length??0;
   const fieldRef=useRef<HTMLDivElement>(null);
-  const markerId=useId().replace(/[^a-zA-Z0-9_-]/g,"");
   const [geometry,setGeometry]=useState<{width:number;height:number;slots:Record<string,{x:number;y:number}>}>({width:0,height:0,slots:{}});
   useLayoutEffect(()=>{
     const field=fieldRef.current;if(!field)return;
@@ -75,7 +74,21 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const active=frame?.active??scene.start;
   const previous=index>1?scene.frames[index-2]:undefined;
   const attack=frame?.kind==="move"?frame:frame?.label==="Bloqueado"&&previous?.kind==="move"&&previous.targets?.includes(frame.actor??"")?previous:undefined;
-  const arrows=(attack?.targets??[]).flatMap(target=>{const from=geometry.slots[attack?.actor??""],to=geometry.slots[target];if(!from||!to)return [];const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);if(length<40)return [];const inset=Math.min(45,length/3);return [{target,x1:from.x+dx/length*inset,y1:from.y+dy/length*inset,x2:to.x-dx/length*inset,y2:to.y-dy/length*inset}];});
+  const arrows=(attack?.targets??[]).flatMap(target=>{
+    const from=geometry.slots[attack?.actor??""],to=geometry.slots[target];
+    if(!from||!to)return [];
+    const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
+    if(length<40)return [];
+    const ux=dx/length,uy=dy/length;
+    const inset=Math.min(100,length*.32);
+    const x1=from.x+ux*inset,y1=from.y+uy*inset;
+    const tipX=to.x-ux*inset,tipY=to.y-uy*inset;
+    const head=Math.min(18,(length-2*inset)*.45),halfWidth=head*.58;
+    const x2=tipX-ux*head,y2=tipY-uy*head;
+    const points=tipX+","+tipY+" "+(x2-uy*halfWidth)+","+(y2+ux*halfWidth)+" "+(x2+uy*halfWidth)+","+(y2-ux*halfWidth);
+    const color=attack?.actor?.slice(0,2)===target.slice(0,2)?"#1556a0":"#9b263c";
+    return [{target,x1,y1,x2,y2,points,color}];
+  });
   const other=side==="p1"?"p2":"p1";
   const conditions=frame?.conditions??scene.conditions;
   const order=scene.frames.filter(f=>f.kind==="move"||f.kind==="switch");
@@ -90,7 +103,14 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     <div ref={fieldRef} className="relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px"}}>
       <div className="absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1">{conditions.map(x=><span key={x} className="rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 text-xs font-semibold">{x}</span>)}</div>
       <div className="flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4">{row(other,false)}{row(side,true)}</div>
-      {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible"><defs><marker id={markerId} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#516b48"/></marker></defs>{arrows.map(a=><line key={a.target} x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="#516b48" strokeWidth="2.5" opacity=".78" strokeLinecap="round" markerEnd={"url(#"+markerId+")"}/>)}</svg>}
+      {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
+        {arrows.map(a=><g key={a.target}>
+          <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="#ffffff" strokeWidth={9} strokeLinecap="round"/>
+          <polygon points={a.points} fill="#ffffff" stroke="#ffffff" strokeWidth={5} strokeLinejoin="round"/>
+          <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke={a.color} strokeWidth={5} strokeLinecap="round"/>
+          <polygon points={a.points} fill={a.color} stroke={a.color} strokeWidth={1} strokeLinejoin="round"/>
+        </g>)}
+      </svg>}
       {allowPlayback&&<div className="absolute bottom-2 right-2 z-10 max-w-[45%] rounded-md border border-[#c8d2c2] bg-[#f3f6ef]/95 text-[11px] shadow-sm"><button type="button" onClick={()=>setShowOrder(v=>!v)} className="flex w-full items-center gap-2 px-2 py-1 font-semibold">{showOrder?"▾":"▸"} Orden real <span className="ml-auto">{order.length}</span></button>{showOrder&&<div className="max-h-32 overflow-y-auto border-t border-[#c8d2c2] px-2 py-1">{order.map((f,i)=><p key={i} className="py-0.5">{i+1}. {f.text}{f.target&&f.active[f.target]?" → "+f.active[f.target].species:""}</p>)}</div>}</div>}
       <div aria-live="polite" className="sr-only">{frame?.text??("T"+turn+" · Antes")}</div>
       {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
