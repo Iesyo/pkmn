@@ -228,10 +228,17 @@ export function parseCsvRows(csv: string) {
   return rows;
 }
 
+export class VgcPastesHeaderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VgcPastesHeaderError";
+  }
+}
+
 export function parseVgcPastesTeams(csv: string, allowEmpty = false): VgcPastesTeam[] {
   const rows = parseCsvRows(csv);
   const headerIndex = rows.findIndex((row) => cleanText(row[0], "") === "Team ID" && cleanText(row[POKEPASTE_COLUMN], "") === "Pokepaste");
-  if (headerIndex < 0) throw new Error("VGCPastes cambió el encabezado esperado");
+  if (headerIndex < 0) throw new VgcPastesHeaderError("VGCPastes cambió el encabezado esperado");
 
   const teams: VgcPastesTeam[] = [];
   const seen = new Set<string>();
@@ -304,7 +311,7 @@ export function buildVgcPastesCsvUrl(format: VgcPastesFormat, featured = false) 
 export function parseVgcPastesFeatured(csv: string): Map<string, string> {
   const rows = parseCsvRows(csv);
   const header = rows.findIndex(row => cleanText(row[0]) === "Team ID" && cleanText(row[1]) === "Category");
-  if (header < 0) throw new Error("VGCPastes Featured cambió el encabezado esperado");
+  if (header < 0) throw new VgcPastesHeaderError("VGCPastes Featured cambió el encabezado esperado");
   const result = new Map<string, string>();
   for (const row of rows.slice(header + 1)) {
     const id = cleanText(row[0]).toUpperCase();
