@@ -19,7 +19,7 @@ from time import perf_counter
 
 import numpy as np
 
-from openvgc_sparring_view import observe_view, check_projection, public_actions
+from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions
 
 FORMAT = "gen9championsvgc2026regmd"
 PASS = (20, 0)
@@ -217,7 +217,7 @@ class Session:
             observe_view(pool, self._side, self._teams, current[0], bring=self._bring, actor_map=actor_map)
             after = step(pool, joint)
             public = observe_view(pool, self._side, self._teams, after[0])
-            events = public_actions(current[0], after[0], actor_map, {}, self._side)
+            events = public_actions(current[0], after[0], actor_map, self._side)
             self._nodes.append(_Node(self._head, joint, after, public, tuple(events)))
             self._head = len(self._nodes) - 1
             self._revision += 1
@@ -261,6 +261,7 @@ def smoke():
     session = Session([team, team], [[0, 1, 2, 3]] * 2, 4242,
                       lambda pool, side: _greedy(pool, side, policy_seed[0]))
     check_projection()
+    check_public_actions()
     initial = session.player_request()
     assert len(initial["opponent"]["preview"]) == 6
     assert all(m is not None for m in initial["opponent"]["active"])
@@ -277,6 +278,8 @@ def smoke():
         session.advance(human, revision=req["revision"])
     end = session.player_request()
     assert end["status"] != -1
+    assert any(n.actions_taken for n in session._nodes[1:]), "no executed public moves recovered"
+    assert all(set(e) == {"slot", "move", "target"} for n in session._nodes for e in n.actions_taken)
     saved = session._nodes[end["node"]].state
     assert session._restore(end["node"]) is not None
     path = session._path(end["node"])
