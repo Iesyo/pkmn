@@ -484,6 +484,12 @@ def smoke():
     assert any(e["kind"] == "move" for group in end["battle_log"] for e in group["entries"])
     assert [g["node"] for g in end["battle_log"]] == session._path(end["node"])
     assert all(0 <= e["frame"] < max(1, len(session._nodes[g["node"]].timeline)) for g in end["battle_log"] for e in g["entries"])
+    archive = session.export_public_replay({})
+    assert [p["node"] for p in archive["positions"]] == session._path(end["node"])
+    assert archive["positions"][-1]["status"] == end["status"]
+    assert "seed" not in archive and "rival_bring" not in archive
+    assert all("sides" not in p and "joint" not in p for p in archive["positions"])
+    assert any(p["human_choice"] is not None for p in archive["positions"])
     saved = session._nodes[end["node"]].state
     assert session._restore(end["node"]) is not None
     path = session._path(end["node"])
@@ -494,6 +500,7 @@ def smoke():
     assert rewound["rival_seen"] == session._nodes[rewound["node"]].rival_seen
     assert [g["node"] for g in rewound["battle_log"]] == session._path(rewound["node"])
     assert end["node"] not in [g["node"] for g in rewound["battle_log"]]
+    assert end["node"] not in [p["node"] for p in session.export_public_replay({})["positions"]]
     try:
         session.advance(None, revision=end["revision"])
     except StaleRevision:
