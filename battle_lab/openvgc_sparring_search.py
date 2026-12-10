@@ -1,0 +1,190 @@
+"""Observable opening review using upstream OneStepSearch v0.3.0.
+
+The only live inputs are the player's own paste/bring and player_request().
+Never copy the live pool, opponent's actual spread/bring, joint or RNG.
+Later turns require a fuller public history reconstruction and fail closed.
+"""
+from copy import deepcopy
+from itertools import combinations
+from time import perf_counter
+
+FORMAT = "gen9championsvgc2026regmd"
+FIELDS = ("weather", "weather_turns", "terrain", "terrain_turns", "trick_room", "gravity")
+K, M, SEEDS, SAMPLES = 6, 4, 3, 24
+
+
+def action_key(actions):
+    return tuple((int(a), int(m)) for a, m in actions)
+
+
+def legal(req, actions):
+    if len(actions) != 2:
+        return False
+    switches = [a for a, _ in actions if 16 <= a < 20]
+    return (len(switches) == len(set(switches))
+            and len(switches) >= req["min_switches"]
+            and sum(m for _, m in actions) <= 1
+            and all(0 <= a <= 20 and m in (0, 1)
+                    and (req["gimmick" if m else "actions"][i] & (1 << a))
+                    for i, (a, m) in enumerate(actions)))
+
+
+def opening_worlds(req):
+    """All unordered pairs of unseen reserves, given the public lead slots."""
+    if req["node"] != 0 or req["turn"] != 0 or req["pending"] != "turn" or not req["human_to_move"]:
+        return []
+    sheets = req["visible_sheets"]
+    if any("illusion" == str(m.get("ability", "")).lower()
+           or str(m.get("species", "")).lower().startswith(("zoroark", "zorua"))
+           for sheet in sheets.values() for m in sheet):
+        return []
+    names = [m["species"] for m in sheets["p2"]]
+    active = req["opponent"]["active"]
+    if len(active) != 2 or any(not m or m["fainted"] or names.count(m["species"]) != 1 for m in active):
+        return []
+    leads = [names.index(m["species"]) for m in active]
+    if len(set(leads)) != 2:
+        return []
+    return [leads + list(rest) for rest in combinations([i for i in range(6) if i not in leads], 2)]
+
+
+def describe(req, actions):
+    out = []
+    for i, (a, mega) in enumerate(actions):
+        if a == 20:
+            continue
+        own = req["own"]
+        actor = own["mons"][own["active"][i]]
+        target = None
+        if a >= 16:
+            move = "Cambiar a " + own["mons"][a-16]["species"]
+        else:
+            move = actor["moves"][a // 4]
+            code = a % 4
+            if code < 2:
+                mon = req["opponent"]["active"][code]
+                target = mon["species"] if mon else None
+            elif code == 2:
+                target = own["mons"][own["active"][1-i]]["species"]
+        out.append({"actor":actor["species"], "move":move, "target":target, "mega":bool(mega)})
+    return out
+
+
+def summarize(req, candidates, values, played, *, elapsed_ms):
+    """Mean of equally weighted compatible worlds; conservative grade.
+
+    World variation is not a confidence interval. Thresholds are provisional
+    score-point bands, not measured win-rate loss or exhaustive optimality.
+    """
+    import numpy as np
+    keys = [action_key(a) for a in candidates]
+    vals = np.asarray(values, dtype=float)
+    if vals.ndim != 2 or vals.shape[1] != len(keys) or not np.isfinite(vals).all():
+        raise ValueError("Invalid search scores")
+    vals = np.clip((vals + 1) / 2, 0, 1)
+    means = vals.mean(axis=0)
+    i = keys.index(action_key(played))
+    j = int(np.argmax(means))
+    gap = float(means[j] - means[i])
+    differences = vals[:,j] - vals[:,i]
+    stable = bool(j == i or np.all(differences >= -.02))
+    if gap <= .02:
+        grade = "Buena"
+    elif not stable:
+        grade = "Incierta"
+    elif gap < .06:
+        grade = "Imprecisión"
+    elif gap < .12:
+        grade = "Error"
+    else:
+        grade = "Error importante"
+    return {"method":"opening_search", "grade":grade,
+            "played":describe(req, keys[i]), "best":describe(req, keys[j]),
+            "played_score":round(float(means[i]), 4), "best_score":round(float(means[j]), 4),
+            "gap":round(gap, 4), "stable":stable,
+            "worlds":len(vals), "candidates":len(keys), "replies":M, "seeds":SEEDS,
+            "elapsed_ms":round(elapsed_ms, 1)}
+
+
+class OpeningSearch:
+    def __init__(self, bot):
+        self.bot = bot
+        self._spread_cache = {}
+
+    def compare(self, req, own_team, own_bring, played):
+        import numpy as np
+        from vgc_trainer.search import OneStepSearch, guessed_spreads, STATS
+        from vgc_trainer.showdown.live_search import RootEnv, spread_source
+        from openvgc_sparring_view import observe_view
+        from openvgc_sparring_session import masks, own_view
+
+        started = perf_counter()
+        worlds = opening_worlds(req)
+        played = action_key(played)
+        if not worlds or self.bot.needs_calc or not legal(req, played):
+            return None
+        sheet = deepcopy(req["visible_sheets"]["p2"])
+        key = repr(sheet)
+        if key not in self._spread_cache:
+            # Use only declared sets and upstream public spread prior.
+            guesses = guessed_spreads([sheet], spread_source(FORMAT))[0]
+            guessed = []
+            for mon, (nature, points) in zip(sheet, guesses):
+                guessed.append({**mon, "level":50, "nature":mon.get("nature") or nature,
+                                "evs":dict(zip(STATS, points))})
+            self._spread_cache[key] = guessed
+        rival = deepcopy(self._spread_cache[key])
+        candidates = None
+        values = []
+        for n, foe_bring in enumerate(worlds):
+            env = RootEnv([deepcopy(own_team), deepcopy(rival)], FORMAT)
+            env.pool.reset([0], [env.team_ids], [[list(own_bring), foe_bring]], [48131])
+            env.pool.set_open_sheets([0], True)
+            env.bring[0] = np.array([own_bring, foe_bring])
+            for side in (0,1):
+                o = env.obs[side]
+                env.pool.observe(side, o.field, o.mon_ids, o.mon_features, o.history)
+            self.bot.read_masks(env.pool, env.masks)
+            env.pool.status(env.status)
+            state = env.pool.inspect(0)
+            # Reject hypotheses that do not reproduce the known opening:
+            # e.g. a guessed spread changes entry order, terrain or boosts.
+            if env.status[0] != -1 or state["pending"] != "turn":
+                continue
+            if own_view(state, 0) != req["own"]:
+                continue
+            if any(state["field"].get(f) != req["field"].get(f) for f in FIELDS):
+                continue
+            public = observe_view(env.pool, 0, env.teams, state)
+            if public != req["opponent"]:
+                continue
+            ms = masks(env.pool)
+            if ms[0][0] != req["actions"] or ms[4][0] != req["gimmick"] or ms[3][0] != req["min_switches"]:
+                continue
+            search = OneStepSearch(self.bot.net, env, self.bot.dev, k=K, m=M,
+                                   samples=SAMPLES, seeds=SEEDS, seed=98113+n,
+                                   replies="self", score="value", crn=True, finish_switch=False,
+                                   greedy_column=False, cand_temp=1.5)
+            with self.bot.torch.inference_mode():
+                if candidates is None:
+                    c, prior = search._candidates(0, np.array([0]))
+                    keys = [played]
+                    for row in c[0]:
+                        k = action_key(row)
+                        if k not in keys and legal(req, k):
+                            keys.append(k)
+                        if len(keys) == K:
+                            break
+                    if len(keys) < 2:
+                        return None
+                    candidates = keys
+                # Identical candidate set in each compatible world, padding is
+                # discarded from the report. Search uses common random seeds.
+                padded = candidates + [candidates[0]] * (K-len(candidates))
+                search.forced = (np.array([padded], np.int32), np.zeros((1,K),np.float32))
+                _, q, _ = search.evaluate(0, np.array([0]))
+                values.append(q[0,:len(candidates)].tolist())
+        # Don't grade from a single compatible guess or a biased subset.
+        if len(values) != len(worlds) or candidates is None:
+            return None
+        return summarize(req, candidates, values, played, elapsed_ms=(perf_counter()-started)*1000)
