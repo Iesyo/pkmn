@@ -17,22 +17,47 @@ from openvgc_audit import installation
 CORE = """
 // Optional interactive tracing. Disabled during normal engine simulations.
 std::thread_local! {
-    static SPARRING_TRACE: std::cell::RefCell<Option<Vec<(String, Battle)>>> =
+    static SPARRING_TRACE: std::cell::RefCell<Option<Vec<(String, Battle, Vec<SparringDetail>)>>> =
         std::cell::RefCell::new(None);
+    static SPARRING_ROOT: std::cell::Cell<usize> = std::cell::Cell::new(0);
+    static SPARRING_DETAILS: std::cell::RefCell<Vec<SparringDetail>> = std::cell::RefCell::new(Vec::new());
+}
+pub type SparringDetail = (u8, u8, u16, &'static str, f64, i64, bool);
+
+fn sparring_trace_is_root(battle: &Battle) -> bool {
+    SPARRING_ROOT.with(|p| p.get() == battle as *const Battle as usize)
 }
 
-pub fn sparring_trace_begin() {
+fn sparring_trace_detail(battle: &Battle, actor: Actor, target: Actor, move_id: u16,
+                         kind: &'static str, damage: i64, crit: bool) {
+    // Do not capture hypothetical copies evaluated by mechanics such as Focus Band.
+    if !sparring_trace_is_root(battle) { return; }
+    let percent = if kind == "hit" {
+        100.0 * damage.max(0) as f64 / mon_at(battle, target).max_hp.max(1) as f64
+    } else { 0.0 };
+    SPARRING_DETAILS.with(|d| d.borrow_mut().push(
+        (packed_seen(battle, actor), packed_seen(battle, target), move_id, kind, percent, damage, crit)));
+}
+
+pub fn sparring_trace_begin(battle: &Battle) {
+    SPARRING_ROOT.with(|p| p.set(battle as *const Battle as usize));
+    SPARRING_DETAILS.with(|d| d.borrow_mut().clear());
     SPARRING_TRACE.with(|t| *t.borrow_mut() = Some(Vec::new()));
 }
 
-pub fn sparring_trace_take() -> Vec<(String, Battle)> {
+pub fn sparring_trace_take(battle: &Battle) -> Vec<(String, Battle, Vec<SparringDetail>)> {
+    if SPARRING_DETAILS.with(|d| !d.borrow().is_empty()) { sparring_trace_mark(battle, "end"); }
+    SPARRING_ROOT.with(|p| p.set(0));
+    SPARRING_DETAILS.with(|d| d.borrow_mut().clear());
     SPARRING_TRACE.with(|t| t.borrow_mut().take().unwrap_or_default())
 }
 
 fn sparring_trace_mark(battle: &Battle, phase: &str) {
+    if !sparring_trace_is_root(battle) { return; }
     SPARRING_TRACE.with(|t| {
         if let Some(frames) = t.borrow_mut().as_mut() {
-            frames.push((phase.to_owned(), *battle));
+            let details = SPARRING_DETAILS.with(|d| std::mem::take(&mut *d.borrow_mut()));
+            frames.push((phase.to_owned(), *battle, details));
         }
     });
 }
@@ -65,19 +90,24 @@ BINDING = """
             }
         }
         let mut next = slot.battle;
-        engine_core::turn::sparring_trace_begin();
+        engine_core::turn::sparring_trace_begin(&next);
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
             engine_core::turn::step(&mut next, joint)));
-        let frames = engine_core::turn::sparring_trace_take();
+        let frames = engine_core::turn::sparring_trace_take(&next);
         if run.is_err() { return Err(err("step_traced: engine panicked")); }
         let result = PyList::empty(py);
-        for (phase, battle) in frames {
+        for (phase, battle, details) in frames {
             let copy = Slot { battle, ..slot };
             let snapshot = Py::new(py, BattlePool {
                 slots: vec![Some(copy)], teams: Vec::new(),
                 errors: std::sync::Mutex::new(Vec::new()),
             })?;
-            result.append((phase, snapshot))?;
+            let events = PyList::empty(py);
+            for (actor, target, move_id, kind, percent, damage, crit) in details {
+                let name = if move_id == 0 || move_id as usize > engine_data::moves_table::MOVE_COUNT { "" } else { engine_data::moves_table::name(move_id) };
+                events.append((actor, target, name, kind, percent, damage, crit))?;
+            }
+            result.append((phase, snapshot, events))?;
         }
         self.slots[index].as_mut().expect("checked slot").battle = next;
         Ok(result)
@@ -102,6 +132,17 @@ def patch(root):
     section = once(section, "        let quashed_before = all_actors()", '        sparring_trace_mark(battle, "before");\n        let quashed_before = all_actors()')
     section = once(section, "        if battle.sides.iter().any(|s| s.mons.iter().all(|m| m.is_fainted())) {\n            battle.rng = rng;\n            battle.turn += 1;\n            return hits;\n        }", '        sparring_trace_mark(battle, "after");\n        if battle.sides.iter().any(|s| s.mons.iter().all(|m| m.is_fainted())) {\n            battle.rng = rng;\n            battle.turn += 1;\n            return hits;\n        }')
     core = core[:start] + section + core[stop:]
+    # Trace confirmed outcomes, not inferred net HP or speculative mechanics.
+    core = once(core, "    let hit = hit_check_accuracy_roll(battle, actor, target, move_id, move_data, rng);",
+                "    let hit = hit_check_accuracy_roll(battle, actor, target, move_id, move_data, rng);\n    if !hit { sparring_trace_detail(battle, actor, target, move_id, \"miss\", 0, false); }")
+    core = once(core, "        record = Some(HitRecord { attacker: actor, target, move_id, damage_dealt: realized_dealt, contact_punish_damage, inputs, fixed_damage, hp_before_hit, move_type, into_substitute: into_sub });",
+                "        sparring_trace_detail(battle, actor, target, move_id, if into_sub { \"substitute\" } else { \"hit\" }, realized_dealt, inputs.is_crit && fixed_damage.is_none());\n        record = Some(HitRecord { attacker: actor, target, move_id, damage_dealt: realized_dealt, contact_punish_damage, inputs, fixed_damage, hp_before_hit, move_type, into_substitute: into_sub });")
+    core = once(core, "    if move_data.blocked_by_protect && !bypasses_protect && !status_through_shield && mon_at(battle, target).volatiles.has(volatile_flags::PROTECTED) {\n        apply_shield_punish(battle, actor, target, move_data, rng);",
+                "    if move_data.blocked_by_protect && !bypasses_protect && !status_through_shield && mon_at(battle, target).volatiles.has(volatile_flags::PROTECTED) {\n        sparring_trace_detail(battle, actor, target, move_id, \"blocked\", 0, false);\n        apply_shield_punish(battle, actor, target, move_data, rng);")
+    core = once(core, "    if battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {",
+                "    if battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {\n        sparring_trace_detail(battle, actor, target, move_id, \"immune\", 0, false);")
+    core = once(core, "    !(!battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data))",
+                "    if !battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {\n        sparring_trace_detail(battle, actor, target, move_id, \"immune\", 0, false);\n        return false;\n    }\n    true")
     core = once(core, "pub fn step(battle: &mut Battle, actions: [JointAction; 2]) {", CORE + "pub fn step(battle: &mut Battle, actions: [JointAction; 2]) {")
     py = binding.read_text(encoding="utf-8")
     py = once(py, "    fn errors(&self) -> Vec<String> {", BINDING + "    fn errors(&self) -> Vec<String> {")
