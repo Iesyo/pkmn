@@ -7,6 +7,7 @@ The engine observation applies the player's perspective and Illusion masking.
 from __future__ import annotations
 
 import numpy as np
+import re
 
 OBS_VERSION = 6
 ROSTER_SIZE = 6
@@ -178,3 +179,34 @@ def check_public_actions():
     assert project([move, faint, foe]) == project([move]) + [{"kind":"faint","slot":"p2a","move":"KO","target":None}]
     assert project([switch, faint]) == []
     print("PASS: executed public move and KO timeline (9/9)", flush=True)
+
+
+def roster_key(species):
+    """Match an apparent Mega forme to its declared base species."""
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"-mega(?:-[xyz])?$", "", species.lower()))
+
+
+def observed_roster(previous, before, after, events=()):
+    """Last publicly observed HP, not private bench HP or bring-four.
+
+    Keep entries keyed by apparent species from the open sheet. In particular,
+    never read hidden opponent tokens (including an unrevealed Illusion holder).
+    The caller supplies the immutable parent/previous-frame memory.
+    """
+    roster = {k: dict(v) for k, v in previous.items()}
+    declared = [roster_key(s) for s in after["preview"]]
+    def record(mon, faint=False):
+        if not mon or not mon.get("species"):
+            return
+        key = roster_key(mon["species"])
+        if declared.count(key) != 1:
+            return
+        hp = mon["hp_fraction"]
+        ko = faint or bool(mon["fainted"]) or hp == 0
+        roster[key] = {"hp_fraction": 0.0 if ko else hp, "fainted": ko}
+    for event in events:
+        if event["kind"] == "faint" and event["slot"] in ("p2a", "p2b"):
+            record(before["active"]["ab".index(event["slot"][-1])], True)
+    for mon in after["active"]:
+        record(mon)
+    return roster
