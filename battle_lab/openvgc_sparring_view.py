@@ -1,0 +1,116 @@
+"""Player-visible projection from OpenVGC observation v6.
+
+Only public active identities and shown HP are exposed. Never export all
+opponent observation tokens, inspect(), raw history or hidden bench indices.
+The engine observation applies the player's perspective and Illusion masking.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+OBS_VERSION = 6
+ROSTER_SIZE = 6
+# engine-obs/src/lib.rs, v0.3.0: mon_id / mon_feature constants.
+SPECIES = 0
+ACTIVE = (2, 3)
+FAINTED, HP, STATUS, BOOSTS, MEGA = 4, 5, 6, 14, 21
+STATUSES = ("none", "burn", "freeze", "paralysis", "poison", "toxic", "sleep")
+
+
+def public_active(ids, features, names):
+    """Read only two visible active slots; unobserved/ambiguous slots fail closed.
+
+    names is a species-ID dictionary, never a positional lookup into the foe
+    party. It may include base and transformed species names, but only a
+    species ID actually observed by the human can select a name.
+    """
+    out = []
+    foe_ids = ids[ROSTER_SIZE:2 * ROSTER_SIZE]
+    foe_features = features[ROSTER_SIZE:2 * ROSTER_SIZE]
+    for slot, flag in enumerate(ACTIVE):
+        visible = np.flatnonzero(foe_features[:, flag] > 0.5)
+        if len(visible) != 1:
+            out.append(None)
+            continue
+        i = int(visible[0])
+        token, feat = foe_ids[i], foe_features[i]
+        species = int(token[SPECIES])
+        if species <= 0:
+            out.append(None)
+            continue
+        hp = float(feat[HP])
+        if not np.isfinite(hp) or not 0 <= hp <= 1:
+            raise RuntimeError("Invalid public HP in OpenVGC observation")
+        statuses = feat[STATUS:STATUS + len(STATUSES)]
+        status = STATUSES[int(np.argmax(statuses))] if np.max(statuses) > 0.5 else None
+        out.append({
+            "slot": slot,
+            "species_id": species,
+            "species": names.get(species),
+            "hp_fraction": round(hp, 6),
+            "fainted": bool(feat[FAINTED] > 0.5),
+            "status": status,
+            "boosts": [int(round(float(v) * 6)) for v in feat[BOOSTS:BOOSTS + 7]],
+            "mega": bool(feat[MEGA] > 0.5),
+        })
+    return out
+
+
+def observe_view(pool, human_side, sheets, state):
+    import vgc_engine as ve
+    if ve.OBS_VERSION != OBS_VERSION:
+        raise RuntimeError("Unsupported OpenVGC observation schema")
+    field = np.zeros((1, ve.FIELD_FEATURES), np.float32)
+    ids = np.zeros((1, ve.MON_TOKENS, ve.MON_IDS), np.int32)
+    feats = np.zeros((1, ve.MON_TOKENS, ve.MON_FEATURES), np.float32)
+    history = np.zeros((1, ve.HISTORY_LEN, ve.EVENT_FIELDS), np.int32)
+    pool.observe(human_side, field, ids, feats, history)
+    # Build a pure ID-to-name dictionary. No association to a private slot is
+    # exported. In particular, names for an Illusion holder never override
+    # the ID in the player's observation.
+    candidates = [m["species"] for team in sheets for m in team]
+    candidates += [m["species"] for side in state["sides"] for m in side["mons"]]
+    names = {}
+    for name in candidates:
+        ident = int(ve.lookup("species", name))
+        if ident:
+            names[ident] = name
+    return {"active": public_active(ids[0], feats[0], names),
+            "preview": [m["species"] for m in sheets[1-human_side]]}
+
+
+def check_projection():
+    ids = np.zeros((12, 10), np.int32)
+    feats = np.zeros((12, 56), np.float32)
+    names = {101: "Visible A", 102: "Visible B", 103: "Hidden"}
+    ids[6:9, 0] = [101, 102, 103]
+    feats[6, ACTIVE[0]] = 1
+    feats[7, ACTIVE[1]] = 1
+    feats[6, HP] = .73
+    feats[7, HP] = .25
+    feats[6, STATUS + 1] = 1
+    feats[6, BOOSTS] = -2/6
+    feats[7, MEGA] = 1
+    before = public_active(ids, feats, names)
+    assert before[0]["species"] == "Visible A" and before[0]["hp_fraction"] == .73
+    assert before[0]["status"] == "burn" and before[0]["boosts"][0] == -2
+    assert before[1]["mega"] and before[1]["hp_fraction"] == .25
+    # A change in a hidden token, exact stats, PP or item cannot change output.
+    ids[8] = 103
+    ids[6, 1:7] = 999
+    feats[8, HP] = .01
+    feats[6, 39:49] = .33
+    assert public_active(ids, feats, names) == before
+    # Illusion: the observed ID wins, not the hidden holder's row.
+    ids[6, 0] = 102
+    assert public_active(ids, feats, names)[0]["species"] == "Visible B"
+    # Two tokens claim a slot: do not expose either as definitely visible.
+    feats[8, ACTIVE[0]] = 1
+    assert public_active(ids, feats, names)[0] is None
+    feats[6, ACTIVE[0]] = feats[8, ACTIVE[0]] = 0
+    assert public_active(ids, feats, names)[0] is None
+    print("PASS: public active projection, private fields ignored, ambiguous slots fail closed", flush=True)
+
+
+if __name__ == "__main__":
+    check_projection()
