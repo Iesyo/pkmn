@@ -108,20 +108,26 @@ test("analyzer preflight fills only the identified player's paste and defaults v
  assert.ok(api.includes('getShowdownNames()')&&api.includes('fetchShowdownReplay(payload.replayUrl)'));
 });
 
-test("turn navigation floats on the battlefield, separate from event playback",()=>{
+test("event playback floats inside the field and turn navigation stays below it",()=>{
  const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
  const nav=dialog.slice(dialog.indexOf("  const turnControls="),dialog.indexOf("  const resultLabel="));
  for(const [label,icon] of [["Primer turno","ChevronsLeft"],["Turno anterior","ChevronLeft"],["Turno siguiente","ChevronRight"],["Último turno","ChevronsRight"]]){
    assert.ok(nav.includes('title="'+label+'" aria-label="'+label+'"')&&nav.includes("<"+icon+" "));
  }
- assert.ok(!/>Primero<|>Anterior<|>Siguiente<|>Último</.test(nav));
+ assert.ok(nav.includes("Turno {turn}")&&nav.includes("de {available[available.length-1]??turn}"));
  assert.ok(nav.includes("disabled={i<=0}")&&nav.includes("disabled={i<0||i>=available.length-1}"));
- assert.ok(scene.includes("inlineTurnNavigation=!live&&!!turnControls&&geometry.width>=760&&geometry.height>=400"));
- assert.ok(scene.includes('aria-label="Retroceder turnos en el campo"')&&scene.includes('aria-label="Avanzar turnos en el campo"'));
- assert.ok(scene.includes("turnControls&&!inlineTurnNavigation")&&scene.includes("aria-label=\"Reproducción del turno\""));
- assert.ok(scene.includes('title="Inicio del turno"')&&scene.includes('title="Fin del turno"'));
- assert.ok(scene.includes('type="range" min={0} max={Math.max(1,count)} step={1} value={index} disabled={!allowPlayback||count===0}'));
- assert.ok(scene.includes("onChange={e=>jump(Math.min(count,Number(e.target.value)))}"));
+ const field=scene.slice(scene.indexOf("<div ref={fieldRef}"),scene.indexOf("{replayTeams&&!inlineRoster"));
+ const below=scene.slice(scene.indexOf("{replayTeams&&!inlineRoster"));
+ assert.ok(field.includes('aria-label="Reproducción del turno"')&&field.includes("absolute bottom-2 left-1/2")&&field.includes("bg-white/45"));
+ assert.ok(!field.includes("turnControls?.previous")&&!scene.includes("inlineTurnNavigation"));
+ assert.ok(below.includes('aria-label="Controles de turno"')&&below.includes("{turnControls.previous}{turnControls.indicator}{turnControls.next}"));
+ assert.ok(!below.includes('aria-label="Reproducción del turno"'));
+ assert.ok(!scene.includes('type="range"')&&!scene.includes("Progreso de eventos del turno"));
+ assert.ok(field.includes('title="Inicio del turno"')&&field.includes('title="Fin del turno"'));
+ assert.ok(field.includes("disabled={!allowPlayback||count===0}")&&field.includes("disabled={!allowPlayback||index>=count}"));
+ assert.ok(field.includes('!live&&<div className="absolute bottom-2 left-1/2'));
+ assert.ok(field.includes('!live&&geometry.width<680?"bottom-14":"bottom-2"'));
  assert.ok(scene.includes("function jump(n:number){setPlaying(false);setStep(n);}"));
 });
+
