@@ -74,3 +74,48 @@ test('Illusion reveal removes apparent observation without rewriting earlier sna
  assert.deepEqual(projectReplayRoster(names,'p2',before.roster,before.active).map(x=>x.hp),[40,null,100]);
  assert.deepEqual(projectReplayRoster(names,'p2',after.roster,after.active).map(x=>x.hp),[80,40,100]);
 });
+
+test('field countdown respects initial weather, upkeep, replacement and side-specific conditions',()=>{
+ const t=buildReplayPlayback('|-weather|SunnyDay\n|turn|1\n|-fieldstart|move: Trick Room\n|-fieldstart|move: Electric Terrain\n|-sidestart|p1: A|move: Tailwind\n|-sidestart|p1: A|move: Reflect\n|-sidestart|p2: B|move: Reflect\n|-weather|SunnyDay|[upkeep]\n|turn|2\n|-fieldstart|move: Grassy Terrain\n|-sideend|p2: B|Reflect\n|-weather|RainDance\n|turn|3\n|-fieldend|move: Trick Room\n|-weather|none\n|turn|4');
+ const range=(snapshot,scope,name)=>{const e=snapshot.effects.find(x=>x.scope===scope&&x.name===name);return e?[e.remainingMin,e.remainingMax]:null};
+ assert.deepEqual(range(t[1],'weather','SunnyDay'),[5,8]);
+ assert.deepEqual(range(t[2],'weather','SunnyDay'),[4,7]);
+ assert.deepEqual(range(t[2],'field','Trick Room'),[4,4]);
+ assert.deepEqual(range(t[2],'p1','Tailwind'),[3,3]);
+ assert.deepEqual(range(t[2],'p2','Reflect'),[4,7]);
+ assert.equal(range(t[3],'p2','Reflect'),null);
+ assert.deepEqual(range(t[3],'p1','Reflect'),[3,6]);
+ assert.equal(range(t[3],'field','Electric Terrain'),null);
+ assert.deepEqual(range(t[3],'field','Grassy Terrain'),[4,7]);
+ assert.deepEqual(range(t[3],'weather','RainDance'),[4,7]);
+ assert.equal(range(t[4],'field','Trick Room'),null);
+ assert.equal(range(t[4],'weather','RainDance'),null);
+});
+test('extended duration converges only while effect is still observed; unbounded hazards do not invent a timer',()=>{
+ const t=buildReplayPlayback('|turn|1\n|-sidestart|p2: B|move: Light Screen\n|-sidestart|p2: B|move: Stealth Rock\n|turn|2\n|turn|3\n|turn|4\n|turn|5\n|turn|6\n|turn|7\n|turn|8\n|-sideend|p2: B|move: Light Screen\n|turn|9');
+ assert.deepEqual(t[6].effects.map(e=>[e.name,e.remainingMin,e.remainingMax]),[['Light Screen',1,3],['Stealth Rock',null,null]]);
+ assert.deepEqual(t[8].effects.map(e=>e.remainingMax),[1,null]);
+ assert.deepEqual(t[9].effects.map(e=>e.name),['Stealth Rock']);
+});
+test('damage and healing report observed max-HP percentage delta, critical and miss are explicit',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|100/100\n|switch|p2a: B|Regidrago|100/100\n|turn|1\n|move|p1a: A|Moonblast|p2a: B\n|-crit|p2a: B\n|-damage|p2a: B|51/100\n|-heal|p2a: B|71/100\n|move|p1a: A|Hypnosis|p2a: B|[miss]\n|-miss|p1a: A|p2a: B\n|-status|p2a: B|brn\n|-curestatus|p2a: B|brn\n|-start|p2a: B|confusion\n|-end|p2a: B|confusion\n|-damage|p2a: B|65/100|[from] brn');
+ const f=t[1].frames;
+ assert.equal(f[2].label,'Daño · -49% PS');
+ assert.deepEqual(f[2].slotOutcomes.p2a.map(x=>x.text),['CRIT','Daño · -49% PS']);
+ assert.equal(f[3].label,'Curación · +20% PS');
+ assert.equal(f[4].outcomes[0].text,'MISS');
+ assert.equal(f[5].label,'MISS');
+ assert.equal(f[6].label,'Quemadura');assert.equal(f[6].active.p2a.status,'brn');
+ assert.equal(f[7].label,'Curado · Quemadura');assert.equal(f[7].active.p2a.status,'');
+ assert.equal(f[8].label,'confusion');assert.equal(f[9].label,'Termina · confusion');
+ assert.deepEqual(f[10].slotOutcomes.p2a.map(x=>x.text),['Daño · -6% PS']);
+});
+test('unknown and public HP never invent damage or KO; simultaneous sethp updates both slots',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|bad\n|switch|p2a: B|Regidrago|100/100\n|turn|1\n|-damage|p1a: A|60/100\n|split|p2\n|-damage|p2a: B|1/300\n|-damage|p2a: B|1/100\n|-sethp|p1a: A|40/100|p2a: B|40/100');
+ const f=t[1].frames;
+ assert.equal(f[0].label,'Daño · PS ?');
+ assert.equal(f[1].active.p2a.hp,1);
+ assert.equal(f[1].label,'Daño · -99% PS');
+ assert.deepEqual(f[2].slotOutcomes.p1a.map(x=>x.text),['Daño · -20% PS']);
+ assert.deepEqual(f[2].slotOutcomes.p2a.map(x=>x.text),['Curación · +39% PS']);
+});
