@@ -484,6 +484,11 @@ def smoke():
                 assert last["field"] == n.state[0]["field"]
                 assert last["rival_seen"] == n.rival_seen
         print("PASS: native action-boundary snapshots match final state", flush=True)
+        if hasattr(session._factory, "sparring_trace_version"):
+            details = [d for n in session._nodes for frame in n.timeline for d in frame.get("details", ())]
+            assert any(d["kind"] == "hit" and d["percent"] > 0 for d in details), "native trace did not report hit damage"
+            assert all(d["amount"] is None for d in details if d["target"].startswith("p2"))
+            print("PASS: actual native hit details and no absolute rival HP", flush=True)
     assert any(e["kind"] == "move" for group in end["battle_log"] for e in group["entries"])
     assert [g["node"] for g in end["battle_log"]] == session._path(end["node"])
     assert all(0 <= e["frame"] < max(1, len(session._nodes[g["node"]].timeline)) for g in end["battle_log"] for e in g["entries"])
