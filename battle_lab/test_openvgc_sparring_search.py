@@ -1,0 +1,70 @@
+"""Public opening search regression, no native engine or model required."""
+import unittest
+from copy import deepcopy
+from battle_lab.openvgc_sparring_search import opening_worlds, legal, summarize, action_key
+
+
+def fixture():
+    species = ["Gardevoir", "Heatran", "Raichu", "Rillaboom", "Primarina", "Latias"]
+    sheet = [{"species":s,"ability":"Other","nature":"Modest","item":"Other","moves":["A","B","C","D"]} for s in species]
+    return {"node":0,"turn":0,"pending":"turn","human_to_move":True,
+            "visible_sheets":{"p1":deepcopy(sheet),"p2":deepcopy(sheet)},
+            "opponent":{"active":[{"species":"Heatran","fainted":False},{"species":"Latias","fainted":False}]},
+            "own":{"active":[0,1],"mons":deepcopy(sheet[:4])},
+            "actions":[(1<<0)|(1<<4)|(1<<16),(1<<0)|(1<<4)|(1<<16)],
+            "gimmick":[1,1],"min_switches":0}
+
+
+class OpeningReviewTest(unittest.TestCase):
+    def test_all_six_worlds_from_visible_leads(self):
+        req=fixture()
+        worlds=opening_worlds(req)
+        self.assertEqual(len(worlds),6)
+        self.assertTrue(all(w[:2]==[1,5] and len(set(w))==4 for w in worlds))
+        self.assertEqual(len(set(tuple(w) for w in worlds)),6)
+        # Hidden fields are not consulted by the world builder.
+        other=deepcopy(req)
+        other["rival_bring"]=[1,5,0,2]
+        other["seed"]=987
+        other["visible_sheets"]["p2"][0]["evs"]={"hp":32}
+        self.assertEqual(worlds,opening_worlds(other))
+
+    def test_fail_closed_for_later_turns_and_illusion(self):
+        req=fixture()
+        req["node"]=1
+        self.assertEqual(opening_worlds(req),[])
+        req=fixture()
+        req["visible_sheets"]["p2"][3]["ability"]="Illusion"
+        self.assertEqual(opening_worlds(req),[])
+
+    def test_joint_legality(self):
+        req=fixture()
+        self.assertTrue(legal(req,((0,1),(4,0))))
+        self.assertFalse(legal(req,((0,1),(0,1))))
+        self.assertFalse(legal(req,((16,0),(16,0))))
+        self.assertFalse(legal(req,((5,0),(4,0))))
+
+    def test_paired_alternatives_and_uncertainty(self):
+        req=fixture()
+        played=((0,0),(0,0))
+        alt=((4,0),(4,0))
+        review=summarize(req,[played,alt],[[0,.2]]*6,played,elapsed_ms=2)
+        self.assertEqual(review["grade"],"Error")
+        self.assertEqual(review["gap"],.1)
+        self.assertEqual(review["best"][0]["move"],"B")
+        self.assertEqual(review["worlds"],6)
+        self.assertTrue(review["stable"])
+        review=summarize(req,[played,alt],[[0,.5],[.3,0],[0,.5],[0,.5],[0,.5],[0,.5]],played,elapsed_ms=2)
+        self.assertEqual(review["grade"],"Incierta")
+        self.assertFalse(review["stable"])
+        review=summarize(req,[played,alt],[[.4,.39]]*6,played,elapsed_ms=2)
+        self.assertEqual(review["grade"],"Buena")
+        self.assertEqual(review["gap"],0)
+
+    def test_nonfinite_scores_rejected(self):
+        with self.assertRaises(ValueError):
+            summarize(fixture(),[((0,0),(0,0)),((4,0),(4,0))],[[0,float("nan")]],((0,0),(0,0)),elapsed_ms=0)
+
+
+if __name__=="__main__":
+    unittest.main()
