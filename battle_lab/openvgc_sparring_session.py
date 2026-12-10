@@ -1,0 +1,313 @@
+"""Server-side OpenVGC Sparring session, independent of Showdown.
+
+The pool, complete snapshots, joint actions and RNG seed are private runtime data.
+Only player_request() is a player-facing projection; never expose the journal
+or inspect() directly. This module does not register HTTP routes or write stats.
+Run the real mechanical gate with:
+    python battle_lab/openvgc_sparring_session.py --smoke
+"""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+from dataclasses import dataclass
+import re
+import runpy
+from pathlib import Path
+from threading import RLock
+from time import perf_counter
+
+import numpy as np
+
+FORMAT = "gen9championsvgc2026regmd"
+PASS = (20, 0)
+MAX_NODES = 512
+FAINT_SEQ = re.compile(r"(?m)^(\s*faint_seq: )(\d+)(,)$")
+
+
+def canonical_dump(value):
+    # Global counter in v0.3.0; preserve order, equality and special 0/1.
+    ids = sorted({int(m[2]) for m in FAINT_SEQ.finditer(value) if int(m[2]) > 1})
+    ranks = {v: i + 2 for i, v in enumerate(ids)}
+    return FAINT_SEQ.sub(lambda m: m[1] + str(ranks.get(int(m[2]), int(m[2]))) + m[3], value)
+
+
+def masks(pool):
+    a = np.zeros((1, 2, 2), np.uint32)
+    m = np.zeros_like(a, dtype=np.bool_)
+    t = np.zeros((1, 2), np.bool_)
+    s = np.zeros((1, 2), np.uint8)
+    g = np.zeros_like(a)
+    f = np.zeros_like(a)
+    k = np.zeros_like(a, dtype=np.uint8)
+    pool.masks(a, m, t, s, g, f, k)
+    return tuple(x.tolist()[0] for x in (a, m, t, s, g, f, k))
+
+
+def capture(pool):
+    status = np.zeros(1, np.int8)
+    pool.status(status)
+    if int(status[0]) not in (-1, 0, 1, 2):
+        raise RuntimeError("OpenVGC returned invalid battle status")
+    return (deepcopy(pool.inspect(0)), canonical_dump(pool.dump(0)), masks(pool), int(status[0]))
+
+
+def joint_choice(value):
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError("expected two slot actions")
+    out = []
+    for item in value:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise ValueError("expected [action, mega] per slot")
+        a, mega = item
+        if type(a) is not int or not 0 <= a <= 20 or type(mega) not in (bool, int) or mega not in (0, 1):
+            raise ValueError("invalid action or mega flag")
+        out.append((a, int(mega)))
+    return tuple(out)
+
+
+def step(pool, joint):
+    pool.step(np.array(joint, dtype=np.int32).reshape(1, 2, 2, 2))
+    errors = pool.errors()
+    if errors:
+        raise RuntimeError("OpenVGC step failed: " + str(errors))
+    return capture(pool)
+
+
+@dataclass(frozen=True)
+class _Node:
+    parent: int | None
+    joint: tuple | None
+    state: tuple
+
+
+class StaleRevision(ValueError):
+    pass
+
+
+class Session:
+    """One BO1 game; serialized mutations and immutable history tree.
+
+    The trusted rival policy is called with a scratch engine pool and its side.
+    It must use the observable state in production. Greedy is smoke-only.
+    A failed policy, illegal joint or replay discrepancy cannot commit a node.
+    """
+    def __init__(self, teams, bring, seed, policy, *, human_side=0, pool_factory=None):
+        if len(teams) != 2 or any(len(t) != 6 for t in teams):
+            raise ValueError("two complete six-Pokemon teams required")
+        if len(bring) != 2 or any(len(b) != 4 or len(set(b)) != 4 or
+                                 any(type(i) is not int or not 0 <= i < 6 for i in b) for b in bring):
+            raise ValueError("four distinct roster indices per side required")
+        if type(seed) is not int or not 0 <= seed < 2**64 or human_side not in (0, 1):
+            raise ValueError("invalid seed or side")
+        if not callable(policy):
+            raise ValueError("rival policy required")
+        if pool_factory is None:
+            from vgc_engine import BattlePool
+            pool_factory = BattlePool
+        self._teams = deepcopy(teams)
+        self._bring = deepcopy(bring)
+        self._seed = seed
+        self._side = human_side
+        self._policy = policy
+        self._factory = pool_factory
+        self._lock = RLock()
+        initial = capture(self._fresh())
+        self._nodes = [_Node(None, None, initial)]
+        self._head = 0
+        self._revision = 0
+        self._assisted = False
+
+    def _fresh(self):
+        pool = self._factory(1)
+        pair = tuple(pool.register_team(deepcopy(t), FORMAT) for t in self._teams)
+        pool.reset([0], [pair], [deepcopy(self._bring)], [self._seed])
+        pool.set_open_sheets([0], True)
+        return pool
+
+    def _path(self, node):
+        path = []
+        while node is not None:
+            path.append(node)
+            node = self._nodes[node].parent
+        return path[::-1]
+
+    def _restore(self, node):
+        pool = self._fresh()
+        path = self._path(node)
+        if capture(pool) != self._nodes[0].state:
+            raise RuntimeError("initial state differs during restore")
+        for i in path[1:]:
+            if step(pool, self._nodes[i].joint) != self._nodes[i].state:
+                raise RuntimeError(f"history divergence at decision {i}")
+        return pool
+
+    def _check_revision(self, revision):
+        if type(revision) is not int or revision != self._revision:
+            raise StaleRevision("battle changed; refresh the current request")
+
+    def player_request(self):
+        """Deliberate allowlist; no rival bench, spreads, PP or private state.
+        Public rival rendering is deferred until observation/Illusion adapter.
+        """
+        with self._lock:
+            state, _, ms, status = self._nodes[self._head].state
+            side = self._side
+            own = state["sides"][side]
+            own_mons = []
+            for mon in own["mons"]:
+                own_mons.append({
+                    "species": mon["species"], "item": mon["item"], "ability": mon["ability"],
+                    "hp": mon["hp"], "max_hp": mon["max_hp"], "status": mon["status"],
+                    "boosts": list(mon["boosts"]), "moves": list(mon["moves"]), "pp": list(mon["pp"]),
+                })
+            return {
+                "revision": self._revision, "node": self._head,
+                "turn": state["turn"], "pending": state["pending"],
+                "winner": state["winner"], "status": status,
+                "human_to_move": bool(ms[2][side]) and status == -1,
+                "actions": deepcopy(ms[0][side]), "mega": deepcopy(ms[1][side]),
+                "min_switches": ms[3][side], "gimmick": deepcopy(ms[4][side]),
+                "forced_mask": deepcopy(ms[5][side]), "kind": deepcopy(ms[6][side]),
+                "own": {"mons": own_mons, "active": list(own["active"][:2]),
+                        "mega_used": own["mega_used"], "conds": deepcopy(own["conds"])},
+                "field": deepcopy(state["field"]),
+                "history": [{"node": i, "turn": self._nodes[i].state[0]["turn"],
+                             "pending": self._nodes[i].state[0]["pending"]}
+                            for i in self._path(self._head)],
+                "assisted": self._assisted,
+            }
+
+    def advance(self, human, *, revision):
+        with self._lock:
+            self._check_revision(revision)
+            current = self._nodes[self._head].state
+            if current[3] != -1:
+                raise ValueError("battle is over")
+            if len(self._nodes) >= MAX_NODES:
+                raise ValueError("session history limit reached")
+            side, other = self._side, 1 - self._side
+            moving = current[2][2]
+            if moving[side]:
+                choice = joint_choice(human)
+            else:
+                if human is not None:
+                    raise ValueError("waiting for rival forced switch")
+                choice = (PASS, PASS)
+            # Rebuild scratch state first, so even a panic/illegal choice is atomic.
+            pool = self._restore(self._head)
+            rival = joint_choice(self._policy(pool, other)) if moving[other] else (PASS, PASS)
+            if capture(pool) != current:
+                raise RuntimeError("rival policy mutated the battle")
+            joint = [None, None]
+            joint[side], joint[other] = choice, rival
+            joint = tuple(joint)
+            # The native engine checks joint legality, including double switches/mega.
+            after = step(pool, joint)
+            self._nodes.append(_Node(self._head, joint, after))
+            self._head = len(self._nodes) - 1
+            self._revision += 1
+            return self.player_request()
+
+    def rewind(self, node, *, revision):
+        with self._lock:
+            self._check_revision(revision)
+            if type(node) is not int or node not in self._path(self._head):
+                raise ValueError("rewind target must be an ancestor")
+            if node == self._head:
+                return self.player_request()
+            self._restore(node)
+            self._head = node
+            self._revision += 1
+            self._assisted = True  # sticky, never export rewound games as clean practice
+            return self.player_request()
+
+    def undo_turn(self, *, revision):
+        with self._lock:
+            self._check_revision(revision)
+            for node in reversed(self._path(self._head)[:-1]):
+                if self._nodes[node].state[0]["pending"] == "turn":
+                    return self.rewind(node, revision=revision)
+            raise ValueError("no previous turn")
+
+
+def _greedy(pool, side):
+    # Real-engine smoke only; not Nana and not a player-facing hint.
+    a = np.zeros((1, 2, 2), np.int32)
+    pool.greedy_actions(side, 9876 + side, a)
+    return a.tolist()[0]
+
+
+def smoke():
+    # Reuse the already validated real M-D mechanical fixture.
+    fixture = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/openvgc-rewind-smoke.py"))
+    team = fixture["TEAM"]
+    start = perf_counter()
+    session = Session([team, team], [[0, 1, 2, 3]] * 2, 4242, _greedy)
+    initial = session.player_request()
+    assert initial["node"] == 0 and not initial["assisted"]
+    assert "sides" not in initial and "events" not in initial and "seed" not in initial
+    # Drive one complete game using legal greedy choices for both sides.
+    for _ in range(200):
+        req = session.player_request()
+        if req["status"] != -1:
+            break
+        human = _greedy(session._restore(req["node"]), 0) if req["human_to_move"] else None
+        session.advance(human, revision=req["revision"])
+    end = session.player_request()
+    assert end["status"] != -1
+    saved = session._nodes[end["node"]].state
+    assert session._restore(end["node"]) is not None
+    path = session._path(end["node"])
+    assert any(session._nodes[i].state[0]["pending"] == "forced" for i in path)
+    rewound = session.undo_turn(revision=end["revision"])
+    assert rewound["assisted"] and rewound["node"] != end["node"]
+    try:
+        session.advance(None, revision=end["revision"])
+    except StaleRevision:
+        pass
+    else:
+        raise AssertionError("stale revision accepted")
+    before = session.player_request()
+    try:
+        session.advance([[99, 0], [20, 0]], revision=before["revision"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("illegal action accepted")
+    assert session.player_request() == before
+    # Pick an alternative human joint, preserving the original rival choice.
+    node = before["node"]
+    original_child = path[path.index(node) + 1]
+    original = session._nodes[original_child].joint[0]
+    alternative = None
+    for slot in (0, 1):
+        for action in range(21):
+            if not before["actions"][slot] & (1 << action):
+                continue
+            candidate = list(original)
+            candidate[slot] = (action, 0)
+            if tuple(candidate) == original:
+                continue
+            try:
+                alternate = session.advance(candidate, revision=before["revision"])
+            except ValueError:
+                assert session.player_request() == before
+                continue
+            alternative = alternate
+            break
+        if alternative is not None:
+            break
+    assert alternative is not None and alternative["node"] != original_child
+    assert session._nodes[end["node"]].state == saved
+    session._restore(end["node"])
+    session._restore(alternative["node"])
+    print(f"PASS: interactive session, stale/illegal rejection, forced switches, rewind, isolated branches ({(perf_counter()-start)*1000:.1f} ms)", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true")
+    if not parser.parse_args().smoke:
+        parser.error("use --smoke")
+    smoke()
