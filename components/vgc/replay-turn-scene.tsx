@@ -166,7 +166,7 @@ function ReplayTeamRail({label,cards}:{label:string;cards:ReplayRosterCard[]}){
   </section>;
 }
 type ReplayTurnControls = {previous:ReactNode;indicator:ReactNode;next:ReactNode};
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>}){
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies,autoPlay=false}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>;autoPlay?:boolean}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
@@ -179,7 +179,8 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     const measure=()=>{const rect=field.getBoundingClientRect(),slots:Record<string,{x:number;y:number}>={};field.querySelectorAll<HTMLElement>("[data-replay-slot]").forEach(el=>{const r=el.getBoundingClientRect(),slot=el.dataset.replaySlot;if(slot)slots[slot]={x:r.left-rect.left+r.width/2,y:r.top-rect.top+r.height/2};});setGeometry({width:rect.width,height:rect.height,slots});};
     measure();const observer=new ResizeObserver(measure);observer.observe(field);field.querySelectorAll<HTMLElement>("[data-replay-slot]").forEach(el=>observer.observe(el));return()=>observer.disconnect();
   },[scene,side,step,allowPlayback]);
-  useEffect(()=>{setStep(0);setPlaying(false);},[turn,side,allowPlayback]);
+  const shouldAutoPlay=autoPlay&&!live&&allowPlayback&&count>0;
+  useEffect(()=>{setStep(0);setPlaying(shouldAutoPlay);},[turn,side,allowPlayback,shouldAutoPlay]);
   useEffect(()=>{
     if(!allowPlayback||!playing)return;
     if(step>=count){setPlaying(false);return;}
