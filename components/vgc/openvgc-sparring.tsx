@@ -69,6 +69,19 @@ async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
   if(typeof paste!=="string"||!inspectBattleReadyPaste(paste).ready)throw new Error("Paste incompleto");
   return paste;
 }
+function TeamRail({label,sheets,active,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;own?:boolean}){
+  const key=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xy])?$/i,"").replace(/[^a-z0-9]/g,"");
+  return <div className="flex flex-col gap-1 rounded-lg border border-white/10 bg-slate-950/50 p-2">
+    <p className="mb-1 truncate text-center text-xs font-bold text-slate-200">{label}</p>
+    {sheets.map((m,i)=>{const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&key(v.species)===key(m.species))?.[1];const hp=found?.hp??(own&&m.hp!=null&&m.max_hp?Math.round(m.hp/m.max_hp*100):undefined);
+      return <div key={i} tabIndex={0} className={"group relative flex items-center gap-1 rounded border p-1.5 hover:z-50 focus-within:z-50 "+(found?"border-cyan-400/60 bg-cyan-400/10":"border-white/5")}>
+        <img src={getSpriteUrl(m.species)} alt="" className={"size-9 shrink-0 object-contain "+(hp===0?"grayscale opacity-40":"")}/>
+        <div className="min-w-0 flex-1"><p className="truncate text-[11px] font-bold">{m.species}</p><p className="break-words text-[10px] leading-tight text-slate-300">{m.item||"—"}</p>{hp!=null&&<div className="mt-1 h-1 rounded bg-white/10"><div className="h-1 rounded bg-green-500" style={{width:hp+"%"}}/></div>}</div>
+        <div className={"absolute top-0 z-50 hidden w-52 rounded-lg border border-slate-500 bg-slate-950 p-2 text-xs shadow-lg group-hover:block group-focus-within:block "+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>{m.item||"—"}</p><p>{m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
+      </div>;
+    })}
+  </div>;
+}
 export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams:WarRoomCorpusTeam[]}){
   const ownReport=useMemo(()=>inspectBattleReadyPaste(team.paste),[team.paste]);
   const currentCorpus=useMemo(()=>corpusTeams.filter(t=>!t.historical&&t.formatId==="champions-m-d"),[corpusTeams]);
@@ -122,7 +135,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         return {...old,active,revision:live.revision*100+i,
           actions:{[e.slot]:e.move},motions:{[e.slot]:faint?"faint":"move"},
           attack:!faint&&e.target&&active[e.target]?{actor:e.slot,targets:[e.target],label:e.move}:undefined,
-          animationMs:850};
+          animationMs:850,caption:faint?active[e.slot].species+" se debilitó":active[e.slot].species+" usó "+e.move};
       });
       const switches=Object.fromEntries(Object.entries(motions).filter(([,motion])=>motion==="switch"));
       next.push({...live,revision:live.revision*100+99,motions:switches,animationMs:850,caption:"PS confirmados al cierre de la resolución"});
@@ -234,7 +247,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       {searchMessage&&<p role="status" className="text-xs text-cyan-300">{searchMessage}</p>}
       <details className="rounded-lg border border-white/10 p-2"><summary className="cursor-pointer text-xs text-slate-400">Usar un paste rival manual</summary><textarea rows={5} value={rival} disabled={blocked} onChange={e=>setRival(e.target.value)} className="mt-2 w-full rounded-md border border-white/10 bg-slate-950 p-2 font-mono text-xs" placeholder="Seis sets con Stat Points y naturaleza"/><Button disabled={blocked||!ownReport.ready||team.format!=="champions"||!rival.trim()} onClick={()=>void launch(true)}>Preparar partida</Button></details>
     </div>}
-    {active&&rivalLabel&&<p className="text-xs text-slate-400">Rival: {rivalLabel}</p>}
+
     {active&&job?.stage!=="preview"&&!battle&&<p className="text-sm text-slate-400">{job?.message??"Cargando modelo…"}</p>}
     {active&&job?.stage==="preview"&&job.preview&&<div className="space-y-3">
       <div className="grid grid-cols-6 gap-1">{job.preview.opponent.map((m,i)=><div key={i} className="text-center text-[10px] text-slate-400"><Sprite species={m.species}/>{m.species}</div>)}</div>
@@ -242,9 +255,9 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
       <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
     </div>}
-    {battle&&display&&<div className="grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(250px,1fr)]">
+    {battle&&display&&<div className="space-y-2">
       <div className="min-w-0 space-y-2">
-        <ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets} live={{...display,animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(115px,155px)_minmax(0,1fr)_minmax(115px,155px)] md:items-start"><div className="order-2 md:order-1"><TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>({...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const}))} active={display.active} own/></div><div className="order-1 col-span-2 min-w-0 md:order-2 md:col-span-1"><ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets} live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Turno "+Math.max(1,battle.turn)+" · Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/></div><div className="order-3"><TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/></div></div>
         <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-white/10 p-2">
           <Button variant="outline" size="sm" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})}>Deshacer turno</Button>
           <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
@@ -281,13 +294,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         </section>}
         {battle.pending!=="over"&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
-      <aside className="min-w-0 space-y-3 rounded-xl border border-white/10 bg-slate-950/60 p-3">
-        <div className="flex items-center gap-3"><div className="w-14 shrink-0 rounded-xl bg-cyan-400/10 p-2 text-center text-xl">⚔</div><div><p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Sparring · Fast</p><h3 className="text-lg font-bold">{rivalLabel||"OpenVGC"}</h3><p className="text-xs text-slate-400">Turno {Math.max(1,battle.turn)}{battle.assisted?" · Asistida":""}</p></div></div>
-        <div className="rounded-lg border border-white/10 p-3 text-sm"><p className="font-semibold">{battle.pending==="over"?(battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"):animating?"Resolviendo el turno":battle.human_to_move?"Tu turno":"Cambio del rival"}</p><p className="mt-1 text-xs text-slate-400">{animating?"Observa las acciones registradas.":battle.pending==="forced"?(battle.human_to_move?"Selecciona el reemplazo legal.":"OpenVGC elige el reemplazo rival. Pulsa Continuar."):"Selecciona tus acciones en los controles bajo el campo."}</p></div>
-        <div className="space-y-1"><p className="text-xs font-semibold text-slate-300">Equipo rival · hoja abierta</p><div className="grid grid-cols-3 gap-1">{battle.opponent.preview.map((species,i)=><div key={i} className="text-center text-[10px] text-slate-400"><Sprite species={species}/>{species}</div>)}</div></div>
-        <div className="space-y-1 border-t border-white/10 pt-2"><p className="text-xs font-semibold">Acciones registradas</p>{(battle.last_actions??[]).length?(battle.last_actions??[]).map((e,i)=><p key={i} className={"rounded px-2 py-1 text-xs "+(animating&&i===frameIndex?"bg-cyan-400/15 text-cyan-200":"text-slate-400")}>{i+1}. {frames[i]?.active[e.slot]?.species??(e.slot.startsWith("p1")?"Tu equipo":"Rival")} · {e.move}</p>):<p className="text-xs text-slate-500">Sin acciones registradas todavía.</p>}</div>
-        <Button variant="outline" size="sm" className="w-full" disabled={!active||blocked} onClick={()=>void command({op:"close"})}>Cerrar partida</Button>
-      </aside>
+      {battle.pending==="over"&&<p className="text-center text-sm font-semibold">{battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"}</p>}
+      <div className="flex justify-end"><Button variant="ghost" size="sm" disabled={!active||blocked} onClick={()=>void command({op:"close"})}>Cerrar partida</Button></div>
     </div>}
   </section>;
 }
