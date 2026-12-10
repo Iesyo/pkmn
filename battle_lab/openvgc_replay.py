@@ -64,8 +64,6 @@ def public_sheet_natures(raw):
         if line.startswith("|split|"):
             next(lines, None)
             line = next(lines, "")
-        if line.startswith("|turn|"):
-            break
         if not line.startswith("|showteam|"):
             continue
         parts = line.split("|", 3)
@@ -165,6 +163,7 @@ def analyze_replay(request, checkpoint, device, progress):
                              paste_natures[s] if s in own else sheet_natures[s])
         for s in ("p1", "p2")
     }
+    result["nature_evidence_version"] = 2
     result["set_evidence"] = {s: ("paste" if s in own else "sheet_with_inferred_spreads" if log.sheets.get(s) else "inferred") for s in ("p1","p2")}
     # Expose official turn narration and the searched review, not fabricated outcomes.
     from vgc_suite.game_views import view_from_lines
