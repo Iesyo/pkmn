@@ -22,14 +22,23 @@ def install_sparring_routes(app, service, snapshot, jobs):
     class Start(BaseModel):
         teamPaste: str = Field(min_length=1, max_length=16000)
         rivalPaste: str = Field(min_length=1, max_length=16000)
+        teamId: str = Field(default="", max_length=160)
+        isDraft: bool | None = None
         teamVersionId: str = Field(default="", max_length=160)
         teamName: str = Field(default="", max_length=160)
         teamVersionLabel: str = Field(default="", max_length=80)
         rivalLabel: str = Field(default="", max_length=160)
 
+    class SavedVersion(BaseModel):
+        id: str = Field(min_length=1, max_length=160)
+        paste: str = Field(min_length=1, max_length=16000)
+
     class HistoryScope(BaseModel):
-        teamVersionId: str = Field(min_length=1, max_length=160)
-        teamPaste: str = Field(min_length=1, max_length=16000)
+        teamId: str = Field(default="", max_length=160)
+        versionIds: list[str] = Field(default_factory=list, max_length=500)
+        savedVersions: list[SavedVersion] = Field(default_factory=list, max_length=500)
+        teamVersionId: str = Field(default="", max_length=160)
+        teamPaste: str = Field(default="", max_length=16000)
         offset: int = Field(default=0, ge=0, le=1000000)
 
     history = HistoryStore()
@@ -37,7 +46,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
     @app.post("/openvgc-sparring/history")
     async def list_history(request: HistoryScope):
         try:
-            rows = history.list(request.teamVersionId, request.teamPaste, limit=51, offset=request.offset)
+            rows = history.team_history(request.teamId, request.versionIds, [v.model_dump() for v in request.savedVersions], limit=51, offset=request.offset) if request.teamId else history.list(request.teamVersionId, request.teamPaste, limit=51, offset=request.offset)
             return {"games":rows[:50], "hasMore":len(rows)>50}
         except (OSError, sqlite3.Error) as e:
             raise HTTPException(503, "Historial local no disponible.") from e
@@ -47,7 +56,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         if len(game_id) != 32 or any(c not in "0123456789abcdef" for c in game_id):
             raise HTTPException(404, "Partida no encontrada.")
         try:
-            record = history.get(request.teamVersionId, request.teamPaste, game_id)
+            record = history.team_history(request.teamId, request.versionIds, [], game_id=game_id) if request.teamId else history.get(request.teamVersionId, request.teamPaste, game_id)
         except (OSError, sqlite3.Error) as e:
             raise HTTPException(503, "Historial local no disponible.") from e
         if record is None:
