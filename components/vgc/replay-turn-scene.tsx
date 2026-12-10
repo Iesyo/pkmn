@@ -63,6 +63,17 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, dur
     </div>
   </div>;
 }
+/** Shared vertical evaluation scale: own side below, opponent above. */
+export function PositionEvaluationBar({score,className="",label="Valor estimado de la posición"}:{score:number|null|undefined;className?:string;label?:string}){
+  const value=score!=null&&Number.isFinite(score)?Math.max(0,Math.min(100,score*100)):null;
+  const own=value==null?null:Math.round(value);
+  const title=own==null?label+" · Sin evaluación disponible":label+" · Tú "+own+" / Rival "+(100-own);
+  return <div className={"relative w-8 shrink-0 overflow-hidden rounded-sm "+(value==null?"bg-slate-700/60":"bg-[#34452f]")+" "+className} title={title} role={own==null?"img":"meter"} aria-label={title} aria-valuemin={own==null?undefined:0} aria-valuemax={own==null?undefined:100} aria-valuenow={own??undefined}>
+    {value!=null&&<div className="absolute inset-x-0 bottom-0 bg-[#a9bb97] transition-[height] duration-300 motion-reduce:transition-none" style={{height:value+"%"}}/>}
+    <span className={"absolute inset-x-0 top-2 text-center text-[10px] font-bold "+(value!=null&&value>=97?"text-slate-900":"text-white")}>{own==null?"—":100-own}</span>
+    <span className={"absolute inset-x-0 bottom-2 text-center text-[10px] font-bold "+(value==null||value<=3?"text-white":"text-slate-900")}>{own==null?"—":own}</span>
+  </div>;
+}
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
 export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode}}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
