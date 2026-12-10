@@ -56,7 +56,7 @@ def public_active(ids, features, names):
     return out
 
 
-def observe_view(pool, human_side, sheets, state):
+def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None):
     import vgc_engine as ve
     if ve.OBS_VERSION != OBS_VERSION:
         raise RuntimeError("Unsupported OpenVGC observation schema")
@@ -75,6 +75,13 @@ def observe_view(pool, human_side, sheets, state):
         ident = int(ve.lookup("species", name))
         if ident:
             names[ident] = name
+    if actor_map is not None and bring is not None:
+        # Map packed_seen event identities to visible positions only, never export indices.
+        for offset, side in enumerate((human_side, 1-human_side)):
+            for slot, flag in enumerate(ACTIVE):
+                rows = np.flatnonzero(feats[0, offset*6:(offset+1)*6, flag] > .5)
+                if len(rows) == 1 and int(rows[0]) in bring[side]:
+                    actor_map[side*4 + bring[side].index(int(rows[0]))] = ("p1" if offset == 0 else "p2") + "ab"[slot]
     return {"active": public_active(ids[0], feats[0], names),
             "preview": [m["species"] for m in sheets[1-human_side]]}
 
@@ -114,3 +121,37 @@ def check_projection():
 
 if __name__ == "__main__":
     check_projection()
+
+def public_actions(before, after, visible_before, visible_after, human_side):
+    """Public executed move labels, in ring order; no raw actor IDs or HP deltas.
+    The 24-event native ring can truncate a resolution. Never claim completeness.
+    Suppress positional animation when a switch makes actor identity ambiguous.
+    """
+    old, new = before["events"], after["events"]
+    count = (after["cursor"] - before["cursor"]) % 24
+    if count == 0:
+        return []
+    events = new[-count:]
+    # Verify overlap when the previous events have not all been overwritten.
+    overlap = min(len(old), len(new)-count)
+    if overlap and old[-overlap:] != new[:overlap]:
+        return []
+    slots = dict(visible_before)
+    result = []
+    for kind, actor, target, subject, outcome, name in events:
+        if kind == 2:
+            # A visible switch event invalidates the previous slot assignment.
+            side = actor // 4
+            if side in (0, 1) and subject in (0, 1):
+                slot = ("p1" if side == human_side else "p2") + "ab"[subject]
+                slots = {k:v for k,v in slots.items() if v != slot}
+                # Do not animate a later move on the previous occupant.
+            continue
+        if kind != 1 or not name or outcome < 0:
+            continue
+        slot = slots.get(actor)
+        if not slot:
+            continue
+        dst = slots.get(target)
+        result.append({"slot":slot,"move":name,"target":dst if dst != slot else None})
+    return result
