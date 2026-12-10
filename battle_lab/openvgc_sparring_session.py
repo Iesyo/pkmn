@@ -19,7 +19,7 @@ from time import perf_counter
 
 import numpy as np
 
-from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions, observed_roster
+from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions, observed_roster, check_observed_roster
 from openvgc_sparring_log import side_timers, initial_log, resolution_log
 
 FORMAT = "gen9championsvgc2026regmd"
@@ -365,6 +365,7 @@ def smoke():
                       lambda pool, side: _greedy(pool, side, policy_seed[0]))
     check_projection()
     check_public_actions()
+    check_observed_roster()
     initial = session.player_request()
     assert len(initial["opponent"]["preview"]) == 6
     assert all(m is not None for m in initial["opponent"]["active"])
