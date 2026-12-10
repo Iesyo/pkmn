@@ -24,6 +24,28 @@ const pct=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(10
 const pp=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(x>=0?"+":"")+(100*x).toFixed(1)+" pp":"—";
 const box="rounded-2xl border border-white/10 bg-slate-950/60 p-4";
 const evidence:Record<string,string>={paste:"Paste aportado; SP declarados",sheet_with_inferred_spreads:"Team sheet; SP inferidos",inferred:"Sets inferidos"};
+export function formatVisibleTeamPaste(sets:VisibleSet[]){
+  return sets.filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim()).map(set=>[
+    set.species.trim()+(set.item?.trim()?" @ "+set.item.trim():""),
+    ...(set.ability?.trim()?["Ability: "+set.ability.trim()]:[]),
+    ...(set.moves??[]).filter(move=>move?.trim()).map(move=>"- "+move.trim()),
+  ].join("\n")).join("\n\n");
+}
+function RivalPaste({r,side}:{r:Report;side:Side}){
+  const [copyState,setCopyState]=useState<"idle"|"copied"|"manual">("idle");
+  const sets=(r.visible_sets?.[side]??[]).filter(set=>set.source==="sheet"||set.source==="paste");
+  const paste=formatVisibleTeamPaste(sets);
+  const source=sets.some(set=>set.source==="paste")?"Paste aportado · datos visibles":"Hoja abierta de Showdown";
+  return <details className="border-t border-white/10 py-2 text-xs">
+    <summary className="cursor-pointer font-medium text-slate-200">Paste del equipo rival {paste&&<span className="ml-1 font-normal text-slate-400">· {sets.filter(set=>set.species?.trim()).length}/6</span>}</summary>
+    <div className="mt-2 space-y-2">
+      {paste?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-400">{source} · {r.replay.players[side]}</span><Button type="button" size="sm" variant="outline" className="h-7" onClick={async()=>{try{await navigator.clipboard.writeText(paste);setCopyState("copied");}catch{setCopyState("manual");}}}>{copyState==="copied"?"Copiado":"Copiar paste"}</Button></div>
+      <p className="text-[10px] text-slate-400">Solo datos declarados. No incluye SP, naturalezas ni otros valores no conservados; no es un paste completo para simulación.</p>
+      <Textarea readOnly value={paste} aria-label="Paste visible del rival" spellCheck={false} onFocus={e=>e.currentTarget.select()} className="h-52 resize-y border-white/10 bg-slate-950 font-mono text-[11px] leading-relaxed"/>
+      {copyState==="manual"&&<p role="status" className="text-slate-400">Selecciona el texto y cópialo manualmente.</p>}</>:<p className="text-slate-400">No hay hoja abierta ni paste aportado para este equipo en el análisis. No se muestran sets inferidos.</p>}
+    </div>
+  </details>;
+}
 function SpriteStrip({names}:{names:(string|null)[]}){return <div className="flex flex-wrap items-center gap-1">{names.filter((n):n is string=>!!n).map((n,i)=><ReplaySprite key={n+i} species={n} width={40} height={40} className="size-10 rounded-lg border border-white/10 bg-slate-950 object-contain"/>)}</div>}
 function Meter({title,value}:{title:string;value:number|undefined}){return <div><div className="flex justify-between gap-2 text-xs"><span>{title}</span><strong>{pct(value)}</strong></div>{value!=null&&<Progress value={Math.max(0,Math.min(100,value*100))} className="mt-1 h-1.5"/>}</div>}
 function replayTurns(r:Report){
@@ -161,6 +183,7 @@ function ReplayReport({job}:{job:Job}){
       </main>
       <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
         <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
+        <RivalPaste key={other} r={r} side={other}/>
         {!hidden&&<>
           <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Log del turno</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto text-slate-400">{events.map((e,j)=><p key={j}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}</div></details>
           <div className="space-y-2"><strong className="text-sm">{r.replay.players[side]}</strong>
