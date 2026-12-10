@@ -70,6 +70,34 @@ class HistoryStore:
                 (version_id, paste_key(paste), limit, offset)).fetchall()
             return [dict(row, assisted=bool(row["assisted"])) for row in rows]
 
+    def team_history(self, team_id, version_ids, saved_versions, *, game_id=None, limit=50, offset=0):
+        """Group by stable team ID; legacy archives may be linked by known version IDs only."""
+        ids = list(dict.fromkeys(version_ids))
+        clauses = ["json_extract(payload, '$.team_id') = ?"]
+        args = [team_id]
+        if ids:
+            clauses.append("(COALESCE(json_extract(payload, '$.team_id'), '') = '' AND version_id IN (" + ",".join("?" for _ in ids) + "))")
+            args.extend(ids)
+        where = "(" + " OR ".join(clauses) + ")"
+        with closing(self.connect()) as db:
+            if game_id is not None:
+                row = db.execute("SELECT payload FROM sparring_games WHERE " + where + " AND id=?", (*args, game_id)).fetchone()
+                return json.loads(row[0]) if row else None
+            rows = db.execute("SELECT payload FROM sparring_games WHERE " + where + " ORDER BY played_at DESC,id DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+        result = []
+        known = {v["id"]: paste_key(v["paste"]) for v in saved_versions}
+        for (payload,) in rows:
+            r = json.loads(payload)
+            draft = r.get("is_draft")
+            if draft is None:
+                draft = known.get(r["team_version_id"]) != paste_key(r["own_paste"])
+            sheets = r.get("visible_sheets", {})
+            result.append({**{k:r[k] for k in ("id","played_at","rival_label","result","turns","assisted")},
+                           "team_version_label":r.get("team_version_label",""), "is_draft":draft,
+                           "own_species":[m["species"] for m in sheets.get("p1", [])],
+                           "rival_species":[m["species"] for m in sheets.get("p2", [])]})
+        return result
+
     def get(self, version_id, paste, game_id):
         with closing(self.connect()) as db:
             row = db.execute("SELECT payload FROM sparring_games WHERE id=? AND version_id=? AND paste_key=?",
@@ -87,6 +115,7 @@ def completed_record(session, metadata, game_id, checkpoint, evaluations):
         "schema": SCHEMA, "source":"sparring", "id":game_id,
         "engine":"openVGCengine", "engine_version":"0.3.0",
         "format":"gen9championsvgc2026regmd", "checkpoint":checkpoint,
+        "team_id":metadata.get("teamId") or None, "is_draft":metadata.get("isDraft"),
         "team_version_id":metadata["teamVersionId"], "team_name":metadata.get("teamName",""),
         "team_version_label":metadata.get("teamVersionLabel",""),
         "own_paste":metadata["teamPaste"], "rival_label":metadata.get("rivalLabel") or "Rival",
