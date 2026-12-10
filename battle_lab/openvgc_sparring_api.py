@@ -9,6 +9,7 @@ import tempfile
 import uuid
 
 from battle_lab.openvgc_sparring_transport import publish_command
+from battle_lab.openvgc_sparring_history import HistoryStore
 
 
 def install_sparring_routes(app, service, snapshot, jobs):
@@ -20,6 +21,34 @@ def install_sparring_routes(app, service, snapshot, jobs):
     class Start(BaseModel):
         teamPaste: str = Field(min_length=1, max_length=16000)
         rivalPaste: str = Field(min_length=1, max_length=16000)
+        teamVersionId: str = Field(default="", max_length=160)
+        teamName: str = Field(default="", max_length=160)
+        teamVersionLabel: str = Field(default="", max_length=80)
+        rivalLabel: str = Field(default="", max_length=160)
+
+    class HistoryScope(BaseModel):
+        teamVersionId: str = Field(min_length=1, max_length=160)
+        teamPaste: str = Field(min_length=1, max_length=16000)
+        offset: int = Field(default=0, ge=0, le=1000000)
+
+    history = HistoryStore()
+
+    @app.post("/openvgc-sparring/history")
+    async def list_history(request: HistoryScope):
+        try:
+            rows = history.list(request.teamVersionId, request.teamPaste, limit=51, offset=request.offset)
+            return {"games":rows[:50], "hasMore":len(rows)>50}
+        except OSError as e:
+            raise HTTPException(503, "Historial local no disponible.") from e
+
+    @app.post("/openvgc-sparring/history/{game_id}")
+    async def read_history(game_id: str, request: HistoryScope):
+        if len(game_id) != 32 or any(c not in "0123456789abcdef" for c in game_id):
+            raise HTTPException(404, "Partida no encontrada.")
+        record = history.get(request.teamVersionId, request.teamPaste, game_id)
+        if record is None:
+            raise HTTPException(404, "Partida no encontrada en esta versión.")
+        return record
 
     class Command(BaseModel):
         op: Literal["start", "advance", "undo", "rewind", "preview", "hint", "close"]
