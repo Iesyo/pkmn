@@ -147,3 +147,15 @@ test("changing turns starts playback only for normal replay navigation",()=>{
  assert.ok(scene.includes("if(step>=count){setPlaying(false);return;}"));
  assert.ok(scene.includes("function jump(n:number){setPlaying(false);setStep(n);}"));
 });
+
+test("new replay analyses always request Search and matrices without mode controls",()=>{
+ const code=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ const setup=code.slice(code.indexOf("export function ReplayAnalyzerDialog("));
+ assert.ok(setup.includes('JSON.stringify({replayUrl:match.replayUrl,side,mode:"search",matrix:true,paste_p1:paste1,paste_p2:paste2})'));
+ assert.ok(!setup.includes("setMode")&&!setup.includes("setMatrix"));
+ assert.ok(!setup.includes('type="checkbox"')&&!setup.includes("Calcular matriz"));
+ assert.ok(!setup.includes('(["fast","search"] as const)'));
+ assert.ok(setup.includes('(["both","p1","p2"] as const)'));
+ assert.ok(setup.includes("Analizar partida")&&setup.includes("Cancelar"));
+ assert.ok(setup.includes("job.result.mode.toUpperCase()"));
+});
