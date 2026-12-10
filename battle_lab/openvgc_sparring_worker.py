@@ -57,6 +57,8 @@ def run(folder):
     request = read_json(folder / "request.json")
     last_command = None
     session = None
+    next_revision = 0
+    restarted = False
 
     def publish(phase, **fields):
         write_json(state_file, {"phase": phase, "engine": "openVGCengine",
@@ -100,7 +102,15 @@ def run(folder):
                         raise ValueError("Selecciona primero tus cuatro Pokémon.")
                     human_bring = bring_four(command["bring"])
                     bring = [human_bring, rival_bring]
-                    session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring))
+                    session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring),
+                                      initial_revision=next_revision, assisted=restarted)
+                elif op == "preview":
+                    revision = session.player_request()["revision"]
+                    if command.get("revision") != revision:
+                        raise StaleRevision("stale preview request")
+                    next_revision = revision + 1
+                    restarted = True
+                    session = None
                 elif op == "advance":
                     session.advance(command.get("actions"), revision=command["revision"])
                 elif op == "undo":
