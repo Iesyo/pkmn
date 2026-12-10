@@ -8,7 +8,7 @@ import { getSpriteUrl } from "@/lib/pokemon-data";
 import { buildReplayPlayback, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
-export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet"};
+export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";hp?:number;max_hp?:number;pp?:number[]};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
 function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, duration=420, selectable=false, onSelect }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean;duration?:number;selectable?:boolean;onSelect?:()=>void}) {
   const sprite=useRef<HTMLDivElement>(null);
@@ -29,7 +29,9 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, dur
   },[step,motion,near,duration]);
   if(!mon)return <div className="grid h-40 place-items-center text-xs text-slate-400">—</div>;
   const hp=mon.hp;
-  const matches=sets?.filter(x=>speciesKey(x.species)===speciesKey(mon.species))??[];
+  const exact=sets?.filter(x=>speciesKey(x.species)===speciesKey(mon.species))??[];
+  const base=mon.species.replace(/-Mega(?:-[XY])?$/i,"");
+  const matches=exact.length?exact:base!==mon.species?(sets?.filter(x=>speciesKey(x.species)===speciesKey(base))??[]):[];
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
   return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
@@ -43,7 +45,7 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, dur
     <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>
     <div tabIndex={0} role={selectable?"button":undefined} onClick={selectable?onSelect:undefined} onKeyDown={e=>{if(selectable&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onSelect?.();}}} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")+(selectable?" · seleccionar objetivo":"")} className="absolute inset-0 outline-none">
       <div className={"pointer-events-none absolute left-1/2 z-50 hidden w-60 -translate-x-1/2 rounded-md border border-slate-300 bg-[#f6f7f0] p-3 text-left text-xs text-slate-700 shadow-xl group-hover:block group-focus-within:block "+(near?"bottom-full":"top-full")}>
-        <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {sheet.ability||"—"}</p><p>Objeto: {sheet.item||"—"}</p><div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map(m=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}
+        <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}{sheet?.hp!=null&&sheet.max_hp!=null?" · "+sheet.hp+"/"+sheet.max_hp:""}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {sheet.ability||"—"}</p><p>Objeto: {sheet.item||"—"}</p><div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map((m,i)=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}{sheet.pp?.[i]!=null?" · "+sheet.pp[i]+" PP":""}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}
       </div>
     </div>
   </div>;
