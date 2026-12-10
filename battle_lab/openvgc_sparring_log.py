@@ -117,7 +117,7 @@ def delta_log(before, after, events=(), details=()):
             add(name + " usó " + event["move"] + ".", "move")
         elif event["kind"] == "faint" and slot in new and new[slot]["hp"] == 0:
             fainted.add(slot)
-    detailed_slots = set()
+    detailed_damage = {}
     for detail in details:
         source, dest = detail["slot"], detail["target"]
         actor = detail["actor_species"] + (" (rival)" if source.startswith("p2") else "")
@@ -127,7 +127,7 @@ def delta_log(before, after, events=(), details=()):
             + (" ¡Golpe crítico!" if detail["critical"] else ""),
             "critical" if detail["critical"] else "damage" if kind=="hit" else kind)
         if kind == "hit":
-            detailed_slots.add(dest)
+            detailed_damage[dest] = detailed_damage.get(dest, 0) + detail["percent"]
     for slot, mon in new.items():
         prev = old.get(slot)
         name = label(slot, mon)
@@ -144,8 +144,12 @@ def delta_log(before, after, events=(), details=()):
             # A snapshot difference is net HP, not necessarily damage from a
             # single move (berries, recoil, weather and contact can intervene).
             delta = b-a
-            qualifier = "Saldo de PS" if slot in detailed_slots else "Cambio de PS"
-            add(f"{name}: {qualifier} {delta:+d}% ({a}% → {b}%).", "hp" if slot in detailed_slots else "damage" if b<a else "heal")
+            recorded = detailed_damage.get(slot)
+            # Skip redundant rounded net changes when direct damage accounts for
+            # the visible HP loss; preserve a separate balance if it differs.
+            if recorded is None or abs(delta + recorded) > 1.1:
+                qualifier = "Saldo de PS" if recorded is not None else "Cambio de PS"
+                add(f"{name}: {qualifier} {delta:+d}% ({a}% → {b}%).", "hp" if recorded is not None else "damage" if b<a else "heal")
         if b == 0 and (a > 0 or slot in fainted):
             add(name + " se debilitó.", "faint")
         if mon["status"] != prev["status"]:
