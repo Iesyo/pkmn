@@ -20,7 +20,7 @@ from time import perf_counter
 import numpy as np
 
 from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions, observed_roster, check_observed_roster
-from openvgc_sparring_log import side_timers, initial_log, resolution_log
+from openvgc_sparring_log import side_timers, initial_log, resolution_log, project_details
 
 FORMAT = "gen9championsvgc2026regmd"
 PASS = (20, 0)
@@ -157,15 +157,18 @@ def public_timeline(trace, pool, current, side, teams, bring, initial_public, in
     previous_view = public_position(current, side, initial_public)
     seen = initial_seen
     frames = []
-    for phase, snap in [*trace, ("end", pool)]:
+    for raw_frame in [*trace, ("end", pool)]:
+        phase, snap = raw_frame[:2]
+        raw_details = raw_frame[2] if len(raw_frame) == 3 else ()
         state = snap.inspect(0)
         next_map = {}
         public = observe_view(snap, side, teams, state, bring=bring, actor_map=next_map)
         view = public_position(state, side, public)
         events = public_actions(previous, state, slots, side)
         next_seen = observed_roster(seen, previous_view["opponent"], public, events)
-        if view != previous_view or events or next_seen != seen:
-            frames.append({"phase":phase, **view, "events":events, "rival_seen":next_seen})
+        details = project_details(raw_details, slots, previous_view)
+        if view != previous_view or events or details or next_seen != seen:
+            frames.append({"phase":phase, **view, "events":events, "details":details, "rival_seen":next_seen})
         seen = next_seen
         previous, slots, previous_view = state, next_map, view
     return tuple(frames)
