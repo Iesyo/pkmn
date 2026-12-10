@@ -29,6 +29,7 @@ import {
 import { WarRoomAutoLab } from "@/components/vgc/war-room-auto-lab";
 import { OpenVgcAudit } from "@/components/vgc/openvgc-audit";
 import { WarRoomSparring } from "@/components/vgc/war-room-sparring";
+import { OpenVgcSparring } from "@/components/vgc/openvgc-sparring";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1275,7 +1276,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
       </section>
 
       {!catalogReady ? <section className="rounded-2xl border border-amber-300/20 p-4 text-xs text-amber-200">{warRoomCatalogMessage(season)}</section> : null}
-      {mode === "sparring" && !legacyReady ? <section className="rounded-2xl border border-amber-300/20 p-4 text-xs text-amber-200">Sparring necesita un motor y modelo validados para {season?.regulation ?? "la regulación vigente"}.</section> : null}
+      {mode === "sparring" && season?.battleFormat !== "gen9championsvgc2026regmd" && !legacyReady ? <section className="rounded-2xl border border-amber-300/20 p-4 text-xs text-amber-200">Sparring necesita un motor y modelo validados para {season?.regulation ?? "la regulación vigente"}.</section> : null}
       {catalogReady && !resources ? (
         <section className="rounded-[24px] border border-white/8 bg-slate-900/40 px-6 py-20 text-center">
           {resourceError ? <><AlertTriangle className="mx-auto size-8 text-rose-300" /><h2 className="mt-3 text-lg font-black text-white">War Room no pudo iniciar</h2><p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-500">{resourceError}</p><Button type="button" variant="outline" onClick={() => setReloadKey((value) => value + 1)} className="mt-5 gap-2 border-cyan-300/18 bg-cyan-300/7 text-cyan-100"><RefreshCw className="size-4" />Reintentar</Button></> : <><Loader2 className="mx-auto size-8 animate-spin text-cyan-300" /><h2 className="mt-3 text-sm font-black text-white">Cruzando regulación, Pokédex y corpus…</h2><p className="mt-1 text-xs text-slate-600">La primera carga puede tardar unos segundos.</p></>}
@@ -1324,7 +1325,8 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         </div>
       ) : null}
 
-      {legacyReady && resources && workingTeam && mode === "sparring" ? <WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /> : null}
+      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} /></div> : null}
+      {legacyReady && resources && workingTeam && mode === "sparring" ? <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-xs text-slate-400">Sparring clásico (Showdown)</summary><WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /></details> : null}
     </div>
   );
 }
