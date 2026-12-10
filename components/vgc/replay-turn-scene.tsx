@@ -103,7 +103,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   }
   function jump(n:number){setPlaying(false);setStep(n);}
   return <div className="space-y-1">
-    <div ref={fieldRef} className="relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px"}}>
+    <div ref={fieldRef} className="relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:live?"linear-gradient(160deg,#b9d5bd,#e7edc9 65%,#a5c6a0)":"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:live?"cover":"13px 13px"}}>
       <div className="absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1">{conditions.map(x=><span key={x} className="rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 text-xs font-semibold">{x}</span>)}</div>
       <div className="flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4">{row(other,false)}{row(side,true)}</div>
       {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
@@ -116,7 +116,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       </svg>}
       {allowPlayback&&<div className="absolute bottom-2 right-2 z-10 max-w-[45%] rounded-md border border-[#c8d2c2] bg-[#f3f6ef]/95 text-[11px] shadow-sm"><button type="button" onClick={()=>setShowOrder(v=>!v)} className="flex w-full items-center gap-2 px-2 py-1 font-semibold">{showOrder?"▾":"▸"} Orden real <span className="ml-auto">{order.length}</span></button>{showOrder&&<div className="max-h-32 overflow-y-auto border-t border-[#c8d2c2] px-2 py-1">{order.map((f,i)=><p key={i} className="py-0.5">{i+1}. {f.text}{f.target&&f.active[f.target]?" → "+f.active[f.target].species:""}</p>)}</div>}</div>}
       <div aria-live="polite" className="sr-only">{live?.caption??frame?.text??("T"+turn+" · Antes")}</div>
-      {live?.caption&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{live.caption}</div>}
+      {live?.caption&&<div className="absolute inset-x-3 bottom-2 z-10 rounded-md bg-slate-900/85 px-3 py-2 text-sm font-semibold text-white">{live.caption}</div>}
       {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
     </div>
     {!live&&<div className="flex flex-wrap items-center justify-center gap-1 pt-2 text-xs" aria-label="Controles de reproducción">
