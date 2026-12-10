@@ -317,8 +317,9 @@ def smoke():
         session.advance(human, revision=req["revision"])
     end = session.player_request()
     assert end["status"] != -1
-    assert any(n.actions_taken for n in session._nodes[1:]), "no executed public moves recovered"
-    assert all(set(e) == {"slot", "move", "target"} for n in session._nodes for e in n.actions_taken)
+    assert any(e["kind"] == "move" for n in session._nodes[1:] for e in n.actions_taken), "no executed public moves recovered"
+    assert all(set(e) == {"kind", "slot", "move", "target"} for n in session._nodes for e in n.actions_taken)
+    assert any(e["kind"] == "faint" for n in session._nodes[1:] for e in n.actions_taken), "no confirmed KO recovered"
     saved = session._nodes[end["node"]].state
     assert session._restore(end["node"]) is not None
     path = session._path(end["node"])
