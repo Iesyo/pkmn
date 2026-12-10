@@ -179,11 +179,13 @@ const hyphenatedBaseSpriteIds = new Set([
 const megaSpriteAliases: Record<string, string> = {
   floetteeternalmega: "floette-mega",
   meowsticmmega: "meowstic-mmega",
+  meowsticmega: "meowstic-mmega",
   meowsticfmega: "meowstic-fmega",
   magearnaoriginalmega: "magearna-originalmega",
-  tatsugiricurlymega: "tatsugiri-curly-mega",
-  tatsugiridroopymega: "tatsugiri-droopy-mega",
-  tatsugiristretchymega: "tatsugiri-stretchy-mega",
+  tatsugiricurlymega: "tatsugiri-curlymega",
+  tatsugirimega: "tatsugiri-curlymega",
+  tatsugiridroopymega: "tatsugiri-droopymega",
+  tatsugiristretchymega: "tatsugiri-stretchymega",
 };
 
 const animatedMegaSpriteIds = new Set([
@@ -191,12 +193,6 @@ const animatedMegaSpriteIds = new Set([
   "raichumegax",
   "raichumegay",
 ]);
-
-const megaZBaseFallbacks: Record<string, string> = {
-  absolmegaz: "absol",
-  garchompmegaz: "garchomp",
-  lucariomegaz: "lucario",
-};
 
 const conditionalEffects: Record<string, string> = {
   levitate: "Levitate: inmunidad condicional a Ground",
@@ -238,7 +234,7 @@ export function getMoveData(move: string) {
 function getMegaSpriteSlug(species: string) {
   const explicit = megaSpriteAliases[toId(species)];
   if (explicit) return explicit;
-  const match = species.match(/^(.*)-Mega(?:-([XYZ]))?$/i);
+  const match = species.match(/^(.*)-Mega(?:-?([XYZ]))?$/i);
   if (!match) return null;
   const base = match[1].toLowerCase().replace(/[^a-z0-9-]+/g, "");
   const variant = match[2]?.toLowerCase();
@@ -256,13 +252,6 @@ function getFormSpriteSlug(species: string) {
 
 export function getSpriteUrl(species: string) {
   const id = toId(species);
-  const zFallback = megaZBaseFallbacks[id];
-  if (zFallback) {
-    // Pokémon Showdown's standard sprite catalogs do not yet expose these
-    // Legends Z-A Mega-Z art assets. Keep the UI intact until they land.
-    return `https://play.pokemonshowdown.com/sprites/gen5/${zFallback}.png`;
-  }
-
   const slug = getMegaSpriteSlug(species) ?? spriteAliases[id] ?? getFormSpriteSlug(species);
   if (animatedMegaSpriteIds.has(id)) {
     // Some current Z-A Megas are available in Showdown's animated catalog
@@ -273,6 +262,18 @@ export function getSpriteUrl(species: string) {
   // The Gen 5-style static catalog is the default because it is visually
   // consistent across the rest of the app. Mega X/Y/Z use -megax/-megay/-megaz.
   return `https://play.pokemonshowdown.com/sprites/gen5/${slug}.png`;
+}
+
+/** Ordered sprite catalogs, keeping the actual form before any base fallback. */
+export function getSpriteCandidates(species: string): {url:string;fallback:boolean}[] {
+  const root="https://play.pokemonshowdown.com/sprites/";
+  const primary=getSpriteUrl(species);
+  const slug=getMegaSpriteSlug(species)??spriteAliases[toId(species)]??getFormSpriteSlug(species);
+  const base=species.replace(/-Mega(?:-?[XYZ])?$/i,"");
+  const baseName=toId(base)==="tatsugiricurly"?"Tatsugiri":toId(base)==="meowsticm"?"Meowstic":base;
+  const exact=[primary,root+"gen5/"+slug+".png",root+"gen5ani/"+slug+".gif",root+"ani/"+slug+".gif",root+"home/"+slug+".png"];
+  const all=[...exact.map(url=>({url,fallback:false})),...(base!==species?[{url:getSpriteUrl(baseName),fallback:true}]:[])];
+  return all.filter((x,i)=>all.findIndex(y=>y.url===x.url)===i);
 }
 
 export function getConditionalEffect(ability: string, item: string) {
