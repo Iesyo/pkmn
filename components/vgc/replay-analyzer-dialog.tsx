@@ -35,6 +35,7 @@ export function formatVisibleTeamPaste(sets:VisibleSet[]){
   return sets.filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim()).map(set=>[
     set.species.trim()+(set.item?.trim()?" @ "+set.item.trim():""),
     ...(set.ability?.trim()?["Ability: "+set.ability.trim()]:[]),
+    ...(set.nature?.trim()?[set.nature.trim()+" Nature"]:[]),
     ...(set.moves??[]).filter(move=>move?.trim()).map(move=>"- "+move.trim()),
   ].join("\n")).join("\n\n");
 }
@@ -57,7 +58,7 @@ function RivalPaste({r,side}:{r:Report;side:Side}){
             <div className="space-y-0.5 border-t border-white/10 py-1">
               <p className="break-words text-amber-200" title="Objeto">{set.item||"—"}</p>
               <p className="break-words text-cyan-200" title="Habilidad">{set.ability||"—"}</p>
-              {set.nature&&<p className="break-words text-slate-300" title="Naturaleza">{set.nature}</p>}
+              <p className="break-words text-slate-300" title="Naturaleza">{set.nature||"Naturaleza —"}</p>
             </div>
             <div className="space-y-0.5 border-t border-white/10 pt-1 text-slate-100">
               {(set.moves??[]).filter(move=>move?.trim()).map((move,j)=><p key={j} className="break-words">{move}</p>)}
