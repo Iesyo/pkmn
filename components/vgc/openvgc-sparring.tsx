@@ -41,11 +41,11 @@ function board(b:Battle):LiveBattleBoard {
   const active:PlaybackBoard={};
   b.own.active.slice(0,2).forEach((idx,i)=>{
     const m=b.own.mons[idx]; if(!m)return;
-    active["p1"+"ab"[i]]={species:m.species,name:m.species,hp:Math.round(100*m.hp/Math.max(1,m.max_hp)),status:statusNames[m.status]??"",boosts:boosts(m.boosts)};
+    active["p1"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp>0?Math.max(1,Math.round(100*m.hp/Math.max(1,m.max_hp))):0,status:statusNames[m.status]??"",boosts:boosts(m.boosts)};
   });
   b.opponent.active.forEach((m,i)=>{
     if(!m?.species)return;
-    active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:Math.round(m.hp_fraction*100),status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts)};
+    active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp_fraction>0?Math.max(1,Math.round(m.hp_fraction*100)):0,status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts)};
   });
   const conditions:string[]=[];
   const timed=(label:string,turns?:number)=>label+(turns&&turns>0?" · "+turns+(turns===1?" turno":" turnos"):"");
@@ -55,7 +55,8 @@ function board(b:Battle):LiveBattleBoard {
   if(b.field.trick_room)conditions.push(timed("Trick Room",b.field.trick_room));
   if(b.field.gravity)conditions.push(timed("Gravity",b.field.gravity));
   const labels:Record<string,string>={tailwind:"Tailwind",reflect:"Reflect",light_screen:"Light Screen",aurora_veil:"Aurora Veil",safeguard:"Safeguard"};
-  for(const [side,values] of [["propio",b.own.conds],["rival",b.opponent_conds??{}]] as const)
+  const sideTimers:[string,Record<string,number>][]=[["propio",b.own.conds],["rival",b.opponent_conds??{}]];
+  for(const [side,values] of sideTimers)
     for(const [key,label] of Object.entries(labels))if(values[key]>0)conditions.push(timed(label+" "+side,values[key]));
   return {active,conditions,revision:b.revision};
 }
@@ -193,6 +194,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const animating=frames.length>0&&frameIndex<frames.length-1;
   // Native frame ids are revision*1000+index. Reveal log entries only as the displayed frame arrives.
   const logThrough=!battle||!display?-1:display.revision===battle.revision?Infinity:Math.floor(display.revision/1000)===battle.revision?display.revision%1000:-1;
+  const shownTurn=battle?Math.max(1,animating?(battle.battle_log?.find(g=>g.node===battle.node)?.turn??battle.turn):battle.pending==="turn"?battle.turn+1:battle.turn):1;
   function skipPlayback(){setPlaying(false);if(frames.length){setFrameIndex(frames.length-1);setDisplay(frames[frames.length-1]);}}
   const visibleSets=useMemo(()=>{
     const adapt=(list:SetSheet[],source:VisibleSet["source"]):VisibleSet[]=>list.map(m=>({species:m.species,item:m.item??"",ability:m.ability??"",moves:m.moves??[],source}));
@@ -302,7 +304,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     </div>}
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
-        <ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
+        <ReplayTurnScene log="" turn={shownTurn} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
           liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/>}}
           live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
         {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
