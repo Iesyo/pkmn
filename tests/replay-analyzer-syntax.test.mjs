@@ -111,7 +111,8 @@ test("analyzer preflight fills only the identified player's paste and defaults v
 test("event playback floats inside the field and turn navigation stays below it",()=>{
  const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
- const nav=dialog.slice(dialog.indexOf("  const turnControls="),dialog.indexOf("  const resultLabel="));
+ const nav=scene.slice(scene.indexOf("export function buildReplayTurnControls("),scene.indexOf("type NativeReplayControls="));
+ assert.ok(dialog.includes("buildReplayTurnControls(available,turn,chooseTurn)"));
  for(const [label,icon] of [["Primer turno","ChevronsLeft"],["Turno anterior","ChevronLeft"],["Turno siguiente","ChevronRight"],["Último turno","ChevronsRight"]]){
    assert.ok(nav.includes('title="'+label+'" aria-label="'+label+'"')&&nav.includes("<"+icon+" "));
  }
@@ -125,8 +126,8 @@ test("event playback floats inside the field and turn navigation stays below it"
  assert.ok(!below.includes('aria-label="Reproducción del turno"'));
  assert.ok(!scene.includes('type="range"')&&!scene.includes("Progreso de eventos del turno"));
  assert.ok(field.includes('title="Inicio del turno"')&&field.includes('title="Fin del turno"'));
- assert.ok(field.includes("disabled={!allowPlayback||count===0}")&&field.includes("disabled={!allowPlayback||index>=count}"));
- assert.ok(field.includes('!live&&<div className="absolute bottom-2 left-1/2'));
+ assert.ok(field.includes("controls.count===0")&&field.includes("controls.index>=controls.count"));
+ assert.ok(field.includes('showPlayback&&<div className="absolute bottom-2 left-1/2'));
  assert.ok(field.includes('!live&&geometry.width<680?"bottom-14":"bottom-2"'));
  assert.ok(scene.includes("function jump(n:number){setPlaying(false);setStep(n);}"));
 });
@@ -183,5 +184,21 @@ test("native sparring and replay render the same geometry, effects, sprites and 
  assert.ok(sparring.includes("projectLiveBattleEffects(b.field,b.own.conds,b.opponent_conds)"));
  assert.ok(sparring.includes("<ReplayTeamRail label={label} cards={cards}"));
  assert.ok(sparring.includes("selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget"));
- assert.ok(sparring.includes('live={view}')&&sparring.includes('allowPlayback={false}'));
+ assert.ok(sparring.includes('live={{...view,animationMs:')&&sparring.includes('allowPlayback={false}'));
+});
+
+test("saved sparring reuses both replay controls and navigates actual turns",()=>{
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ const spar=readFileSync(new URL("../components/vgc/openvgc-sparring.tsx",import.meta.url),"utf8");
+ const native=spar.slice(spar.indexOf("function NativeSparringAnalyzer("),spar.indexOf("function SparringHistory("));
+ assert.ok(native.includes("groupNativeReplayTurns(positions)")&&native.includes("buildReplayTurnControls(turns.map(g=>g.turn),turn,select)"));
+ assert.ok(native.includes("nativePlayback={nativePlayback} turnControls={turnControls}"));
+ assert.ok(native.includes("setSelectedTurn(n);setFrame(0);setPlaying(true);"));
+ assert.ok(native.includes("if(frame>=last){setPlaying(false);return;}")&&native.includes("1200/speed"));
+ assert.ok(native.includes("resolutionFrames(positions[n],board(positions[n-1]))"));
+ assert.ok(native.includes("through={current.through}")&&native.includes("node={positions[current.position].node}"));
+ assert.ok(!native.includes('type="range"')&&!native.includes('aria-label="Posición del replay"'));
+ assert.ok(scene.includes("const showPlayback=!live||!!nativePlayback;")&&scene.includes("const controls=nativePlayback??"));
+ assert.ok(scene.includes("showPlayback&&turnControls")&&scene.includes("onClick={controls.toggle}"));
+ assert.ok(!spar.slice(spar.indexOf("export function OpenVgcSparring(")).includes("nativePlayback="));
 });
