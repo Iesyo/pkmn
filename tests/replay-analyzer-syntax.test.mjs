@@ -57,7 +57,15 @@ test("rival paste uses only declared sets and follows selected perspective",()=>
  const sets=[{species:"Gardevoir",item:"Gardevoirite",ability:"Trace",moves:["Hyper Voice","Protect"],source:"sheet",nature:"Modest",evs:{hp:32}},{species:"Regieleki",item:"",ability:"",moves:["Electroweb"],source:"paste"},{species:"Incineroar",source:"inferred",moves:["Fake Out"]}];
  assert.equal(exports.formatVisibleTeamPaste(sets),"Gardevoir @ Gardevoirite\nAbility: Trace\n- Hyper Voice\n- Protect\n\nRegieleki\n- Electroweb");
  assert.equal(exports.formatVisibleTeamPaste([]),"");
- assert.ok(code.indexOf("<Curve r={r} selected={turn}")<code.indexOf("<RivalPaste key={other} r={r} side={other}/>"));
- assert.ok(code.indexOf("<RivalPaste key={other} r={r} side={other}/>")<code.indexOf(">Log del turno</summary>"));
+ assert.ok(code.indexOf("<Curve r={r} selected={turn}")<code.indexOf("<RivalPaste key={other} r={r} side={other} turn={turn}/>"));
+ assert.ok(code.indexOf("<RivalPaste key={other} r={r} side={other} turn={turn}/>")<code.indexOf(">Log del turno</summary>"));
  assert.ok(code.includes("navigator.clipboard.writeText(paste)"));
+ assert.ok(code.includes('aria-label="Sets declarados del rival"'));
+ assert.ok(code.includes('grid-cols-[repeat(auto-fit,minmax(min(100%,100px),1fr))]'));
+ assert.ok(code.includes('projectReplayRoster(sets.map(set=>set.species),side,start?.roster,start?.start??{})'));
+ assert.ok(code.includes('title="PS observados al inicio del turno"'));
+ assert.ok(code.includes('copyState==="manual"&&<>'));
+ assert.ok(code.includes('title="Objeto"')&&code.includes('title="Habilidad"'));
+ assert.ok(code.includes('set.nature&&')&&code.includes('set.moves??[]'));
+
 });
