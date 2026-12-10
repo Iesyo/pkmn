@@ -87,6 +87,41 @@ class FastPolicy:
             raise RuntimeError("Model returned invalid bring-four")
         return result
 
+    def coach(self, pool, side, bring):
+        """Deterministic Fast suggestion from the human observation only.
+
+        No search on the true opponent state, no actual hidden spreads or
+        opponent bring indices, and no consumption of the rival generator.
+        """
+        import math
+        if self.needs_calc:
+            raise RuntimeError("Coach requires the verified no-calc checkpoint")
+        torch = self.torch
+        obs = self.Observation.empty(1)
+        mask = self.Masks.empty(1)
+        self.read_masks(pool, mask)
+        if not mask.to_move[0, side]:
+            raise ValueError("Coach requires a human decision")
+        pool.observe(side, obs.field, obs.mon_ids, obs.mon_features, obs.history)
+        inputs = tuple(torch.from_numpy(a).to(self.dev) for a in
+                       (obs.field, obs.mon_ids, obs.mon_features, obs.history))
+        inputs += (torch.tensor([bring], device=self.dev),)
+        rows = np.array([0], dtype=np.int64)
+        generator = torch.Generator(device=self.dev).manual_seed(0)
+        with torch.inference_mode():
+            out = self.net.act(inputs,
+                torch.from_numpy(mask.bits_at(rows, side)).to(self.dev),
+                torch.from_numpy(mask.gimmick_codes_at(rows, side)).to(self.dev),
+                torch.from_numpy(mask.min_switches[rows, side]).to(self.dev),
+                generator, temperature=0.0)
+        value = float(out["value"][0].item())
+        if not math.isfinite(value):
+            raise RuntimeError("Non-finite coach value")
+        # Upstream agent.py maps value with (v+1)/2, clipped to [0,1].
+        # This is a position score, NOT a calibrated win probability.
+        return {"value": value, "score": min(1.0, max(0.0, (value + 1) / 2)),
+                "actions": out["actions"][0].cpu().tolist(), "source": "Fast"}
+
     def bind(self, teams, bring):
         """Bind to a fixed game; own roster indices match engine action frame."""
         own_bring = deepcopy(bring)
