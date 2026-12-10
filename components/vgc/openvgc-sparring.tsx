@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Flag, Undo2, Pause, Play, SkipForward, UserRound, LayoutGrid } from "lucide-react";
+import { Bot, Flag, Undo2, Lightbulb, UserRound, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
@@ -32,7 +32,8 @@ type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|n
 type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[]};
-type Job = {id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
+type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
+type Job = {hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
@@ -174,7 +175,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const [frames,setFrames]=useState<SparringBoard[]>([]);
   const [frameIndex,setFrameIndex]=useState(0);
   const [playing,setPlaying]=useState(false);
-  const [speed,setSpeed]=useState(1);
+  const speed=1;
   const [movePicker,setMovePicker]=useState<{slot:number;move:number}|null>(null);
   const [megaDraft,setMegaDraft]=useState(false);
   useEffect(()=>{
@@ -224,10 +225,10 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     return()=>clearTimeout(timer);
   },[playing,frameIndex,frames,speed]);
   const animating=frames.length>0&&frameIndex<frames.length-1;
+  const hint=!animating&&battle&&job?.hint?.revision===battle.revision&&job.hint.node===battle.node?job.hint:null;
   // Native frame ids are revision*1000+index. Reveal log entries only as the displayed frame arrives.
   const logThrough=!battle||!display?-1:display.revision===battle.revision?Infinity:Math.floor(display.revision/1000)===battle.revision?display.revision%1000:-1;
   const shownTurn=battle?Math.max(1,animating?(battle.battle_log?.find(g=>g.node===battle.node)?.turn??battle.turn):battle.pending==="turn"?battle.turn+1:battle.turn):1;
-  function skipPlayback(){setPlaying(false);if(frames.length){setFrameIndex(frames.length-1);setDisplay(frames[frames.length-1]);}}
   const visibleSets=useMemo(()=>{
     const adapt=(list:SetSheet[],source:VisibleSet["source"]):VisibleSet[]=>list.map(m=>({species:m.species,item:m.item??"",ability:m.ability??"",moves:m.moves??[],nature:m.nature,source}));
     return {p1:(battle?.own.mons??[]).map(m=>({...adapt([m],"paste")[0],nature:battle?.visible_sheets?.p1.find(s=>rosterKey(s.species)===rosterKey(m.species))?.nature,...(!animating?{hp:m.hp,max_hp:m.max_hp,pp:m.pp}:{})})),p2:adapt(battle?.visible_sheets?.p2??job?.preview?.opponent??[],"sheet")};
@@ -396,22 +397,28 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         <OpponentSheet sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>
         <div className="shrink-0">
           <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
+          {hint&&<div className="mt-2 space-y-1.5 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Evaluación y pista">
+            <div className="flex items-center justify-between"><strong className="text-emerald-100">Evaluación Fast</strong><span className="font-semibold text-white">{Math.round(hint.score*100)}/100</span></div>
+            <div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" role="meter" aria-label="Valoración de posición propia" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hint.score*100)}><div className="bg-emerald-400" style={{width:hint.score*100+"%"}}/></div>
+            <p className="text-[10px] text-emerald-100/65">Índice del modelo, no probabilidad de victoria.</p>
+            <div className="space-y-1 border-t border-white/10 pt-1.5">{hint.actions.map(([action,mega],i)=>{
+              if(action===20)return null;
+              const actor=battle.own.mons[battle.own.active[i]];
+              const target=action<16&&action%4!==3?targetMon(battle,i,action%4):null;
+              const name=action>=16?"Cambiar a "+(battle.own.mons[action-16]?.species??"reserva"):actor?.moves[Math.floor(action/4)]??"Movimiento";
+              return <p key={i} className="break-words text-emerald-50"><strong>{actor?.species??"Slot "+(i+1)}:</strong> {mega?"Mega · ":""}{name}{target?.species?" → "+target.species:""}</p>;
+            })}</div>
+            <p className="text-[10px] text-emerald-100/65">Sugerencia de la política Fast, sin búsqueda de alternativas.</p>
+          </div>}
           <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
         </div>
         <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
         <div className="shrink-0 space-y-3">
-          <details className="rounded border border-white/10 p-2 text-xs text-emerald-100/80"><summary className="cursor-pointer">Historial y reproducción</summary>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="min-w-0 rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
-              <Button variant="outline" size="sm" aria-label={playing?"Pausar":"Reproducir"} disabled={!animating} onClick={()=>setPlaying(v=>!v)}>{playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
-              <Button variant="outline" size="sm" aria-label="Saltar" disabled={!animating} onClick={skipPlayback}><SkipForward className="size-4"/></Button>
-              <select aria-label="Velocidad de animación" value={speed} onChange={e=>setSpeed(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs"><option value={.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></select>
-            </div>
-          </details>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} aria-label="Volver a Team Preview" title="Volver a Team Preview"><LayoutGrid className="size-4" aria-hidden="true"/></Button>
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>void command({op:"close"})} aria-label="Cerrar partida" title="Cerrar partida"><Flag className="size-4" aria-hidden="true"/></Button>
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})} aria-label="Deshacer turno" title="Deshacer turno"><Undo2 className="size-4" aria-hidden="true"/></Button>
+            <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked||!battle.human_to_move||!!hint} onClick={()=>void command({op:"hint",revision:battle.revision})} aria-label="Solicitar evaluación y pista" title="Evaluación y pista Fast"><Lightbulb className="size-4" aria-hidden="true"/></Button>
           </div>
         </div>
       </aside>
