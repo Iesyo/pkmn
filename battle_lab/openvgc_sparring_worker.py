@@ -9,6 +9,7 @@ import secrets
 import sys
 import traceback
 import time
+import uuid
 from pathlib import Path
 
 from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json, installation
@@ -52,7 +53,7 @@ def run(folder):
         print("Sparring: native trace loaded from", vgc_engine.__file__, flush=True)
     from openvgc_sparring_policy import FastPolicy
     from openvgc_sparring_session import Session, StaleRevision
-    from openvgc_sparring_search import OpeningSearch
+    from openvgc_sparring_history import HistoryStore, completed_record
 
     state_file = folder / "state.json"
     request = retry_locked(lambda: read_json(folder / "request.json"))
@@ -62,7 +63,29 @@ def run(folder):
     restarted = False
     hint = None
     evaluation = None
-    reviews = {}
+    evaluations = {}
+    game_id = None
+    archive_id = None
+    archive_error = None
+    saved_node = None
+    history = HistoryStore()
+
+    def save_completed():
+        nonlocal archive_id, archive_error, saved_node
+        if session is None or not request.get("teamVersionId"):
+            return
+        position = session.player_request()
+        if position["status"] == -1 or saved_node == position["node"]:
+            return
+        try:
+            record = completed_record(session, request, game_id, bot.checkpoint, evaluations)
+            history.save(record)
+            saved_node = position["node"]
+            archive_id, archive_error = game_id, None
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            sys.stderr.flush()
+            archive_error = "No se pudo guardar la partida en el historial local."
 
     def publish(phase, **fields):
         retry_locked(lambda: write_json(state_file, {"phase": phase, "engine": "openVGCengine",
@@ -72,7 +95,6 @@ def run(folder):
         publish("running", stage="loading", message="Cargando modelo Fast")
         print("Sparring: loading Fast checkpoint", flush=True)
         bot = FastPolicy(seed=secrets.randbits(62))
-        reviewer = OpeningSearch(bot)
         print("Sparring: validating own team", flush=True)
         team = exact_team(request["teamPaste"])
         print("Sparring: validating rival team", flush=True)
@@ -97,13 +119,18 @@ def run(folder):
             error = None
             try:
                 if op == "close":
-                    publish("completed", commandId=cid, stage="closed")
+                    save_completed()
+                    if archive_error:
+                        raise RuntimeError("Cannot close before saving completed replay")
+                    publish("completed", commandId=cid, stage="closed", archiveId=archive_id)
                     return
                 if session is None:
                     if op != "start":
                         raise ValueError("Selecciona primero tus cuatro Pokémon.")
                     human_bring = bring_four(command["bring"])
-                    reviews = {}
+                    evaluations = {}
+                    game_id = uuid.uuid4().hex
+                    archive_id = archive_error = saved_node = None
                     bring = [human_bring, rival_bring]
                     hint = None
                     evaluation = None
@@ -113,6 +140,9 @@ def run(folder):
                     revision = session.player_request()["revision"]
                     if command.get("revision") != revision:
                         raise StaleRevision("stale preview request")
+                    save_completed()
+                    if archive_error:
+                        raise RuntimeError("Cannot restart before saving completed replay")
                     next_revision = revision + 1
                     restarted = True
                     session = None
@@ -121,21 +151,7 @@ def run(folder):
                 elif op == "hint":
                     hint = session.coach(bot.coach, revision=command["revision"])
                 elif op == "advance":
-                    before = session.player_request()
-                    review = None
-                    if before["node"] == 0 and before["pending"] == "turn" and before["revision"] == command["revision"] and command.get("actions") is not None:
-                        try:
-                            print("Sparring: searching independent opening hypotheses", flush=True)
-                            review = reviewer.compare(before, team, human_bring, command["actions"])
-                            print("Sparring: opening review " + ("available" if review else "unavailable"), flush=True)
-                        except Exception:
-                            # Search is optional and must not abort the live game.
-                            traceback.print_exc(file=sys.stderr)
-                            sys.stderr.flush()
-                    after = session.advance(command.get("actions"), revision=command["revision"])
-                    if before["pending"] == "turn" and before["human_to_move"]:
-                        reviews[after["node"]] = review or {"method":"unavailable",
-                            "reason":"Posición sin reconstrucción pública validada." if before["node"] != 0 else "No se pudieron comparar todas las hipótesis de apertura."}
+                    session.advance(command.get("actions"), revision=command["revision"])
                     hint = None
                 elif op == "undo":
                     session.undo_turn(revision=command["revision"])
@@ -172,13 +188,11 @@ def run(folder):
                         evaluation = {"revision": position["revision"], "node": position["node"],
                                       "source": "unavailable", "score": None}
                 position = session.player_request()
-                # Only the active ancestry; rewinds never show a discarded grade.
-                for group in position["battle_log"]:
-                    if group["node"] in reviews:
-                        group["review"] = reviews[group["node"]]
+                evaluations[position["node"]] = evaluation
+                save_completed()
                 publish("running", stage="battle", battle=position,
                         commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint,
-                        evaluation=evaluation)
+                        evaluation=evaluation, archiveId=archive_id, archiveError=archive_error)
     except Exception:
         # Flush the original error before the parent can observe phase=error
         # and terminate this process. Never include the traceback in HTTP.
