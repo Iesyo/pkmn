@@ -20,6 +20,7 @@ from time import perf_counter
 import numpy as np
 
 from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions
+from openvgc_sparring_log import side_timers, initial_log, resolution_log
 
 FORMAT = "gen9championsvgc2026regmd"
 PASS = (20, 0)
@@ -84,6 +85,7 @@ class _Node:
     public: dict
     actions_taken: tuple = ()
     timeline: tuple = ()
+    log_entries: tuple = ()
 
 
 class StaleRevision(ValueError):
@@ -140,21 +142,24 @@ def own_view(state, side):
             "conds": deepcopy(own["conds"])}
 
 
+def public_position(state, side, opponent):
+    return {"own": own_view(state, side), "opponent": opponent,
+            "field": deepcopy(state["field"]), "opponent_conds": side_timers(state, 1-side)}
+
+
 def public_timeline(trace, pool, current, side, teams, bring, initial_public, initial_map):
     """Convert private native action-boundary snapshots to public views.
     Never serialize a pool, raw opponent HP, private journal or RNG.
     """
     previous = current
     slots = initial_map
-    previous_view = {"own": own_view(current, side), "opponent": initial_public,
-                     "field": deepcopy(current["field"])}
+    previous_view = public_position(current, side, initial_public)
     frames = []
     for phase, snap in [*trace, ("end", pool)]:
         state = snap.inspect(0)
         next_map = {}
         public = observe_view(snap, side, teams, state, bring=bring, actor_map=next_map)
-        view = {"own": own_view(state, side), "opponent": public,
-                "field": deepcopy(state["field"])}
+        view = public_position(state, side, public)
         events = public_actions(previous, state, slots, side)
         if view != previous_view or events:
             frames.append({"phase":phase, **view, "events":events})
@@ -192,7 +197,8 @@ class Session:
         self._lock = RLock()
         pool = self._fresh()
         initial = capture(pool)
-        self._nodes = [_Node(None, None, initial, observe_view(pool, self._side, self._teams, initial[0]))]
+        public = observe_view(pool, self._side, self._teams, initial[0])
+        self._nodes = [_Node(None, None, initial, public, log_entries=initial_log(public_position(initial[0], self._side, public)))]
         self._head = 0
         self._revision = 0
         self._assisted = False
@@ -249,12 +255,18 @@ class Session:
                 "own": {"mons": own_mons, "active": list(own["active"][:2]),
                         "mega_used": own["mega_used"], "conds": deepcopy(own["conds"])},
                 "field": deepcopy(state["field"]),
+                "opponent_conds": side_timers(state, 1-side),
                 "opponent": deepcopy(self._nodes[self._head].public),
                 "visible_sheets": {"p1": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves")} for m in self._teams[side]],
                                    "p2": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves")} for m in self._teams[1-side]]},
                 "last_actions": deepcopy(list(self._nodes[self._head].actions_taken)),
                 "timeline": deepcopy(list(self._nodes[self._head].timeline)),
                 "trace_available": hasattr(self._factory, "step_traced"),
+                "battle_log": [{"node": i,
+                                "turn": (self._nodes[self._nodes[i].parent].state[0]["turn"] + 1) if i and self._nodes[self._nodes[i].parent].state[0]["pending"] == "turn" else None,
+                                "forced": bool(i and self._nodes[self._nodes[i].parent].state[0]["pending"] == "forced"),
+                                "entries": deepcopy(list(self._nodes[i].log_entries))}
+                               for i in self._path(self._head)],
                 "parent_node": self._nodes[self._head].parent,
                 "history": [{"node": i, "turn": self._nodes[i].state[0]["turn"],
                              "pending": self._nodes[i].state[0]["pending"]}
@@ -298,7 +310,10 @@ class Session:
             events = public_actions(current[0], after[0], actor_map, self._side)
             timeline = public_timeline(trace, pool, current[0], self._side, self._teams, self._bring,
                                        self._nodes[self._head].public, actor_map) if trace else ()
-            self._nodes.append(_Node(self._head, joint, after, public, tuple(events), timeline))
+            before_view = public_position(current[0], side, self._nodes[self._head].public)
+            final_view = public_position(after[0], side, public)
+            log_entries = resolution_log(before_view, timeline, final_view, events)
+            self._nodes.append(_Node(self._head, joint, after, public, tuple(events), timeline, log_entries))
             self._head = len(self._nodes) - 1
             self._revision += 1
             return self.player_request()
@@ -348,6 +363,7 @@ def smoke():
     assert all(set(m) == {"slot", "species_id", "species", "hp_fraction", "fainted", "status", "boosts", "mega"} for m in initial["opponent"]["active"])
     assert initial["node"] == 0 and not initial["assisted"]
     assert "sides" not in initial and "events" not in initial and "seed" not in initial
+    assert initial["battle_log"][0]["node"] == 0 and len(initial["battle_log"][0]["entries"]) == 4
     # Drive one complete game using legal greedy choices for both sides.
     for _ in range(200):
         req = session.player_request()
@@ -370,6 +386,9 @@ def smoke():
                 assert last["opponent"] == n.public
                 assert last["field"] == n.state[0]["field"]
         print("PASS: native action-boundary snapshots match final state", flush=True)
+    assert any(e["kind"] == "move" for group in end["battle_log"] for e in group["entries"])
+    assert [g["node"] for g in end["battle_log"]] == session._path(end["node"])
+    assert all(0 <= e["frame"] < max(1, len(session._nodes[g["node"]].timeline)) for g in end["battle_log"] for e in g["entries"])
     saved = session._nodes[end["node"]].state
     assert session._restore(end["node"]) is not None
     path = session._path(end["node"])
@@ -377,6 +396,8 @@ def smoke():
     rewound = session.undo_turn(revision=end["revision"])
     assert rewound["assisted"] and rewound["node"] != end["node"]
     assert rewound["opponent"] == session._nodes[rewound["node"]].public
+    assert [g["node"] for g in rewound["battle_log"]] == session._path(rewound["node"])
+    assert end["node"] not in [g["node"] for g in rewound["battle_log"]]
     try:
         session.advance(None, revision=end["revision"])
     except StaleRevision:
