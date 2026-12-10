@@ -64,7 +64,8 @@ def main():
         preview = wait(path, lambda s: s.get("stage") == "preview")
         assert len(preview["preview"]["own"]) == 6
         assert len(preview["preview"]["opponent"]) == 6
-        assert all("evs" not in m and "ivs" not in m for m in preview["preview"]["opponent"])
+        allowed = {"species", "item", "ability", "moves", "nature"}
+        assert all(set(m) <= allowed and m.get("nature") and len(m["moves"]) == 4 for m in preview["preview"]["opponent"])
         assert "seed" not in preview and "bring" not in preview
         call("/openvgc-sparring", {"teamPaste": paste, "rivalPaste": paste}, expected=409)
 
@@ -76,6 +77,10 @@ def main():
         assert not state.get("error"), state
         first = state["battle"]
         assert first["node"] == 0 and first["revision"] == 0
+        assert len(first["visible_sheets"]["p2"]) == 6
+        assert all(set(m) == allowed and m.get("nature") for m in first["visible_sheets"]["p2"])
+        assert first["visible_sheets"]["p2"] == preview["preview"]["opponent"]
+        assert all(m.get("nature") for m in first["visible_sheets"]["p1"])
         # Select legal normal move actions from the first-turn engine masks.
         actions = []
         for bits in first["actions"]:
