@@ -1,14 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
-import { PositionEvaluationBar, ReplayTurnScene, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { PositionEvaluationBar, ReplayTurnScene, ReplaySprite, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { Brain, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
-import { getSpriteUrl } from "@/lib/pokemon-data";
 import { serializeShowdownPaste } from "@/lib/team-builder";
 import type { MatchRecord, TeamVersion } from "@/lib/types";
 
@@ -26,7 +24,7 @@ const pct=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(10
 const pp=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(x>=0?"+":"")+(100*x).toFixed(1)+" pp":"—";
 const box="rounded-2xl border border-white/10 bg-slate-950/60 p-4";
 const evidence:Record<string,string>={paste:"Paste aportado; SP declarados",sheet_with_inferred_spreads:"Team sheet; SP inferidos",inferred:"Sets inferidos"};
-function SpriteStrip({names}:{names:(string|null)[]}){return <div className="flex flex-wrap items-center gap-1">{names.filter((n):n is string=>!!n).map((n,i)=><Image key={n+i} src={getSpriteUrl(n)} alt={n} title={n} width={40} height={40} unoptimized className="size-10 rounded-lg border border-white/10 bg-slate-950 object-contain"/>)}</div>}
+function SpriteStrip({names}:{names:(string|null)[]}){return <div className="flex flex-wrap items-center gap-1">{names.filter((n):n is string=>!!n).map((n,i)=><ReplaySprite key={n+i} species={n} width={40} height={40} className="size-10 rounded-lg border border-white/10 bg-slate-950 object-contain"/>)}</div>}
 function Meter({title,value}:{title:string;value:number|undefined}){return <div><div className="flex justify-between gap-2 text-xs"><span>{title}</span><strong>{pct(value)}</strong></div>{value!=null&&<Progress value={Math.max(0,Math.min(100,value*100))} className="mt-1 h-1.5"/>}</div>}
 function replayTurns(r:Report){
   return [...new Set([...r.turns.map(t=>t.turn),...(r.narration?.turns??[]).map(t=>t.turn)])].filter(t=>t>0).sort((a,b)=>a-b);
@@ -61,7 +59,7 @@ function Battlefield({r,t,side}:{r:Report;t:Turn|undefined;side:Side}){
   const line=(s:Side,names:(string|null)[]) => <div className="space-y-2">
     <p className={"text-xs font-bold "+(s===side?"text-emerald-200":"text-rose-200")}>{r.replay.players[s]??s}</p>
     <div className="grid grid-cols-2 gap-2">{[0,1].map(i=>{const name=names[i];if(!name)return <div key={i} className="flex min-h-28 items-center justify-center rounded-xl border border-dashed border-white/10 text-xs text-slate-500">Sin activo</div>;const {species,hp}=observedHp(r,t.turn,s,name);return <div key={i} className="rounded-xl border border-white/10 bg-black/20 p-2 text-center">
-      <Image src={getSpriteUrl(species)} alt={species} width={84} height={84} unoptimized className="mx-auto size-20 object-contain"/><p className="truncate text-xs font-bold" title={name}>{species}</p>
+      <ReplaySprite key={species} species={species} width={84} height={84} className="mx-auto size-20 object-contain"/><p className="truncate text-xs font-bold" title={name}>{species}</p>
       <div className="mt-2 flex items-center gap-2"><div className="h-2 flex-1 overflow-hidden rounded-full bg-black/40">{hp!=null&&<div className={"h-full "+(hp>50?"bg-emerald-400":hp>20?"bg-amber-400":"bg-rose-400")} style={{width:hp+"%"}}/>}</div><span className="text-[11px] font-mono">{hp==null?"—":hp+"%"}</span></div></div>})}</div>
     </div>;
   return <section className={box+" space-y-3"}><div><h3 className="font-bold text-white">Campo al inicio del turno {t.turn}</h3><p className="text-xs text-slate-400">Activos reconstruidos y últimos PS observados antes de decidir.</p></div><div className="space-y-3 rounded-2xl border border-emerald-300/15 bg-gradient-to-b from-slate-900 to-emerald-950/35 p-3">{line(other,t.field.foe)}<div className="border-t border-dashed border-emerald-300/25"/>{line(side,t.field.mine)}</div><Meter title={"Valor de la posición · "+(r.replay.players[side]??side)} value={t.win}/></section>
