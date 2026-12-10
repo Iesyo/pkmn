@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Flag, Undo2, Lightbulb, UserRound, LayoutGrid } from "lucide-react";
+import { Bot, Flag, Undo2, Lightbulb, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { PositionEvaluationBar, ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { PositionEvaluationBar, ReplayTurnScene, ReplayTeamRail, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
 import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/openvgc-sparring-choices.mjs";
 import { chooseRotatingRival, cleanRotation, type Rotation } from "@/lib/openvgc-rival-rotation.mjs";
@@ -12,7 +12,7 @@ import type { WarRoomCorpusTeam } from "@/lib/war-room";
 import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
 import type { TeamVersion, TeamGroup } from "@/lib/types";
 import {getMoveData as getMoveDetails, type ShowdownSnapshot} from "@/lib/showdown-data";
-import type { PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { projectLiveBattleEffects, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
 const ROTATION_KEY="pkmn:openvgc:champions-m-d:rival-rotation:v1";
@@ -58,20 +58,11 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
     if(!m?.species)return;
     active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp_fraction>0?Math.max(1,Math.round(m.hp_fraction*100)):0,status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts)};
   });
-  const conditions:string[]=[];
-  const timed=(label:string,turns?:number)=>label+(turns&&turns>0?" · "+turns+(turns===1?" turno":" turnos"):"");
-  const weatherNames:Record<string,string>={Sun:"Sol",Rain:"Lluvia",Sand:"Tormenta de arena",Snow:"Nieve",Hail:"Granizo",DesolateLand:"Desolate Land",PrimordialSea:"Primordial Sea",DeltaStream:"Delta Stream"};
-  if(b.field.weather&&!["None","Clear"].includes(b.field.weather))conditions.push(timed(weatherNames[b.field.weather]??b.field.weather,b.field.weather_turns));
-  if(b.field.terrain&&!["None","Clear"].includes(b.field.terrain))conditions.push(timed(b.field.terrain+" Terrain",b.field.terrain_turns));
-  if(b.field.trick_room)conditions.push(timed("Trick Room",b.field.trick_room));
-  if(b.field.gravity)conditions.push(timed("Gravity",b.field.gravity));
-  const labels:Record<string,string>={tailwind:"Tailwind",reflect:"Reflect",light_screen:"Light Screen",aurora_veil:"Aurora Veil",safeguard:"Safeguard"};
-  const sideTimers:[string,Record<string,number>][]=[["propio",b.own.conds],["rival",b.opponent_conds??{}]];
-  for(const [side,values] of sideTimers)
-    for(const [key,label] of Object.entries(labels))if(values[key]>0)conditions.push(timed(label+" "+side,values[key]));
+  const effects=projectLiveBattleEffects(b.field,b.own.conds,b.opponent_conds);
+  const conditions=effects.map(e=>e.name);
   const ownHp=Object.fromEntries(b.own.mons.map(m=>[rosterKey(m.species),hpPercent(m.hp/Math.max(1,m.max_hp))]));
   const rivalHp=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,m.fainted?0:hpPercent(m.hp_fraction)]));
-  return {active,conditions,revision:b.revision,ownHp,rivalHp};
+  return {active,conditions,effects,revision:b.revision,ownHp,rivalHp};
 }
 function outcomeText(d:PublicDetail){
   const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":"0%"):d.kind==="miss"?"MISS":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?"Sin efecto":"Sustituto";
@@ -134,7 +125,7 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
       // Unmodified upstream has no action HP snapshots. Show the actual result
       // atomically instead of pretending that final HP belongs to earlier moves.
       if(!next.length)next.push({...live,revision:live.revision*1000+999,caption:(battle.last_actions??[]).map(e=>{const name=old.active[e.slot]?.species??"Pokémon";return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;}).join(" · ")||"Resolución del combate"});
-      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
+      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.effects)!==JSON.stringify(live.effects)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
 
   return next;
 }
@@ -162,28 +153,15 @@ async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
   return paste;
 }
 function TeamRail({label,sheets,active,seen,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>;own?:boolean}){
-  const [open,setOpen]=useState<number|null>(null);
-  const [avatarFailed,setAvatarFailed]=useState(false);
-  return <div className="rounded-sm bg-white/35 px-1 py-2 text-slate-800">
-    <p className="truncate text-center text-[11px] font-bold" title={label}>{label}</p>
-    <div className="mx-auto flex h-14 items-center justify-center sm:h-20">
-      {avatarFailed?<UserRound aria-hidden="true" className={"h-12 w-12 stroke-[1.4] sm:h-16 sm:w-16 "+(own?"text-emerald-800":"text-violet-800")}/>:<img src={"https://play.pokemonshowdown.com/sprites/trainers/"+(own?"1":"2")+".png"} alt="" onError={()=>setAvatarFailed(true)} className="h-full w-full object-contain [image-rendering:pixelated]"/>}
-    </div>
-    <div className="grid grid-cols-3 gap-0.5">{sheets.map((m,i)=>{
-      const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&rosterKey(v.species)===rosterKey(m.species))?.[1];
-      const hp=found?.hp??seen[rosterKey(m.species)];
-      const isActive=!!found&&hp!==0;
-      const hpColor=hp==null?"bg-transparent":hp>50?"bg-green-600":hp>20?"bg-yellow-500":"bg-red-600";
-      return <div key={i} className="group relative min-w-0 hover:z-50 focus-within:z-50">
-        <button type="button" aria-label={m.species+" · "+(hp==null?"PS desconocidos":hp===0?"KO":hp+"% PS")+(isActive?" · Activo":"")+" · "+(m.item||"Sin objeto declarado")} aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)} className={"relative block w-full rounded-sm border focus:outline-none focus:ring-2 focus:ring-cyan-700 "+(isActive?"border-emerald-800 bg-white/80 ring-1 ring-inset ring-emerald-700 shadow-sm":hp===0?"border-slate-600/40 bg-slate-500/15":"border-transparent")}>
-          <img src={getSpriteUrl(m.species)} alt={m.species} className={"aspect-square w-full object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
-          <span className="block h-3.5 text-center text-[9px] font-bold leading-[14px]">{hp==null?"—":hp===0?"KO":hp+"%"}</span>
-          <span className="block h-1 overflow-hidden rounded-sm bg-slate-600/25">{hp!=null&&<span className={"block h-full "+hpColor} style={{width:hp+"%"}}/>}</span>
-        </button>
-        <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{isActive?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
-      </div>;
-    })}</div>
-  </div>;
+  const cards=sheets.map(m=>{
+    const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&rosterKey(v.species)===rosterKey(m.species))?.[1];
+    const hp=found?.hp??seen[rosterKey(m.species)]??null;
+    return {species:found?.species??m.species,hp,status:found?.status??"",active:!!found&&hp!==0};
+  });
+  return <ReplayTeamRail label={label} cards={cards} own={own} details={i=>{
+    const m=sheets[i],card=cards[i],hp=card.hp;
+    return <><strong>{card.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{card.active?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</>;
+  }}/>;
 }
 function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>}){
   return <section className="shrink-0 rounded-md border border-white/10 bg-slate-950/50 p-1.5" aria-label="Paste rival">
