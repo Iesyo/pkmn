@@ -1,0 +1,161 @@
+"""OpenVGC v0.3.0 rewind smoke. Run using its installed Python.
+Synthetic mirrored teams test mechanics only; no model or app DB required.
+"""
+import argparse
+import hashlib
+import json
+import time
+
+import numpy as np
+from vgc_engine import BattlePool
+
+FORMAT = "gen9championsvgc2026regmd"
+BRING = [[0, 1, 2, 3], [0, 1, 2, 3]]
+
+def mon(species, ability, item, moves, nature, points):
+    return dict(species=species, ability=ability, item=item, moves=moves,
+                nature=nature, evs=points)
+
+TEAM = [
+    mon("Charizard", "Blaze", "Charizardite Y", ["Heat Wave", "Solar Beam", "Air Slash", "Protect"], "Modest", {"hp": 2, "spa": 32, "spe": 32}),
+    mon("Incineroar", "Intimidate", "Sitrus Berry", ["Flare Blitz", "Fake Out", "Parting Shot", "Protect"], "Adamant", {"hp": 32, "atk": 32, "spe": 2}),
+    mon("Venusaur", "Chlorophyll", "Focus Sash", ["Giga Drain", "Sludge Bomb", "Sleep Powder", "Protect"], "Timid", {"hp": 2, "spa": 32, "spe": 32}),
+    mon("Farigiraf", "Armor Tail", "Mental Herb", ["Twin Beam", "Hyper Voice", "Trick Room", "Protect"], "Quiet", {"hp": 32, "spa": 32, "def": 2}),
+    mon("Sylveon", "Pixilate", "Fairy Feather", ["Hyper Voice", "Moonblast", "Quick Attack", "Protect"], "Modest", {"hp": 32, "spa": 32, "def": 2}),
+    mon("Garchomp", "Rough Skin", "Clear Amulet", ["Earthquake", "Dragon Claw", "Rock Slide", "Protect"], "Jolly", {"hp": 2, "atk": 32, "spe": 32}),
+]
+
+def fresh(seed):
+    p = BattlePool(1)
+    pair = (p.register_team(TEAM, FORMAT), p.register_team(TEAM, FORMAT))
+    p.reset([0], [pair], [BRING], [seed])
+    p.set_open_sheets([0], True)
+    return p
+
+def masks(p):
+    a = np.zeros((1, 2, 2), dtype=np.uint32)
+    m = np.zeros_like(a, dtype=np.bool_)
+    t = np.zeros((1, 2), dtype=np.bool_)
+    s = np.zeros((1, 2), dtype=np.uint8)
+    g = np.zeros_like(a)
+    f = np.zeros_like(a)
+    k = np.zeros_like(a, dtype=np.uint8)
+    p.masks(a, m, t, s, g, f, k)
+    return tuple(x.tolist() for x in (a, m, t, s, g, f, k))
+
+def snapshot(p):
+    status = np.zeros(1, dtype=np.int8)
+    p.status(status)
+    if status[0] < -1:
+        raise RuntimeError(f"invalid engine status {status[0]}")
+    return dict(inspect=p.inspect(0), dump=p.dump(0), masks=masks(p),
+                status=int(status[0]))
+
+def check_equal(p, expected, label):
+    actual = snapshot(p)
+    if actual != expected:
+        fields = [k for k in expected if expected[k] != actual[k]]
+        raise AssertionError(f"{label}: mismatched {fields}")
+
+def step(p, actions):
+    p.step(np.asarray(actions, dtype=np.int32).reshape(1, 2, 2, 2))
+    errors = p.errors()
+    if errors:
+        raise RuntimeError(str(errors))
+    return snapshot(p)
+
+def greedy(p, seed):
+    a = np.zeros((1, 2, 2, 2), dtype=np.int32)
+    for side in (0, 1):
+        out = np.zeros((1, 2, 2), dtype=np.int32)
+        p.greedy_actions(side, seed + side, out)
+        a[:, side] = out
+    return a.tolist()
+
+def restore(seed, log, states, index):
+    if not 0 <= index <= len(log):
+        raise ValueError("invalid history index")
+    p = fresh(seed)
+    check_equal(p, states[0], "initial")
+    for i in range(index):
+        step(p, log[i])
+        check_equal(p, states[i+1], f"replayed decision {i+1}")
+    return p
+
+def alternative(seed, log, states, index):
+    old = np.asarray(log[index], dtype=np.int32)
+    allowed = np.asarray(states[index]["masks"][0])[0, 0]
+    for slot in (0, 1):
+        for action in range(32):
+            if not int(allowed[slot]) & (1 << action):
+                continue
+            candidate = old.copy()
+            candidate[0, 0, slot] = [action, 0]
+            if np.array_equal(candidate, old):
+                continue
+            branch = restore(seed, log, states, index)
+            try:
+                result = step(branch, candidate.tolist())
+            except ValueError:
+                continue
+            if result != states[index+1]:
+                return candidate.tolist(), result
+    return None
+
+def run(seed, max_steps):
+    start = time.perf_counter()
+    live = fresh(seed)
+    log, states = [], [snapshot(live)]
+    for i in range(max_steps):
+        if states[-1]["status"] != -1:
+            break
+        actions = greedy(live, seed + 100 + 2*i)
+        states.append(step(live, actions))
+        log.append(actions)
+    if len(log) < 2 or states[-1]["status"] == -1:
+        raise AssertionError("fixture did not complete a multi-decision battle")
+    forced = [i for i, st in enumerate(states[:-1]) if st["inspect"]["pending"] == "forced"]
+    if not forced:
+        raise AssertionError("fixture did not exercise a forced switch")
+    check_equal(restore(seed, log, states, len(log)), states[-1], "terminal")
+    checkpoints = sorted({0, len(log)//2, len(log)-1, *forced})
+    times = []
+    for i in checkpoints:
+        t = time.perf_counter()
+        restored = restore(seed, log, states, i)
+        times.append((time.perf_counter()-t)*1000)
+        step(restored, log[i])
+        check_equal(restored, states[i+1], f"next decision {i}")
+    found = None
+    for i in range(len(log)-1, -1, -1):
+        if states[i]["inspect"]["pending"] == "turn":
+            found = alternative(seed, log, states, i)
+            if found:
+                break
+    if found is None:
+        raise AssertionError("no legal divergent branch found")
+    action, result = found
+    branch = restore(seed, log, states, i)
+    step(branch, action)
+    check_equal(branch, result, "alternative repeated")
+    check_equal(live, states[-1], "original unaffected")
+    digest = hashlib.sha256(json.dumps(states[-1], sort_keys=True).encode()).hexdigest()
+    print(json.dumps(dict(seed=seed, decisions=len(log), forced=len(forced),
+                          checkpoints=len(checkpoints), branch_at=i, original=digest,
+                          max_restore_ms=round(max(times), 3),
+                          total_ms=round((time.perf_counter()-start)*1000, 3),
+                          result="PASS"), sort_keys=True), flush=True)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--max-steps", type=int, default=200)
+    args = parser.parse_args()
+    if args.seeds < 1 or args.max_steps < 2:
+        parser.error("positive seeds and max-steps >= 2 required")
+    for i in range(args.seeds):
+        run(4242+i, args.max_steps)
+    print("PASS: rewind, exact replay, forced switches and isolated branches", flush=True)
+
+if __name__ == "__main__":
+    main()
