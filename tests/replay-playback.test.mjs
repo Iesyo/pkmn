@@ -135,3 +135,19 @@ test('MISS targets are explicit, preserve HP and do not turn spread misses into 
  assert.equal(f[5].slotOutcomes,undefined);
  assert.equal(f[6].slotOutcomes,undefined);
 });
+
+test('Snowscape and grass coexist with independent timers and side screens',()=>{
+ const t=buildReplayPlayback('|-fieldstart|move: Grassy Terrain\n|-weather|Snowscape|[from] ability: Snow Warning\n|turn|1\n|-sidestart|p1: A|move: Reflect\n|-sidestart|p1: A|move: Light Screen\n|-sidestart|p2: B|move: Aurora Veil\n|-weather|Snow|[upkeep]\n|turn|2\n|-sideend|p1: A|move: Reflect\n|-weather|none\n|turn|3\n|-fieldend|Grassy Terrain\n|turn|4');
+ const state=s=>s.effects.map(e=>[e.scope,e.name,e.remainingMin,e.remainingMax]);
+ assert.deepEqual(state(t[1]),[['field','Grassy Terrain',5,8],['weather','Snowscape',5,8]]);
+ assert.deepEqual(state(t[2]),[['field','Grassy Terrain',4,7],['weather','Snowscape',4,7],['p1','Reflect',4,7],['p1','Light Screen',4,7],['p2','Aurora Veil',4,7]]);
+ assert.deepEqual(state(t[3]),[['field','Grassy Terrain',3,6],['p1','Light Screen',3,6],['p2','Aurora Veil',3,6]]);
+ assert.deepEqual(state(t[4]),[['p1','Light Screen',2,5],['p2','Aurora Veil',2,5]]);
+ assert.deepEqual(state(t[1]),[['field','Grassy Terrain',5,8],['weather','Snowscape',5,8]]);
+});
+test('weather replacement does not remove terrain or screens regardless of activation order',()=>{
+ const t=buildReplayPlayback('|-weather|Snow\n|turn|1\n|-fieldstart|move: Grassy Terrain\n|-sidestart|p2: B|move: Reflect\n|-weather|SunnyDay\n|-fieldstart|move: Psychic Terrain\n|turn|2\n|-sideend|p2: B|Reflect\n|turn|3');
+ assert.deepEqual(t[2].effects.map(e=>e.name),['Reflect','SunnyDay','Psychic Terrain']);
+ assert.deepEqual(t[3].effects.map(e=>e.name),['SunnyDay','Psychic Terrain']);
+ assert.deepEqual(t[2].conditions,['SunnyDay','Psychic Terrain']);
+});
