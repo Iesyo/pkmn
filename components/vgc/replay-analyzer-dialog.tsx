@@ -25,18 +25,18 @@ const pct=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(10
 const pp=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(x>=0?"+":"")+(100*x).toFixed(1)+" pp":"—";
 const box="rounded-2xl border border-white/10 bg-slate-950/60 p-4";
 const evidence:Record<string,string>={paste:"Paste aportado; SP declarados",sheet_with_inferred_spreads:"Team sheet; SP inferidos",inferred:"Sets inferidos"};
+function HeldItemIcon({item}:{item:string}){
+  const id=(item??"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const num=(itemIconIndex.items as Record<string,number>)[id];
+  if(!Number.isInteger(num)||num<=0)return null;
+  return <span role="img" aria-label={item} title={item} className="inline-block size-6 shrink-0 [image-rendering:pixelated]" style={{backgroundImage:"url(https://play.pokemonshowdown.com/sprites/itemicons-sheet.png?v1)",backgroundRepeat:"no-repeat",backgroundPosition:(-(num%16)*24)+"px "+(-Math.floor(num/16)*24)+"px"}}/>;
+}
 export function formatVisibleTeamPaste(sets:VisibleSet[]){
   return sets.filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim()).map(set=>[
     set.species.trim()+(set.item?.trim()?" @ "+set.item.trim():""),
     ...(set.ability?.trim()?["Ability: "+set.ability.trim()]:[]),
     ...(set.moves??[]).filter(move=>move?.trim()).map(move=>"- "+move.trim()),
   ].join("\n")).join("\n\n");
-}
-function HeldItemIcon({item}:{item:string}){
-  const id=(item??"").toLowerCase().replace(/[^a-z0-9]/g,"");
-  const num=(itemIconIndex.items as Record<string,number>)[id];
-  if(!Number.isInteger(num)||num<=0)return null;
-  return <span role="img" aria-label={item} title={item} className="inline-block size-6 shrink-0 [image-rendering:pixelated]" style={{backgroundImage:"url(https://play.pokemonshowdown.com/sprites/itemicons-sheet.png?v1)",backgroundRepeat:"no-repeat",backgroundPosition:(-(num%16)*24)+"px "+(-Math.floor(num/16)*24)+"px"}}/>;
 }
 function RivalPaste({r,side}:{r:Report;side:Side}){
   const [copyState,setCopyState]=useState<"idle"|"copied"|"manual">("idle");
