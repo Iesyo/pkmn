@@ -1,0 +1,116 @@
+"""Sparring endpoints installed inside the existing loopback Battle Lab API.
+
+Single active OpenVGC process uses the same exclusion slot as audit/replay.
+Commands are serialized by the event loop; status polling acknowledges IDs.
+"""
+from pathlib import Path
+import subprocess
+import tempfile
+import uuid
+
+
+def install_sparring_routes(app, service, snapshot, jobs):
+    from fastapi import HTTPException
+    from pydantic import BaseModel, Field, StrictInt
+    from typing import Literal
+    from battle_lab.openvgc_audit import installation, openvgc_is_running, six_blocks, write_json
+
+    class Start(BaseModel):
+        teamPaste: str = Field(min_length=1, max_length=16000)
+        rivalPaste: str = Field(min_length=1, max_length=16000)
+
+    class Command(BaseModel):
+        op: Literal["start", "advance", "undo", "rewind", "close"]
+        revision: StrictInt | None = None
+        node: StrictInt | None = None
+        bring: list[StrictInt] | None = Field(default=None, max_length=4)
+        actions: list[list[StrictInt]] | None = Field(default=None, max_length=2)
+
+    def get_job(job_id):
+        job = jobs.get(job_id)
+        if job is None or job.get("kind") != "sparring":
+            raise HTTPException(404, "Sesión OpenVGC no encontrada.")
+        return job
+
+    @app.get("/openvgc-sparring/health")
+    async def health():
+        try:
+            installation()
+        except ValueError as e:
+            return {"ready": False, "message": str(e)}
+        active = service.openvgc_active_job
+        return {"ready": True,
+                "activeSessionId": active["id"] if openvgc_is_running(service) and active.get("kind") == "sparring" else None,
+                "busy": bool(openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None)}
+
+    @app.post("/openvgc-sparring")
+    async def launch(request: Start):
+        if openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None:
+            raise HTTPException(409, "Termina primero la simulación activa.")
+        try:
+            root, python = installation()
+            six_blocks(request.teamPaste)
+            six_blocks(request.rivalPaste)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        for old in list(jobs.values()):
+            if old["process"].poll() is not None and len(jobs) >= 8:
+                old["temp"].cleanup()
+                jobs.pop(old["id"], None)
+        temp = tempfile.TemporaryDirectory(prefix="pkmn-openvgc-sparring-")
+        folder = Path(temp.name)
+        try:
+            write_json(folder / "request.json", request.model_dump())
+            with (folder / "worker.log").open("w", encoding="utf-8") as log:
+                process = subprocess.Popen([str(python), str(Path(__file__).with_name("openvgc_sparring_worker.py").resolve()), str(folder)],
+                                           cwd=root, stdout=log, stderr=subprocess.STDOUT)
+        except OSError as e:
+            temp.cleanup()
+            raise HTTPException(503, "No se pudo iniciar OpenVGC.") from e
+        job = {"id": uuid.uuid4().hex, "folder": folder, "temp": temp, "process": process,
+               "teamKey": "", "kind": "sparring", "pending": None}
+        jobs[job["id"]] = job
+        service.openvgc_active_job = job
+        return snapshot(job)
+
+    @app.get("/openvgc-sparring/{job_id}")
+    async def status(job_id: str):
+        job = get_job(job_id)
+        state = snapshot(job)
+        return {**state, "pendingCommandId": job["pending"] if job["pending"] != state.get("commandId") else None}
+
+    @app.post("/openvgc-sparring/{job_id}/command")
+    async def command(job_id: str, request: Command):
+        job = get_job(job_id)
+        state = snapshot(job)
+        if job["process"].poll() is not None or state.get("phase") != "running":
+            raise HTTPException(409, "Sesión no activa.")
+        if job["pending"] is not None and job["pending"] != state.get("commandId"):
+            raise HTTPException(409, "Hay una operación en curso.")
+        stage = state.get("stage")
+        if request.op != "close":
+            if stage == "preview":
+                if request.op != "start" or request.bring is None or len(request.bring) != 4 or len(set(request.bring)) != 4 or any(not 0 <= i < 6 for i in request.bring):
+                    raise HTTPException(422, "Selecciona cuatro Pokémon distintos.")
+            elif stage == "battle":
+                if request.op == "start" or request.revision != state.get("battle", {}).get("revision"):
+                    raise HTTPException(409, "Actualiza la posición de combate.")
+                if request.op == "rewind" and request.node is None:
+                    raise HTTPException(422, "Falta el turno de destino.")
+                if request.op == "advance" and request.actions is not None:
+                    if len(request.actions) != 2 or any(len(a) != 2 or not 0 <= a[0] <= 20 or a[1] not in (0, 1) for a in request.actions):
+                        raise HTTPException(422, "Acciones inválidas.")
+            else:
+                raise HTTPException(409, "El modelo está cargando.")
+        cid = uuid.uuid4().hex
+        write_json(job["folder"] / "command.json", {"id": cid, **request.model_dump()})
+        job["pending"] = cid
+        return {"id": job_id, "commandId": cid}
+
+    @app.post("/openvgc-sparring/{job_id}/cancel")
+    async def cancel(job_id: str):
+        job = get_job(job_id)
+        if job["process"].poll() is None:
+            job["cancelled"] = True
+            job["process"].terminate()
+        return snapshot(job)
