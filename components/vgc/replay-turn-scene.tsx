@@ -15,11 +15,11 @@ const canonicalMega=(s:string)=>s.replace(/-Mega([XYZ])$/i,"-Mega-$1");
 function ReplaySprite({species,width,height,className}:{species:string;width:number;height:number;className:string}){
   const canonical=canonicalMega(species),base=megaBase(canonical);
   const primary=getSpriteUrl(canonical);
-  const alternate=primary.includes("/gen5/")?primary.replace("/gen5/","/ani/").replace(/\\.png$/,".gif"):primary.includes("/ani/")?primary.replace("/ani/","/gen5/").replace(/\\.gif$/,".png"):primary;
+  const alternate=primary.includes("/gen5/")?primary.replace("/gen5/","/ani/").replace(/\.png$/,".gif"):primary.includes("/ani/")?primary.replace("/ani/","/gen5/").replace(/\.gif$/,".png"):primary;
   const sources=[...new Set([primary,alternate,...(base!==canonical?[getSpriteUrl(base)]:[])])];
   const [attempt,setAttempt]=useState(0);
   const fallback=attempt>=sources.length;
-  return fallback?<span role="img" aria-label={species+" · Sprite no disponible"} title={species+" · Sprite no disponible"} className={className+" inline-flex items-center justify-center text-xs text-slate-500"}>?</span>:<Image src={sources[attempt]} alt={species} title={attempt>0&&sources[attempt]===getSpriteUrl(base)&&base!==canonical?species+" · Sprite de forma base":species} width={width} height={height} unoptimized onError={()=>setAttempt(i=>Math.min(i+1,sources.length))} className={className}/>;
+  return fallback?<span role="img" aria-label={species+" · Sprite no disponible"} title={species+" · Sprite no disponible"} className={className+" inline-flex items-center justify-center text-xs text-slate-500"}>?</span>:<Image src={sources[attempt]} alt={species} title={sources[attempt]===getSpriteUrl(base)&&base!==canonical?species+" · Sprite de forma base":species} width={width} height={height} unoptimized onError={()=>setAttempt(i=>Math.min(i+1,sources.length))} className={className}/>;
 }
 const statusBadges:Record<string,{label:string;color:string}>={
   brn:{label:"BRN",color:"bg-red-600 text-white"}, burn:{label:"BRN",color:"bg-red-600 text-white"},
