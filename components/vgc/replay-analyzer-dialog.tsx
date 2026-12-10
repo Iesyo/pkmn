@@ -155,6 +155,17 @@ function ReplayReport({job}:{job:Job}){
   const search=focus?.search;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
   const i=available.indexOf(turn);
+  const turnControls={
+    previous:<div className="flex items-center gap-1" aria-label="Retroceder turnos">
+      <Button size="sm" variant="outline" disabled={i<=0} onClick={()=>chooseTurn(available[0])}>Primero</Button>
+      <Button size="sm" variant="outline" disabled={i<=0} onClick={()=>chooseTurn(available[i-1])}>Anterior</Button>
+    </div>,
+    indicator:<span className="px-1 text-xs font-bold">T{turn}</span>,
+    next:<div className="flex items-center gap-1" aria-label="Avanzar turnos">
+      <Button size="sm" variant="outline" disabled={i<0||i>=available.length-1} onClick={()=>chooseTurn(available[i+1])}>Siguiente</Button>
+      <Button size="sm" variant="outline" disabled={i<0||i>=available.length-1} onClick={()=>chooseTurn(available[available.length-1])}>Último</Button>
+    </div>,
+  };
   const resultLabel=(s:Side)=>r.narration?.result===r.replay.players[s]?"WIN":r.narration?.result===r.replay.players[s==="p1"?"p2":"p1"]?"LOSS":"";
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
@@ -165,18 +176,12 @@ function ReplayReport({job}:{job:Job}){
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-baseline gap-1"><strong className="text-xl">Turno {turn}</strong><span className="text-xs text-slate-400">de {available[available.length-1]??turn}</span></div><div className="flex flex-wrap gap-1">{(["p1","p2"] as Side[]).filter(s=>r.turns.some(t=>t.side===s)).map(s=><Button key={s} size="sm" variant={side===s?"default":"outline"} onClick={()=>{setSide(s);setRevealed(false);}}>{r.replay.players[s]}</Button>)}<Button size="sm" variant={practice?"default":"outline"} onClick={()=>{setPractice(v=>!v);setRevealed(false);}}>Practicar</Button></div></div>
         <div className="flex gap-2">
           {position!=null&&Number.isFinite(position)&&<PositionEvaluationBar score={position} className="mb-12 hidden sm:block" label="Valor estimado al inicio; rival = complemento"/>}
-          <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden}/>:<div><Battlefield r={r} t={focus} side={side}/><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
+          <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} turnControls={turnControls}/>:<div><Battlefield r={r} t={focus} side={side}/><div className="flex flex-wrap items-center justify-center gap-2 pt-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
         </div>
         {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:focus?<div className="space-y-1">
           {search&&!search.skipped?<>{[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-white/20 bg-white/[0.04]"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-emerald-300/20 bg-emerald-400/10"}].map((item,j)=><div key={j} className={"flex flex-wrap items-center gap-3 rounded-sm border px-3 py-2 text-xs "+item.cls}><strong className="min-w-24">{item.label}</strong><span className="min-w-0 flex-1 break-words"><ActionLine action={item.action}/></span><strong className="font-mono">{pct(item.value)}</strong></div>)}</>:focus.slots.filter((s):s is Slot=>!!s).map((s,j)=><div key={j} className="flex flex-wrap gap-2 rounded border border-white/10 p-2 text-xs"><strong>{s.mon}</strong><span>{s.played??"No observado"}</span><span className="ml-auto text-cyan-200">IA: {s.top[0]?.[0]??"—"} · {pct(s.top[0]?.[1])}</span></div>)}
         </div>:null}
-        <div className="flex flex-wrap items-center justify-center gap-1">
-          <Button size="sm" variant="outline" disabled={i<=0} onClick={()=>chooseTurn(available[0])}>Primero</Button>
-          <Button size="sm" variant="outline" disabled={i<=0} onClick={()=>chooseTurn(available[i-1])}>Anterior</Button>
-          <span className="px-2 text-xs font-bold">T{turn}</span>
-          <Button size="sm" variant="outline" disabled={i>=available.length-1} onClick={()=>chooseTurn(available[i+1])}>Siguiente</Button>
-          <Button size="sm" variant="outline" disabled={i>=available.length-1} onClick={()=>chooseTurn(available[available.length-1])}>Último</Button>
-        </div>
+
       </main>
       <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
         <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
