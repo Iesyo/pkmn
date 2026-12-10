@@ -60,7 +60,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         except (OSError, sqlite3.Error) as e:
             raise HTTPException(503, "Historial local no disponible.") from e
         if record is None:
-            raise HTTPException(404, "Partida no encontrada en esta versión.")
+            raise HTTPException(404, "Partida no encontrada en este equipo o versión.")
         return record
 
     class Command(BaseModel):
