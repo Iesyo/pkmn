@@ -175,6 +175,16 @@ def smoke(device):
     teams = [team, team]
     bring = [[0, 1, 2, 3], rival_bring]
     session = Session(teams, bring, 4242, bot.bind(teams, bring))
+    first = session.player_request()
+    rng = bot.gen.get_state().clone()
+    calls = bot.calls
+    hint = session.coach(bot.coach, revision=first["revision"])
+    assert hint == session.coach(bot.coach, revision=first["revision"])
+    assert hint["revision"] == first["revision"] and 0 <= hint["score"] <= 1
+    assert bot.calls == calls and bot.torch.equal(rng, bot.gen.get_state())
+    expected = dict(first, assisted=True)
+    assert session.player_request() == expected
+    print(f"PASS: deterministic coach, legal recommendation, no rival RNG/state mutation; score={hint['score']:.3f}", flush=True)
     for i in range(12):
         req = session.player_request()
         if req["status"] != -1:
