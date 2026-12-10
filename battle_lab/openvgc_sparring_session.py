@@ -280,6 +280,39 @@ class Session:
                 "assisted": self._assisted,
             }
 
+    def export_public_replay(self, evaluations):
+        """Native analysis artifact: active ancestry only, no hidden journal or seed."""
+        with self._lock:
+            side = self._side
+            if side != 0:
+                raise ValueError("Archive supports the human p1 session")
+            positions = []
+            path = self._path(self._head)
+            for i in path:
+                node = self._nodes[i]
+                state, _, ms, status = node.state
+                parent = self._nodes[node.parent] if node.parent is not None else None
+                positions.append({
+                    "node":i, "revision":i, "parent_node":node.parent,
+                    "turn":state["turn"], "pending":state["pending"], "status":status,
+                    "winner":state["winner"], "human_to_move":bool(ms[2][side]) and status == -1,
+                    "actions":deepcopy(ms[0][side]), "gimmick":deepcopy(ms[4][side]),
+                    "forced_mask":deepcopy(ms[5][side]), "min_switches":ms[3][side],
+                    **public_position(state, side, node.public),
+                    "rival_seen":deepcopy(node.rival_seen),
+                    "timeline":deepcopy(list(node.timeline)),
+                    "last_actions":deepcopy(list(node.actions_taken)),
+                    "entries":deepcopy(list(node.log_entries)),
+                    "resolved_turn":parent.state[0]["turn"]+1 if parent and parent.state[0]["pending"]=="turn" else None,
+                    "forced":bool(parent and parent.state[0]["pending"]=="forced"),
+                    "human_choice":[list(a) for a in node.joint[side]] if parent and parent.state[2][2][side] else None,
+                    "evaluation":deepcopy(evaluations.get(i)),
+                })
+            return {"positions":positions, "assisted":self._assisted,
+                    "trace_available":hasattr(self._factory, "step_traced"),
+                    "own_bring":list(self._bring[side]),
+                    "visible_sheets":self.player_request()["visible_sheets"]}
+
     def _check_coach_observation(self):
         # Keep the existing conservative restriction based on declared sheets.
         if any(str(m.get("ability", "")).lower() == "illusion"
