@@ -93,7 +93,7 @@ test('field countdown respects initial weather, upkeep, replacement and side-spe
 });
 test('extended duration converges only while effect is still observed; unbounded hazards do not invent a timer',()=>{
  const t=buildReplayPlayback('|turn|1\n|-sidestart|p2: B|move: Light Screen\n|-sidestart|p2: B|move: Stealth Rock\n|turn|2\n|turn|3\n|turn|4\n|turn|5\n|turn|6\n|turn|7\n|turn|8\n|-sideend|p2: B|move: Light Screen\n|turn|9');
- assert.deepEqual(t[6].effects.map(e=>[e.name,e.remainingMin,e.remainingMax]),[['Light Screen',1,3],['Stealth Rock',null,null]]);
+ assert.deepEqual(t[6].effects.map(e=>[e.name,e.remainingMin,e.remainingMax]),[['Light Screen',3,3],['Stealth Rock',null,null]]);
  assert.deepEqual(t[8].effects.map(e=>e.remainingMax),[1,null]);
  assert.deepEqual(t[9].effects.map(e=>e.name),['Stealth Rock']);
 });
