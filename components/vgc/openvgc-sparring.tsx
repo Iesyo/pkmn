@@ -10,7 +10,8 @@ import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/
 import { chooseRotatingRival, cleanRotation, type Rotation } from "@/lib/openvgc-rival-rotation.mjs";
 import type { WarRoomCorpusTeam } from "@/lib/war-room";
 import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
-import type { TeamVersion } from "@/lib/types";
+import type { TeamVersion, TeamGroup } from "@/lib/types";
+import {getMoveData as getMoveDetails, type ShowdownSnapshot} from "@/lib/showdown-data";
 import type { PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
@@ -225,7 +226,7 @@ function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:
 type ArchivePosition = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"|"revision"|"timeline"|"last_actions"|"turn"|"node"|"pending"|"status"|"actions"|"gimmick"|"min_switches"> & {
   entries:LogEntry[];resolved_turn:number|null;forced:boolean;human_choice:Action[]|null;evaluation:PositionEvaluation|null;
 };
-type HistoryRow={id:string;played_at:string;rival_label:string;result:"win"|"loss"|"tie";turns:number;assisted:boolean};
+type HistoryRow={id:string;played_at:string;rival_label:string;result:"win"|"loss"|"tie";turns:number;assisted:boolean;team_version_label?:string;is_draft?:boolean|null;own_species?:string[];rival_species?:string[]};
 type NativeArchive=HistoryRow&{schema:string;source:"sparring";team_version_id:string;team_name:string;team_version_label:string;format:string;engine_version:string;checkpoint:string;own_paste:string;own_bring:number[];positions:ArchivePosition[];visible_sheets:{p1:SetSheet[];p2:SetSheet[]};trace_available:boolean};
 const resultLabel=(result:HistoryRow["result"])=>result==="win"?"Victoria":result==="loss"?"Derrota":"Empate";
 const positionLabel=(p:ArchivePosition)=>p.node===0?"Posición inicial":p.forced?"Cambio forzado":"Turno "+p.resolved_turn;
@@ -277,23 +278,23 @@ function NativeSparringAnalyzer({record}:{record:NativeArchive}){
     {!positions.some(q=>q.timeline?.some(f=>f.details?.length))&&<p className="text-[10px] text-slate-400">Este replay conserva cambios netos de PS, pero no contiene la nueva traza de críticos y fallos.</p>}
   </div>;
 }
-function SparringHistory({team,refreshKey}:{team:TeamVersion;refreshKey:string}){
+function SparringHistory({team,group,refreshKey}:{team:TeamVersion;group?:TeamGroup;refreshKey:string}){
   const [open,setOpen]=useState(false),[rows,setRows]=useState<HistoryRow[]>([]),[offset,setOffset]=useState(0),[hasMore,setHasMore]=useState(false),[record,setRecord]=useState<NativeArchive|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(false);
-  const scope=useMemo(()=>({teamVersionId:team.id,teamPaste:team.paste}),[team.id,team.paste]);
+  const scope=useMemo(()=>({teamId:group?.id||team.teamId||team.id,versionIds:[...new Set([team.id,...(group?.versions??[]).map(v=>v.id)])],savedVersions:(group?.versions??[]).map(v=>({id:v.id,paste:v.paste}))}),[team.id,team.teamId,group]);
   useEffect(()=>{setOffset(0);setRecord(null);setRows([]);},[scope]);
   useEffect(()=>{if(!open)return;const controller=new AbortController();setLoading(true);setError("");request<{games:HistoryRow[];hasMore:boolean}>("/history",{...scope,offset},controller.signal).then(r=>{if(!controller.signal.aborted){setRows(r.games);setHasMore(r.hasMore);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[open,scope,offset,refreshKey]);
   async function analyze(id:string){setLoading(true);setError("");try{const r=await request<NativeArchive>("/history/"+id,scope);if(r.schema!=="pkmn.openvgc.sparring.v1"||!r.positions.length)throw Error("Replay nativo incompatible");setRecord(r);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}}
-  return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setRecord(null);}}><DialogTrigger asChild><Button size="sm" variant="outline">Historial Sparring</Button></DialogTrigger><DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Historial de Sparring · {team.name} · v{team.version}.{team.minorVersion??0}</DialogTitle><DialogDescription>Partidas guardadas manualmente de esta versión y este paste exacto. No forman parte de las estadísticas de Teams.</DialogDescription></DialogHeader>
+  return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setRecord(null);}}><DialogTrigger asChild><Button size="sm" variant="outline">Historial Sparring</Button></DialogTrigger><DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Historial de Sparring · {group?.name??team.name}</DialogTitle><DialogDescription>Partidas guardadas manualmente de todas las versiones y borradores de este equipo. No forman parte de las estadísticas de Teams.</DialogDescription></DialogHeader>
     {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}
     {record?<><Button size="sm" variant="outline" onClick={()=>setRecord(null)}>Volver al historial</Button><NativeSparringAnalyzer key={record.id} record={record}/></>:<div className="space-y-2">
       {loading&&<p className="text-sm text-slate-400">Cargando historial…</p>}
-      {!loading&&!rows.length&&!error&&<p className="text-sm text-slate-400">Todavía no hay partidas guardadas de este paste.</p>}
-      {rows.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/10 p-3"><div><strong className={row.result==="win"?"text-emerald-300":row.result==="loss"?"text-rose-300":"text-slate-200"}>{resultLabel(row.result)} · {row.rival_label}</strong><p className="text-xs text-slate-400">{new Date(row.played_at).toLocaleString()} · {row.turns} turnos{row.assisted?" · Asistida":""}</p></div><Button size="sm" variant="outline" disabled={loading} onClick={()=>void analyze(row.id)}>Analizar</Button></div>)}
+      {!loading&&!rows.length&&!error&&<p className="text-sm text-slate-400">Todavía no hay partidas guardadas de este equipo.</p>}
+      {rows.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/10 p-3"><div><strong className={row.result==="win"?"text-emerald-300":row.result==="loss"?"text-rose-300":"text-slate-200"}>{resultLabel(row.result)} · {row.rival_label}</strong><p className="text-xs text-slate-400">{row.is_draft?"Borrador"+(row.team_version_label?" de v"+row.team_version_label:""):row.team_version_label?"v"+row.team_version_label:"Versión no identificada"} · {new Date(row.played_at).toLocaleString()} · {row.turns} turnos{row.assisted?" · Asistida":""}</p></div><div className="flex flex-1 flex-wrap items-center justify-center gap-2" aria-label="Equipos enfrentados"><div className="flex flex-wrap items-center gap-0.5">{row.own_species?.map((species,i)=><img key={i} src={getSpriteUrl(species)} alt={species} title={species} className="size-9 object-contain [image-rendering:pixelated]"/>)}</div><strong className="px-2 text-xs text-slate-400">VS</strong><div className="flex flex-wrap items-center gap-0.5">{row.rival_species?.map((species,i)=><img key={i} src={getSpriteUrl(species)} alt={species} title={species} className="size-9 object-contain [image-rendering:pixelated]"/>)}</div></div><Button size="sm" variant="outline" disabled={loading} onClick={()=>void analyze(row.id)}>Analizar</Button></div>)}
       <div className="flex justify-between"><Button size="sm" variant="outline" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>Anterior</Button><Button size="sm" variant="outline" disabled={loading||!hasMore} onClick={()=>setOffset(v=>v+50)}>Siguiente</Button></div>
     </div>}
   </DialogContent></Dialog>;
 }
-export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams:WarRoomCorpusTeam[]}){
+export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVersion;group?:TeamGroup;snapshot:ShowdownSnapshot|null;corpusTeams:WarRoomCorpusTeam[]}){
   const ownReport=useMemo(()=>inspectBattleReadyPaste(team.paste),[team.paste]);
   const currentCorpus=useMemo(()=>corpusTeams.filter(t=>!t.historical&&t.formatId==="champions-m-d"),[corpusTeams]);
   const candidates=useMemo(()=>sparringCorpusCandidates(currentCorpus),[currentCorpus]);
@@ -388,7 +389,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       }
       if(!inspectBattleReadyPaste(paste).ready)throw new Error("El paste rival debe contener seis sets completos.");
       setSearchMessage("Preparando partida…");
-      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label});
+      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamId:group?.id||team.teamId||team.id,isDraft:!group?.versions.some(v=>v.id===team.id&&v.paste.replace(/\r\n?/g,"\n").trim()===team.paste.replace(/\r\n?/g,"\n").trim()),teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label});
       if(nextRotation){rotation.current=nextRotation;try{localStorage.setItem(ROTATION_KEY,JSON.stringify(nextRotation));}catch{/* Keep in-memory rotation if storage is unavailable. */}}
       setRivalLabel(label);
       setBring([]);setActions([null,null]);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);setDisplay(null);setJob(next);setId(next.id);
@@ -432,7 +433,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const previousChoice=actions.reduce((last,a,i)=>a&&a[0]!==20&&(currentSlot<0||i<currentSlot)?i:last,-1);
   const currentMon=battle&&currentSlot>=0?battle.own.mons[battle.own.active[currentSlot]]:undefined;
   return <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/50 p-3">
-    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory key={team.id+"|"+team.paste} team={team} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy||Boolean(pending)||Boolean(job?.pendingCommandId)} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
+    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory key={group?.id||team.teamId||team.id} team={team} group={group} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy||Boolean(pending)||Boolean(job?.pendingCommandId)} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
     {job?.archiveError&&<p role="alert" className="text-xs text-amber-300">{job.archiveError} Puedes volver a pulsar Guardar partida.</p>}
     {(error||job?.error)&&<p role="alert" className="rounded border border-rose-500/30 p-2 text-xs text-rose-300">{error||job?.error}</p>}
     {!active&&<div className="space-y-3">
@@ -490,11 +491,11 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
             {!movePicker?<>{available.some(a=>a[0]<16)&&<div className="space-y-2">
               {megaAvailable&&<label className={"inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold "+(mode?"border-violet-300 bg-violet-400/20 text-violet-100":"border-violet-400/30 text-violet-200")}><input type="checkbox" checked={mode===1} disabled={blocked||!active} onChange={e=>setMegaDraft(e.target.checked)}/>Megaevolución</label>}
               <p className="text-base font-bold italic text-orange-300">Battle</p><div className="grid grid-cols-2 gap-1 sm:grid-cols-4">{[0,1,2,3].map(move=>{
-                const name=currentMon?.moves[move],data=getMoveData(name??"");
+                const name=currentMon?.moves[move],data=getMoveData(name??""),details=getMoveDetails(snapshot,name??"","champions");
                 const variants=attackOptions.filter(a=>Math.floor(a[0]/4)===move);
-                return <button key={move} type="button" disabled={!active||blocked||!variants.length} onClick={()=>{if(variants.length===1&&variants[0][0]%4===3)select(currentSlot,variants[0]);else setMovePicker({slot:currentSlot,move});}} className={"min-h-12 rounded-md border bg-gradient-to-b p-1.5 text-center text-sm font-medium text-slate-900 shadow-sm transition enabled:hover:brightness-110 disabled:opacity-35 "+(moveColors[data.type??"Normal"]??moveColors.Normal)}>
+                return <div key={move} className="group/move relative min-w-0"><button type="button" disabled={!active||blocked||!variants.length} onClick={()=>{if(variants.length===1&&variants[0][0]%4===3)select(currentSlot,variants[0]);else setMovePicker({slot:currentSlot,move});}} className={"min-h-12 w-full rounded-md border bg-gradient-to-b p-1.5 text-center text-sm font-medium text-slate-900 shadow-sm transition enabled:hover:brightness-110 disabled:opacity-35 "+(moveColors[data.type??"Normal"]??moveColors.Normal)}>
                   {name||"—"}<span className="mt-1 flex justify-between text-[10px] font-normal opacity-80"><span>{data.type??"—"}</span><span>{currentMon?.pp[move]!=null?"PP "+currentMon.pp[move]:""}</span></span>
-                </button>;
+                </button>{name&&<div role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-[60] mb-1 hidden w-56 max-w-[80vw] -translate-x-1/2 rounded-lg border border-slate-600 bg-slate-950 p-2 text-left text-xs text-slate-100 shadow-xl group-hover/move:block group-focus-within/move:block"><strong>{name}</strong>{details?<><div className="mt-1 grid grid-cols-2 gap-1 text-slate-300"><span>Potencia: {details.basePower||"—"}</span><span>Precisión: {details.accuracy===true?"No falla":typeof details.accuracy==="number"?details.accuracy+"%":"—"}</span><span>{details.category==="Physical"?"Físico":details.category==="Special"?"Especial":"Estado"}</span><span>Prioridad: {details.priority??0}</span></div><p className="mt-1 break-words">{details.shortDesc||details.desc||"Efecto no disponible en el catálogo."}</p></>:<p className="mt-1 text-slate-400">Detalles no disponibles en el catálogo.</p>}</div>}</div>;
               })}</div>
             </div>}
             <div><p className="mb-1 text-base font-bold italic text-blue-300">Switch</p><div className="flex flex-wrap gap-1">{battle.own.mons.map((mon,index)=>{
