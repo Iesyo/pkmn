@@ -34,7 +34,8 @@ type Battle = {
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
-type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[]};
+type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute";percent:number|null;amount:number|null;critical:boolean};
+type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[];details?:PublicDetail[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
 type Job = {archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
@@ -71,6 +72,17 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
   const rivalHp=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,m.fainted?0:hpPercent(m.hp_fraction)]));
   return {active,conditions,revision:b.revision,ownHp,rivalHp};
 }
+function outcomeText(d:PublicDetail){
+  const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":d.amount===0?"0%":"−<0.1%"):d.kind==="miss"?"MISS":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?"Sin efecto":"Sustituto";
+  return (d.critical?"CRIT · ":"")+amount;
+}
+function logText(entry:LogEntry){
+  // Older archives retained only the net HP change; never reconstruct crits/misses.
+  const match=entry.text.match(/^(.*): (\d+)% → (\d+)% PS\.$/);
+  if(!match)return entry.text;
+  const delta=Number(match[3])-Number(match[2]);
+  return match[1]+": Cambio de PS "+(delta>0?"+":"")+delta+"% ("+match[2]+"% → "+match[3]+"%).";
+}
 function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"|"revision"|"timeline"|"last_actions">,old:SparringBoard){
   const live=board(battle);
       let prior=old;
@@ -93,9 +105,29 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
           if(e.kind==="faint"&&view.active[e.slot]?.hp===0)labels[e.slot]="KO";
           return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;
         });
+        const outcomes:NonNullable<LiveBattleBoard["outcomes"]>={};
+        const shields:string[]=[];
+        const addOutcome=(slot:string,text:string,tone:"damage"|"critical"|"heal"|"neutral")=>{(outcomes[slot]??=[]).push({text,tone});};
+        const details=point.details??[];
+        const same=(slot:string,species:string)=>prior.active[slot]?.species===species&&view.active[slot]?.species===species;
+        const valid=details.filter(d=>same(d.slot,d.actor_species)&&same(d.target,d.target_species));
+        for(const d of valid){
+          labels[d.slot]??=d.move;
+          if(!motions[d.slot])motions[d.slot]="move";
+          addOutcome(d.target,outcomeText(d),d.critical?"critical":d.kind==="hit"?"damage":"neutral");
+          if(d.kind==="hit"&&!motions[d.target])motions[d.target]="damage";
+          if(d.kind==="blocked"&&!shields.includes(d.target))shields.push(d.target);
+        }
+        for(const [slot,m] of Object.entries(view.active)){
+          const old=prior.active[slot];
+          if(!old||old.species!==m.species||old.hp==null||m.hp==null||old.hp===m.hp||outcomes[slot]?.length)continue;
+          const change=m.hp-old.hp;
+          addOutcome(slot,(change>0?"+":"")+change+"% PS netos",change>0?"heal":"damage");
+        }
         const move=moves.length===1?moves[0]:null;
-        const attack=move&&move.target&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
-        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,animationMs:850,caption:messages.join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
+        const first=valid[0],oneAttack=first&&valid.every(d=>d.slot===first.slot&&d.move===first.move);
+        const attack=oneAttack?{actor:first.slot,targets:[...new Set(valid.map(d=>d.target).filter(t=>t!==first.slot))],label:first.move}:move&&move.target&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
+        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,outcomes,shields,animationMs:850,caption:[...messages,...valid.map(d=>d.target_species+" · "+outcomeText(d))].join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
         prior=view;
       }
       // Unmodified upstream has no action HP snapshots. Show the actual result
@@ -186,7 +218,7 @@ function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:
     {!visible.length&&<p className="px-3 py-3 text-xs text-emerald-100/65">Aún no hay eventos registrados.</p>}
     {visible.map(g=><section key={g.node} className="border-b border-white/10">
       <h4 className="sticky top-0 z-10 bg-[#19372b] px-3 py-1.5 text-xs font-bold text-emerald-100">{g.node===0?"Posición inicial":g.forced?"Cambio forzado":"Turno "+g.turn}</h4>
-      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{entry.text}</p>)}</div>
+      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="critical"?"font-semibold text-orange-300":entry.kind==="miss"||entry.kind==="blocked"||entry.kind==="immune"||entry.kind==="substitute"?"text-amber-200":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{logText(entry)}</p>)}</div>
     </section>)}
   </div>;
 }
@@ -223,7 +255,7 @@ function NativeSparringAnalyzer({record}:{record:NativeArchive}){
   const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="sparring-"+record.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{record.team_name} · v{record.team_version_label} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)]">
       <div className="space-y-2">
         <div className="flex items-stretch gap-2"><PositionEvaluationBar score={shown} label="Índice Fast registrado"/><div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={Math.max(1,p.resolved_turn??p.turn)} side="p1" players={{p1:"Tú",p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={view}
           liveTeams={{own:<TeamRail label="Tú" sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/></div></div>
@@ -237,12 +269,12 @@ function NativeSparringAnalyzer({record}:{record:NativeArchive}){
         </div>
         <input type="range" aria-label="Fotograma" min={0} max={last} value={Math.min(frame,last)} disabled={!last} onChange={e=>{setPlaying(false);setFrame(Number(e.target.value));}} className="w-full"/>
       </div>
-      <div className="flex h-[clamp(410px,65vh,620px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
+      <div className="flex h-[clamp(430px,72vh,760px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
         <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · {positionLabel(p)}</h3><p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p></div>
         <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={groups} node={p.node} through={index===0||frame===last?Infinity:frame-1}/></div>
       </div>
     </div>
-    <div className="rounded-lg border border-white/10 p-2"><h3 className="mb-1 text-xs font-semibold">Evolución de la evaluación Fast</h3><div className="flex h-20 items-end gap-px overflow-x-auto">{positions.map((q,i)=><button key={q.node} type="button" onClick={()=>select(i)} title={positionLabel(q)+" · "+score(q.evaluation?.score)} aria-label={positionLabel(q)+" · "+score(q.evaluation?.score)} className={"flex h-full min-w-3 flex-1 items-end border-b "+(i===index?"border-cyan-300":"border-transparent")}><span className={"w-full "+(q.evaluation?.score==null?"bg-slate-600":"bg-emerald-500/70")} style={{height:q.evaluation?.score==null?"2px":Math.max(2,100*q.evaluation.score)+"%"}}/></button>)}</div><p className="text-[10px] text-slate-400">Replay nativo OpenVGC {record.engine_version} · {record.checkpoint} · sin Search ni protocolo Showdown inventado.</p></div>
+    {!positions.some(q=>q.timeline?.some(f=>f.details?.length))&&<p className="text-[10px] text-slate-400">Este replay conserva cambios netos de PS, pero no contiene la nueva traza de críticos y fallos.</p>}
   </div>;
 }
 function SparringHistory({team,refreshKey}:{team:TeamVersion;refreshKey:string}){
