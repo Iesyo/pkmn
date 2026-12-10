@@ -26,3 +26,22 @@ test("replay field effects never participate in battlefield sizing",()=>{
   assert.ok(code.includes('prefers-reduced-motion: reduce'));
   assert.ok(code.includes('eventIndex>0&&!prior.has(e.id)'));
 });
+
+test("Mega sprite URLs use verified Showdown names and preserve alternate catalogs",()=>{
+ const source=readFileSync(new URL("../lib/pokemon-data.ts",import.meta.url),"utf8");
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+ // The sprite resolver does not need the species or move catalog.
+ const exports={};
+ new Function("exports","require",js)(exports,()=>({default:{species:{},moves:{}}}));
+ const root="https://play.pokemonshowdown.com/sprites/";
+ for(const [name,slug] of [["Tatsugiri-Curly-Mega","tatsugiri-curlymega"],["Tatsugiri-Droopy-Mega","tatsugiri-droopymega"],["Tatsugiri-Stretchy-Mega","tatsugiri-stretchymega"],["Absol-Mega-Z","absol-megaz"],["Garchomp-Mega-Z","garchomp-megaz"],["Lucario-MegaZ","lucario-megaz"],["Charizard-Mega-Y","charizard-megay"],["Meowstic-M-Mega","meowstic-mmega"]]){
+   assert.equal(exports.getSpriteUrl(name),root+"gen5/"+slug+".png");
+   const candidates=exports.getSpriteCandidates(name);
+   assert.ok(candidates.some(c=>c.url===root+"gen5ani/"+slug+".gif"));
+   assert.ok(candidates.some(c=>c.url===root+"home/"+slug+".png"));
+   assert.equal(candidates.at(-1).fallback,true);
+   assert.equal(new Set(candidates.map(c=>c.url)).size,candidates.length);
+ }
+ assert.equal(exports.getSpriteCandidates("Tatsugiri-Curly-Mega").at(-1).url,root+"gen5/tatsugiri.png");
+ assert.equal(exports.getSpriteUrl("Raichu-Mega-X"),root+"ani/raichu-megax.gif");
+});
