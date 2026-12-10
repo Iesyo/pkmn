@@ -73,7 +73,7 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
   return {active,conditions,revision:b.revision,ownHp,rivalHp};
 }
 function outcomeText(d:PublicDetail){
-  const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":d.amount===0?"0%":"−<0.1%"):d.kind==="miss"?"MISS":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?"Sin efecto":"Sustituto";
+  const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":"0%"):d.kind==="miss"?"MISS":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?"Sin efecto":"Sustituto";
   return (d.critical?"CRIT · ":"")+amount;
 }
 function logText(entry:LogEntry){
