@@ -1,0 +1,115 @@
+"""Private file transport for the OpenVGC Sparring worker.
+
+Runs in the existing OpenVGC Python. Only an allowlisted player view is
+published. Exact pastes and engine state stay in the local job directory.
+"""
+import argparse
+import json
+import secrets
+import time
+from pathlib import Path
+
+from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json
+
+
+def exact_team(paste):
+    from vgc_suite.core.teams import validated_sets
+    import vgc_engine as ve
+    blocks = six_blocks(paste)
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines()]
+        if not any(line.startswith("EVs:") for line in lines) or not any(
+                line.endswith(" Nature") for line in lines):
+            raise ValueError("Los seis sets requieren Stat Points y naturaleza explícitos.")
+    sets = validated_sets(paste, FORMAT, parse_only=True)
+    if len(sets) != 6 or any(len(s.get("moves", [])) != 4 or not s.get("ability") for s in sets):
+        raise ValueError("Se requieren seis sets completos.")
+    checked = validated_sets(json.dumps(sets), FORMAT)
+    if len(checked) != 6 or any(len(s.get("moves", [])) != 4 for s in checked):
+        raise ValueError("Equipo M-D inválido.")
+    ve.BattlePool(1).register_team(checked, FORMAT)
+    return checked
+
+
+def bring_four(value):
+    if (not isinstance(value, list) or len(value) != 4 or
+            any(type(i) is not int or not 0 <= i < 6 for i in value) or len(set(value)) != 4):
+        raise ValueError("Selecciona cuatro Pokémon distintos: dos leads y dos reservas.")
+    return value
+
+
+def run(folder):
+    from openvgc_sparring_policy import FastPolicy, public_sheet
+    from openvgc_sparring_session import Session, StaleRevision
+
+    state_file = folder / "state.json"
+    command_file = folder / "command.json"
+    request = read_json(folder / "request.json")
+    last_command = None
+    session = None
+
+    def publish(phase, **fields):
+        write_json(state_file, {"phase": phase, "engine": "openVGCengine",
+                                "version": VERSION, "format": FORMAT, **fields})
+
+    try:
+        publish("running", stage="loading", message="Cargando modelo Fast")
+        bot = FastPolicy(seed=secrets.randbits(62))
+        team = exact_team(request["teamPaste"])
+        rival = exact_team(request["rivalPaste"])
+        teams = [team, rival]
+        rival_bring = bot.choose_bring(rival, team)
+        preview = {"own": team, "opponent": public_sheet(rival)}
+        # No rival bring, private spreads, RNG seed or journal in output.
+        publish("running", stage="preview", preview=preview)
+        while True:
+            if not command_file.exists():
+                time.sleep(.025)
+                continue
+            command = read_json(command_file)
+            cid = command["id"]
+            if cid == last_command:
+                time.sleep(.025)
+                continue
+            last_command = cid
+            op = command["op"]
+            error = None
+            try:
+                if op == "close":
+                    publish("completed", commandId=cid, stage="closed")
+                    return
+                if session is None:
+                    if op != "start":
+                        raise ValueError("Selecciona primero tus cuatro Pokémon.")
+                    human_bring = bring_four(command["bring"])
+                    bring = [human_bring, rival_bring]
+                    session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring))
+                elif op == "advance":
+                    session.advance(command.get("actions"), revision=command["revision"])
+                elif op == "undo":
+                    session.undo_turn(revision=command["revision"])
+                elif op == "rewind":
+                    session.rewind(command["node"], revision=command["revision"])
+                else:
+                    raise ValueError("Operación no válida para esta etapa.")
+            except StaleRevision:
+                error = "La partida cambió; actualiza la posición."
+            except (ValueError, KeyError):
+                # Do not expose native error text containing opponent internals.
+                error = "Acción no válida para la posición actual."
+            except RuntimeError:
+                error = "El motor rechazó la operación; se conserva la posición anterior."
+            if session is None:
+                publish("running", stage="preview", preview=preview, commandId=cid, error=error)
+            else:
+                publish("running", stage="battle", battle=session.player_request(),
+                        commandId=cid, error=error, checkpoint=bot.checkpoint)
+    except Exception:
+        publish("error", message="No se pudo iniciar o mantener la sesión OpenVGC. Revisa los equipos completos y el log local.")
+        raise
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("folder", type=Path)
+    run(p.parse_args().folder.resolve())
