@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PositionEvaluationBar, ReplayTurnScene, ReplaySprite, type VisibleSet } from "@/components/vgc/replay-turn-scene";
-import { Brain, LoaderCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { PositionEvaluationBar, ReplayTurnScene, ReplaySprite, buildReplayTurnControls, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { Brain, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
@@ -182,19 +182,7 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
-  const i=available.indexOf(turn);
-  const navClass="size-9 shrink-0 rounded-md border border-slate-500/25 bg-white/75 p-0 text-slate-700 shadow-sm opacity-70 hover:bg-white hover:text-slate-900 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-25";
-  const turnControls={
-    previous:<div className="flex items-center gap-1" aria-label="Retroceder turnos">
-      <Button type="button" size="icon" variant="outline" className={navClass} title="Primer turno" aria-label="Primer turno" disabled={i<=0} onClick={()=>chooseTurn(available[0])}><ChevronsLeft className="size-5"/></Button>
-      <Button type="button" size="icon" variant="outline" className={navClass} title="Turno anterior" aria-label="Turno anterior" disabled={i<=0} onClick={()=>chooseTurn(available[i-1])}><ChevronLeft className="size-5"/></Button>
-    </div>,
-    indicator:<span className="flex items-baseline justify-center gap-1 whitespace-nowrap px-2"><strong className="text-lg">Turno {turn}</strong><span className="text-xs text-slate-400">de {available[available.length-1]??turn}</span></span>,
-    next:<div className="flex items-center gap-1" aria-label="Avanzar turnos">
-      <Button type="button" size="icon" variant="outline" className={navClass} title="Turno siguiente" aria-label="Turno siguiente" disabled={i<0||i>=available.length-1} onClick={()=>chooseTurn(available[i+1])}><ChevronRight className="size-5"/></Button>
-      <Button type="button" size="icon" variant="outline" className={navClass} title="Último turno" aria-label="Último turno" disabled={i<0||i>=available.length-1} onClick={()=>chooseTurn(available[available.length-1])}><ChevronsRight className="size-5"/></Button>
-    </div>,
-  };
+  const turnControls=buildReplayTurnControls(available,turn,chooseTurn);
   const resultLabel=(s:Side)=>r.narration?.result===r.replay.players[s]?"WIN":r.narration?.result===r.replay.players[s==="p1"?"p2":"p1"]?"LOSS":"";
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
