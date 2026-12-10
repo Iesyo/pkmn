@@ -119,3 +119,19 @@ test('unknown and public HP never invent damage or KO; simultaneous sethp update
  assert.deepEqual(f[2].slotOutcomes.p1a.map(x=>x.text),['Daño · -20% PS']);
  assert.deepEqual(f[2].slotOutcomes.p2a.map(x=>x.text),['Curación · +39% PS']);
 });
+
+test('MISS targets are explicit, preserve HP and do not turn spread misses into damage',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Gardevoir|100/100\n|switch|p2a: B|Regidrago|100/100\n|switch|p2b: C|Froslass|100/100\n|turn|1\n|move|p1a: A|Hypnosis|p2a: B|[miss]\n|-miss|p1a: A|p2a: B\n|move|p1a: A|Hyper Voice|p2a: B|[spread] p2a,p2b\n|-miss|p1a: A|p2b: C\n|-damage|p2a: B|60/100\n|move|p1a: A|Hypnosis||[miss]\n|-miss|p1a: A|p2b: Wrong');
+ const f=t[1].frames;
+ assert.deepEqual(f[0].targets,[]);
+ assert.equal(f[0].slotOutcomes.p2a[0].text,'MISS');
+ assert.equal(f[1].label,'MISS');
+ assert.equal(f[1].slotOutcomes.p2a[0].text,'MISS');
+ assert.equal(f[1].active.p2a.hp,100);
+ assert.deepEqual(f[2].targets,['p2a','p2b']);
+ assert.equal(f[3].slotOutcomes.p2b[0].text,'MISS');
+ assert.equal(f[4].active.p2b.hp,100);
+ assert.equal(f[4].active.p2a.hp,60);
+ assert.equal(f[5].slotOutcomes,undefined);
+ assert.equal(f[6].slotOutcomes,undefined);
+});
