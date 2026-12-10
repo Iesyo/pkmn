@@ -55,7 +55,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         return record
 
     class Command(BaseModel):
-        op: Literal["start", "advance", "undo", "rewind", "preview", "hint", "close"]
+        op: Literal["start", "advance", "undo", "rewind", "preview", "hint", "save", "close"]
         revision: StrictInt | None = None
         node: StrictInt | None = None
         bring: list[StrictInt] | None = Field(default=None, max_length=4)
@@ -130,6 +130,8 @@ def install_sparring_routes(app, service, snapshot, jobs):
             elif stage == "battle":
                 if request.op == "start" or request.revision != state.get("battle", {}).get("revision"):
                     raise HTTPException(409, "Actualiza la posición de combate.")
+                if request.op == "save" and state.get("battle", {}).get("status") not in (0,1,2):
+                    raise HTTPException(409, "Solo puedes guardar una partida terminada.")
                 if request.op == "hint" and not state.get("battle", {}).get("human_to_move"):
                     raise HTTPException(409, "No hay una decisión propia para analizar.")
                 if request.op == "rewind" and request.node is None:
