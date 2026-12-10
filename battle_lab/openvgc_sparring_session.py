@@ -280,6 +280,30 @@ class Session:
                 "assisted": self._assisted,
             }
 
+    def _check_coach_observation(self):
+        # Keep the existing conservative restriction based on declared sheets.
+        if any(str(m.get("ability", "")).lower() == "illusion"
+               or str(m["species"]).lower().startswith(("zoroark", "zorua"))
+               for team in self._teams for m in team):
+            raise ValueError("Coach not validated for Illusion matchups")
+
+    def evaluate(self, evaluator, *, revision):
+        """Value only; never reveal a future decision or mutate the live pool."""
+        with self._lock:
+            self._check_revision(revision)
+            node = self._nodes[self._head]
+            status = node.state[3]
+            if status != -1:
+                score = 1.0 if status == self._side else 0.5 if status == 2 else 0.0
+                return {"revision": revision, "node": self._head, "score": score,
+                        "source": "result"}
+            self._check_coach_observation()
+            pool = self._restore(self._head)
+            result = evaluator(pool, self._side, self._bring[self._side])
+            require_same(capture(pool), node.state, "evaluation mutated the position")
+            self._assisted = True
+            return {"revision": revision, "node": self._head, **result}
+
     def coach(self, evaluator, *, revision):
         """Read-only analysis of the current human decision; assistance is sticky."""
         with self._lock:
@@ -288,12 +312,7 @@ class Session:
             side = self._side
             if node.state[3] != -1 or not node.state[2][2][side]:
                 raise ValueError("No human decision to analyze")
-            # Native obs v6 can expose a disguised holder's token. Fail closed
-            # for the entire matchup based on its declared sheets, not hidden picks.
-            if any(str(m.get("ability", "")).lower() == "illusion"
-                   or str(m["species"]).lower().startswith(("zoroark", "zorua"))
-                   for team in self._teams for m in team):
-                raise ValueError("Coach not validated for Illusion matchups")
+            self._check_coach_observation()
             pool = self._restore(self._head)
             result = evaluator(pool, side, self._bring[side])
             require_same(capture(pool), node.state, "coach mutated the position")
