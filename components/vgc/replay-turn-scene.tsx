@@ -10,6 +10,18 @@ import { buildReplayPlayback, type PlaybackMon, type PlaybackBoard } from "@/lib
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";hp?:number;max_hp?:number;pp?:number[]};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+const statusBadges:Record<string,{label:string;color:string}>={
+  brn:{label:"BRN",color:"bg-red-600 text-white"}, burn:{label:"BRN",color:"bg-red-600 text-white"},
+  frz:{label:"FRZ",color:"bg-sky-600 text-white"}, freeze:{label:"FRZ",color:"bg-sky-600 text-white"},
+  par:{label:"PAR",color:"bg-yellow-400 text-slate-900"}, paralysis:{label:"PAR",color:"bg-yellow-400 text-slate-900"},
+  psn:{label:"PSN",color:"bg-purple-600 text-white"}, poison:{label:"PSN",color:"bg-purple-600 text-white"},
+  tox:{label:"TOX",color:"bg-fuchsia-800 text-white"}, toxic:{label:"TOX",color:"bg-fuchsia-800 text-white"},
+  slp:{label:"SLP",color:"bg-slate-500 text-white"}, sleep:{label:"SLP",color:"bg-slate-500 text-white"},
+};
+function StatusBadge({status}:{status?:string|null}){
+  const badge=statusBadges[(status??"").toLowerCase()];
+  return badge?<span title={status??undefined} className={"shrink-0 rounded px-1 text-[10px] font-bold leading-[14px] "+badge.color}>{badge.label}</span>:null;
+}
 function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, duration=420, selectable=false, onSelect, showdown=false }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean;duration?:number;selectable?:boolean;onSelect?:()=>void;showdown?:boolean}) {
   const sprite=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -35,13 +47,13 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, dur
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
   return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
-    {showdown&&<div className="relative z-[3] mx-auto w-full max-w-44 text-center"><span className="block truncate text-[clamp(10px,1.1vw,15px)] font-black leading-tight text-slate-900 [text-shadow:0_1px_1px_white,1px_0_1px_white,-1px_0_1px_white]">{mon.species} <span className="font-semibold">L50</span></span><div className="flex items-center gap-1"><div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-sm border border-slate-700 bg-white/70 shadow-sm">{hp!=null&&<div className={"h-full rounded-[2px] transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-gradient-to-b from-green-400 to-green-700":hp>20?"bg-yellow-500":"bg-red-500")} style={{width:hp+"%"}}/>}</div><span className="shrink-0 rounded bg-slate-700/70 px-1 text-[10px] font-semibold text-white">{hp==null?"—":hp+"%"}</span></div></div>}
+    {showdown&&<div className="relative z-[3] mx-auto w-full max-w-44 text-center"><span className="block truncate text-[clamp(10px,1.1vw,15px)] font-black leading-tight text-slate-900 [text-shadow:0_1px_1px_white,1px_0_1px_white,-1px_0_1px_white]">{mon.species} <span className="font-semibold">L50</span></span><div className="flex items-center gap-1"><div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-sm border border-slate-700 bg-white/70 shadow-sm">{hp!=null&&<div className={"h-full rounded-[2px] transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-gradient-to-b from-green-400 to-green-700":hp>20?"bg-yellow-500":"bg-red-500")} style={{width:hp+"%"}}/>}</div><span className="shrink-0 rounded bg-slate-700/70 px-1 text-[10px] font-semibold text-white">{hp==null?"—":hp+"%"}</span><StatusBadge status={mon.status}/></div></div>}
     <div data-replay-slot={slot} className={showdown?"relative mx-auto flex h-[clamp(82px,14vh,152px)] w-full items-center justify-center":"relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center"}>
       <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><Image src={showdown&&near?getSpriteUrl(mon.species).replace("/sprites/gen5/","/sprites/gen5-back/").replace("/sprites/ani/","/sprites/ani-back/"):getSpriteUrl(mon.species)} onError={e=>{const fallback=getSpriteUrl(mon.species);if(e.currentTarget.src!==fallback)e.currentTarget.src=fallback;}} alt={mon.species} width={168} height={168} unoptimized className={(showdown?(near?"h-[clamp(100px,17vh,170px)]":"h-[clamp(72px,12vh,120px)]"):"h-[clamp(96px,18vh,176px)]")+" w-auto object-contain [image-rendering:pixelated]"}/></div>
       {action&&<div className="pointer-events-none absolute left-1/2 top-0 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 rounded-md border border-slate-500/25 bg-white/95 px-2 py-1 text-center text-xs font-bold leading-tight text-slate-800 shadow-sm" aria-label={mon.species+" · "+action}>{motion==="switch"&&<ArrowLeftRight className="size-3 shrink-0"/>}{action}</div>}
       {shield&&<div className="pointer-events-none absolute left-1 bottom-4 z-10 rounded-full border border-teal-500/40 bg-white/95 p-1.5 text-teal-700 shadow-sm" title="Protección confirmada" aria-label="Protección activa"><ShieldCheck className="size-6"/></div>}
       {boosts.length>0&&<div className="absolute right-1 top-3 flex max-w-[40%] flex-wrap justify-end gap-1">{boosts.map(([stat,value])=><span key={stat} className={"rounded border border-current/20 bg-white/90 px-1 text-[10px] font-bold "+(value<0?"text-orange-700":"text-green-700")}>{value>0?"+":""}{value} {stat}</span>)}</div>}
-      {mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
+      {!showdown&&mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
     </div>
     {!showdown&&<div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>}
     <div tabIndex={0} role={selectable?"button":undefined} onClick={selectable?onSelect:undefined} onKeyDown={e=>{if(selectable&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onSelect?.();}}} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")+(selectable?" · seleccionar objetivo":"")} className="absolute inset-0 outline-none">
