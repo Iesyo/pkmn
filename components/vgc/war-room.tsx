@@ -155,7 +155,7 @@ const MODES: Array<{
     id: "sparring",
     label: "Sparring",
     short: "Sparring",
-    description: "Juega contra LIGHT M-C (modelo histórico) con un rival completo de VGCPastes o Mis pastes.",
+    description: "Juega contra OpenVGC con tu Team y un rival completo de VGCPastes o Mis pastes.",
     icon: Gamepad2,
   },
 ];
@@ -1325,7 +1325,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         </div>
       ) : null}
 
-      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} /></div> : null}
+      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} corpusTeams={resources?.corpus.teams ?? []} /></div> : null}
       {legacyReady && resources && workingTeam && mode === "sparring" ? <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-xs text-slate-400">Sparring clásico (Showdown)</summary><WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /></details> : null}
     </div>
   );
