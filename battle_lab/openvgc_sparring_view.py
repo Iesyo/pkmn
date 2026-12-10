@@ -122,14 +122,14 @@ def check_projection():
 if __name__ == "__main__":
     check_projection()
 
-def public_actions(before, after, visible_before, visible_after, human_side):
+def public_actions(before, after, visible_before, human_side):
     """Public executed move labels, in ring order; no raw actor IDs or HP deltas.
     The 24-event native ring can truncate a resolution. Never claim completeness.
     Suppress positional animation when a switch makes actor identity ambiguous.
     """
     old, new = before["events"], after["events"]
     count = (after["cursor"] - before["cursor"]) % 24
-    if count == 0:
+    if count == 0 or count > len(new):
         return []
     events = new[-count:]
     # Verify overlap when the previous events have not all been overwritten.
@@ -155,3 +155,21 @@ def public_actions(before, after, visible_before, visible_after, human_side):
         dst = slots.get(target)
         result.append({"slot":slot,"move":name,"target":dst if dst != slot else None})
     return result
+
+def check_public_actions():
+    move = (1, 0, 4, 99, 1, "Rock Slide")
+    foe = (1, 4, 0, 13, 1, "Protect")
+    hidden = (1, 6, 0, 7, 1, "Hidden")
+    switch = (2, 7, 4, 0, 0, "")
+    before = {"events": [], "cursor": 0}
+    visible = {0: "p1a", 4: "p2a"}
+    def project(events, previous=before, cursor=None):
+        return public_actions(previous, {"events": events, "cursor": len(events) if cursor is None else cursor}, visible, 0)
+    assert project([move, foe]) == [{"slot":"p1a","move":"Rock Slide","target":"p2a"},{"slot":"p2a","move":"Protect","target":"p1a"}]
+    assert project([hidden, move]) == project([move])
+    assert project([switch, foe]) == []
+    assert project([move, foe], {"events":[move],"cursor":1}) == project([foe])
+    assert project([move, foe], {"events":[hidden],"cursor":1}) == []
+    assert project([move], cursor=0) == []
+    assert project([move], cursor=2) == []
+    print("PASS: executed public move timeline (7/7)", flush=True)
