@@ -251,11 +251,11 @@ function SparringHistory({team,refreshKey}:{team:TeamVersion;refreshKey:string})
   useEffect(()=>{setOffset(0);setRecord(null);setRows([]);},[scope]);
   useEffect(()=>{if(!open)return;const controller=new AbortController();setLoading(true);setError("");request<{games:HistoryRow[];hasMore:boolean}>("/history",{...scope,offset},controller.signal).then(r=>{if(!controller.signal.aborted){setRows(r.games);setHasMore(r.hasMore);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[open,scope,offset,refreshKey]);
   async function analyze(id:string){setLoading(true);setError("");try{const r=await request<NativeArchive>("/history/"+id,scope);if(r.schema!=="pkmn.openvgc.sparring.v1"||!r.positions.length)throw Error("Replay nativo incompatible");setRecord(r);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}}
-  return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setRecord(null);}}><DialogTrigger asChild><Button size="sm" variant="outline">Historial Sparring</Button></DialogTrigger><DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Historial de Sparring · {team.name} · v{team.version}.{team.minorVersion??0}</DialogTitle><DialogDescription>Partidas terminadas de esta versión y este paste exacto. No forman parte de las estadísticas de Teams.</DialogDescription></DialogHeader>
+  return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setRecord(null);}}><DialogTrigger asChild><Button size="sm" variant="outline">Historial Sparring</Button></DialogTrigger><DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Historial de Sparring · {team.name} · v{team.version}.{team.minorVersion??0}</DialogTitle><DialogDescription>Partidas guardadas manualmente de esta versión y este paste exacto. No forman parte de las estadísticas de Teams.</DialogDescription></DialogHeader>
     {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}
     {record?<><Button size="sm" variant="outline" onClick={()=>setRecord(null)}>Volver al historial</Button><NativeSparringAnalyzer key={record.id} record={record}/></>:<div className="space-y-2">
       {loading&&<p className="text-sm text-slate-400">Cargando historial…</p>}
-      {!loading&&!rows.length&&!error&&<p className="text-sm text-slate-400">Todavía no hay partidas terminadas de este paste.</p>}
+      {!loading&&!rows.length&&!error&&<p className="text-sm text-slate-400">Todavía no hay partidas guardadas de este paste.</p>}
       {rows.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/10 p-3"><div><strong className={row.result==="win"?"text-emerald-300":row.result==="loss"?"text-rose-300":"text-slate-200"}>{resultLabel(row.result)} · {row.rival_label}</strong><p className="text-xs text-slate-400">{new Date(row.played_at).toLocaleString()} · {row.turns} turnos{row.assisted?" · Asistida":""}</p></div><Button size="sm" variant="outline" disabled={loading} onClick={()=>void analyze(row.id)}>Analizar</Button></div>)}
       <div className="flex justify-between"><Button size="sm" variant="outline" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>Anterior</Button><Button size="sm" variant="outline" disabled={loading||!hasMore} onClick={()=>setOffset(v=>v+50)}>Siguiente</Button></div>
     </div>}
@@ -370,7 +370,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     finally{lock.current=false;setBusy(false);}
   }
   async function cancel(){
-    if(lock.current||!id)return;lock.current=true;setBusy(true);
+    if(lock.current||!id||pending||job?.pendingCommandId)return;lock.current=true;setBusy(true);
     try{const next=await request<Job>("/"+id+"/cancel",{});setJob(next);setId("");setPending("");setDisplay(null);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);}
     catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{lock.current=false;setBusy(false);}
@@ -400,9 +400,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const previousChoice=actions.reduce((last,a,i)=>a&&a[0]!==20&&(currentSlot<0||i<currentSlot)?i:last,-1);
   const currentMon=battle&&currentSlot>=0?battle.own.mons[battle.own.active[currentSlot]]:undefined;
   return <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/50 p-3">
-    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory key={team.id+"|"+team.paste} team={team} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
-    {job?.archiveError&&<p role="alert" className="text-xs text-amber-300">{job.archiveError} Reintenta cerrar para guardar antes de salir.</p>}
-    {battle?.pending==="over"&&job?.archiveId&&!job.archiveError&&<p className="text-xs text-emerald-300">Partida guardada en el historial de Sparring.</p>}
+    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory key={team.id+"|"+team.paste} team={team} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy||Boolean(pending)||Boolean(job?.pendingCommandId)} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
+    {job?.archiveError&&<p role="alert" className="text-xs text-amber-300">{job.archiveError} Puedes volver a pulsar Guardar partida.</p>}
     {(error||job?.error)&&<p role="alert" className="rounded border border-rose-500/30 p-2 text-xs text-rose-300">{error||job?.error}</p>}
     {!active&&<div className="space-y-3">
       <div className="rounded-lg border border-white/10 p-3">
@@ -502,7 +501,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
           <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
         </div>
         <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
-        <div className="shrink-0 space-y-3">
+        <div className="shrink-0 space-y-2">
+          {battle.status!==-1&&active&&!animating&&<Button className="w-full" disabled={blocked||!!job?.archiveId} onClick={()=>void command({op:"save",revision:battle.revision})}>{job?.archiveId?"Partida guardada":"Guardar partida"}</Button>}
           <div className="grid grid-cols-4 gap-2">
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} aria-label="Volver a Team Preview" title="Volver a Team Preview"><LayoutGrid className="size-4" aria-hidden="true"/></Button>
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>void command({op:"close"})} aria-label="Cerrar partida" title="Cerrar partida"><Flag className="size-4" aria-hidden="true"/></Button>
