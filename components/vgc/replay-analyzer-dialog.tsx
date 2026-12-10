@@ -230,10 +230,11 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   </div>;
 }
 async function readJob(response:Response):Promise<Job>{const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Error HTTP "+response.status);return data as Job;}
-type AnalyzerPreview={players:Record<Side,string>;ownSide:Side|null;rosterMatches:boolean};
+type AnalyzerPreview={players:Record<Side,string>;ownSide:Side|null;rosterMatches:boolean;publicPastes?:Record<Side,string>};
 export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:TeamVersion}){
   const [open,setOpen]=useState(false),[side,setSide]=useState<Side|"both">("both"),[mode,setMode]=useState<"fast"|"search">("fast");
   const [matrix,setMatrix]=useState(true);
+  const [manualPastes,setManualPastes]=useState<Record<Side,boolean>>({p1:false,p2:false});
   const [paste1,setPaste1]=useState(""),[paste2,setPaste2]=useState(""),[job,setJob]=useState<Job|null>(null),[id,setId]=useState(""),[starting,setStarting]=useState(false),[error,setError]=useState("");
   const key="openvgc-replay:"+match.id;
   const [preview,setPreview]=useState<AnalyzerPreview|null>(null),[previewError,setPreviewError]=useState("");
@@ -269,12 +270,30 @@ export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:
   async function start(){if(busy)return;setStarting(true);setError("");try{const j=await readJob(await fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({replayUrl:match.replayUrl,side,mode,matrix,paste_p1:paste1,paste_p2:paste2})}));try{sessionStorage.setItem(key,j.id);}catch{}setJob(j);setId(j.id);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setStarting(false);}}
   async function cancel(){try{setJob(await readJob(await fetch(API+"/"+id+"/cancel",{method:"POST"})));}catch(e){setError(e instanceof Error?e.message:String(e));}}
   const fill=(s:Side)=>{if(s==="p1")setPaste1(savedPaste);else setPaste2(savedPaste);};
+  const editPaste=(s:Side,value:string)=>{if(s==="p1")setPaste1(value);else setPaste2(value);};
   return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-[10px] text-violet-300" title="Analizar replay con OpenVGC"><Brain className="size-3.5"/>Analizar</Button></DialogTrigger>
   <DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Analizar replay · {match.opponentName}</DialogTitle><DialogDescription className="sr-only">Revisión de una partida terminada de Showdown con OpenVGCengine.</DialogDescription></DialogHeader>
   <details open={!job?.result} className="rounded-xl border border-white/10 bg-slate-950/50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Configuración del análisis{job?.result?" · "+job.result.mode.toUpperCase():""}</summary><div className="mt-3 space-y-3"><a href={match.replayUrl} target="_blank" rel="noreferrer" className="break-all text-xs text-cyan-300">Ver replay original</a><div className="flex flex-wrap gap-2">{(["both","p1","p2"] as const).map(s=><Button key={s} disabled={busy} variant={side===s?"default":"outline"} onClick={()=>setSide(s)}>{s==="both"?"Ambos jugadores":playerLabel(s)}</Button>)}{(["fast","search"] as const).map(m=><Button key={m} disabled={busy} variant={mode===m?"default":"outline"} onClick={()=>setMode(m)}>{m==="fast"?"Fast":"Search"}</Button>)}</div>
   {pendingPreview?<p className="text-xs text-slate-400">Identificando jugadores del replay…</p>:previewError?<p className="text-xs text-amber-200">No se pudo identificar tu lado automáticamente: {previewError}. Selección manual disponible.</p>:preview?.ownSide?<p className="text-xs text-slate-400">Trainer: {playerLabel(preview.ownSide)} · {preview.rosterMatches&&completePaste?"versión guardada precargada":"paste manual: la versión no coincide o está incompleta"}.</p>:<p className="text-xs text-amber-200">No hay coincidencia única con tus nombres de Trainer; selecciona el lado manualmente.</p>}
   {mode==="search"&&<label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={matrix} disabled={busy} onChange={e=>setMatrix(e.target.checked)}/>Calcular matriz en hasta dos turnos relevantes por jugador (más tiempo)</label>}
-  <details><summary className="cursor-pointer text-sm text-slate-300">Pastes opcionales · confirma a qué jugador corresponde cada equipo</summary><div className="mt-3 grid gap-3 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}><div className="flex flex-wrap items-center justify-between gap-1"><span className="text-xs">{playerLabel(s)}{preview?.ownSide===s?" · Tú":""}</span><Button disabled={busy} size="sm" variant="outline" onClick={()=>fill(s)}>Usar versión guardada</Button></div><Textarea rows={5} disabled={busy} value={s==="p1"?paste1:paste2} onChange={e=>s==="p1"?setPaste1(e.target.value):setPaste2(e.target.value)} placeholder="Paste con SP y naturaleza, opcional" className="mt-2 font-mono text-xs"/></div>)}</div><p className="mt-2 text-xs text-slate-400">Si dejas el paste vacío se usarán los datos del replay y los sets/SP estimados por el motor.</p></details>
+  <details><summary className="cursor-pointer text-sm text-slate-300">Pastes de los jugadores</summary>
+    <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=>{
+      const override=s==="p1"?paste1:paste2;
+      const publicPaste=preview?.publicPastes?.[s]??"";
+      const showingSheet=!!publicPaste&&!override&&!manualPastes[s];
+      return <div key={s} className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-1"><span className="text-xs">{playerLabel(s)}{preview?.ownSide===s?" · Tú":""}</span>
+          <div className="flex flex-wrap gap-1">
+            {(!preview?.ownSide||preview.ownSide===s)&&<Button disabled={busy} size="sm" variant="outline" onClick={()=>fill(s)}>Usar versión guardada</Button>}
+            {publicPaste&&<Button disabled={busy} size="sm" variant="outline" onClick={()=>{editPaste(s,"");setManualPastes(prev=>({...prev,[s]:showingSheet}));}}>{showingSheet?"Introducir paste completo":"Usar hoja abierta"}</Button>}
+          </div>
+        </div>
+        <p className="mt-1 text-[11px] text-slate-400">{showingSheet?"Hoja abierta de Showdown · SP no publicados; el motor los estima.":override?"Paste aportado · requiere SP y naturaleza explícitos.":publicPaste?"Introduce el paste completo o vuelve a usar la hoja abierta.":"Sin hoja abierta disponible · paste completo opcional."}</p>
+        <Textarea rows={8} disabled={busy} readOnly={showingSheet} value={showingSheet?publicPaste:override} onChange={e=>editPaste(s,e.target.value)} placeholder="Paste con SP y naturaleza, opcional" className="mt-2 h-40 min-w-0 resize-y overflow-auto font-mono text-xs"/>
+      </div>;
+    })}</div>
+    <p className="mt-2 text-xs text-slate-400">La hoja abierta se usa automáticamente desde el replay; solo los pastes completos aportados se envían como sustitución.</p>
+  </details>
   <div className="flex gap-2"><Button disabled={busy} onClick={()=>void start()}>{starting&&<LoaderCircle className="size-4 animate-spin"/>}Analizar partida</Button>{active(job)&&<Button variant="outline" onClick={()=>void cancel()}>Cancelar</Button>}</div>
   {error&&<p className="text-xs text-rose-300">{error}</p>}{job&&<div className="space-y-2 text-xs text-slate-300"><p>{job.message} · {job.elapsedSeconds??0} s{job.total&&job.completed!=null?" · "+job.completed+"/"+job.total:""}</p>{job.total&&job.completed!=null?<Progress value={Math.min(100,100*job.completed/job.total)}/>:active(job)?<LoaderCircle className="size-4 animate-spin"/>:null}</div>}
   </div></details>{job?.result&&!pendingPreview&&<ReplayReport key={job.id} job={job} ownSide={preview?.ownSide??null}/>}</DialogContent></Dialog>
