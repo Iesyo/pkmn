@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Flag, Undo2, Lightbulb, UserRound, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { PositionEvaluationBar, ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
 import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/openvgc-sparring-choices.mjs";
 import { chooseRotatingRival, cleanRotation, type Rotation } from "@/lib/openvgc-rival-rotation.mjs";
@@ -231,7 +231,6 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const animating=frames.length>0&&frameIndex<frames.length-1;
   const hint=!animating&&battle&&job?.hint?.revision===battle.revision&&job.hint.node===battle.node?job.hint:null;
   const evaluation=!animating&&battle&&job?.evaluation?.revision===battle.revision&&job.evaluation.node===battle.node?job.evaluation:null;
-  const evalScore=evaluation?.score!=null&&Number.isFinite(evaluation.score)?Math.round(100*Math.min(1,Math.max(0,evaluation.score))):null;
   // Native frame ids are revision*1000+index. Reveal log entries only as the displayed frame arrives.
   const logThrough=!battle||!display?-1:display.revision===battle.revision?Infinity:Math.floor(display.revision/1000)===battle.revision?display.revision%1000:-1;
   const shownTurn=battle?Math.max(1,animating?(battle.battle_log?.find(g=>g.node===battle.node)?.turn??battle.turn):battle.pending==="turn"?battle.turn+1:battle.turn):1;
@@ -364,9 +363,14 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     </div>}
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
+        <div className="flex items-stretch gap-2">
+          <PositionEvaluationBar score={evaluation?.score} label={evaluation?.source==="result"?"Resultado final":animating?"Resolviendo turno":"Evaluación Fast (índice del modelo, no probabilidad calibrada)"}/>
+          <div className="min-w-0 flex-1">
         <ReplayTurnScene log="" turn={shownTurn} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
           liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} seen={display.ownHp} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>}}
           live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
+          </div>
+        </div>
         {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
         <div className="min-h-[190px] space-y-2 p-2">
         {battle.pending!=="over"&&battle.human_to_move&&<section className="space-y-2">
@@ -404,11 +408,6 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         <OpponentSheet sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>
         <div className="shrink-0">
           <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
-          <div className="mt-2 space-y-1 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Evaluación de posición" title="Índice del modelo Fast, no probabilidad calibrada de victoria">
-            <div className="flex items-center justify-between gap-2"><strong className="text-emerald-100">{evaluation?.source==="result"?"Resultado":"Evaluación Fast"}</strong><span className="font-semibold text-white">{evalScore==null?(animating?"Resolviendo…":evaluation?.source==="unavailable"?"No disponible":"Calculando…"):evalScore+"/100"}</span></div>
-            {evalScore==null?<div className="h-2.5 rounded-full bg-white/10" aria-label="Sin evaluación disponible"/>:<div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" role="meter" aria-label="Valoración de posición propia" aria-valuemin={0} aria-valuemax={100} aria-valuenow={evalScore}><div className="bg-emerald-400 transition-[width] duration-300" style={{width:evalScore+"%"}}/></div>}
-            <div className="flex justify-between text-[10px] text-emerald-100/65"><span>Tú</span><span>Rival</span></div>
-          </div>
           {hint&&<div className="mt-1 space-y-1 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Pista de jugada">
             <strong className="text-emerald-100">Jugada sugerida</strong>
             <div className="space-y-1 border-t border-white/10 pt-1.5">{hint.actions.map(([action,mega],i)=>{
