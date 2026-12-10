@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Bot, Flag, Undo2, Pause, Play, SkipForward, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
@@ -73,16 +74,24 @@ async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
   return paste;
 }
 function TeamRail({label,sheets,active,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;own?:boolean}){
-  const key=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xy])?$/i,"").replace(/[^a-z0-9]/g,"");
-  return <div className="flex flex-col gap-1 rounded-lg border border-white/10 bg-slate-950/50 p-2">
-    <p className="mb-1 truncate text-center text-xs font-bold text-slate-200">{label}</p>
-    {sheets.map((m,i)=>{const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&key(v.species)===key(m.species))?.[1];const hp=found?.hp??(own&&m.hp!=null&&m.max_hp?Math.round(m.hp/m.max_hp*100):undefined);
-      return <div key={i} tabIndex={0} className={"group relative flex items-center gap-1 rounded border p-1.5 hover:z-50 focus-within:z-50 "+(found?"border-cyan-400/60 bg-cyan-400/10":"border-white/5")}>
-        <img src={getSpriteUrl(m.species)} alt="" className={"size-9 shrink-0 object-contain "+(hp===0?"grayscale opacity-40":"")}/>
-        <div className="min-w-0 flex-1"><p className="truncate text-[11px] font-bold">{m.species}</p><p className="break-words text-[10px] leading-tight text-slate-300">{m.item||"—"}</p>{hp!=null&&<div className="mt-1 h-1 rounded bg-white/10"><div className="h-1 rounded bg-green-500" style={{width:hp+"%"}}/></div>}</div>
-        <div className={"absolute top-0 z-50 hidden w-52 rounded-lg border border-slate-500 bg-slate-950 p-2 text-xs shadow-lg group-hover:block group-focus-within:block "+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>{m.item||"—"}</p><p>{m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
+  const [open,setOpen]=useState<number|null>(null);
+  const key=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xyz])?$/i,"").replace(/[^a-z0-9]/g,"");
+  return <div className="rounded-sm bg-white/35 px-1 py-2 text-slate-800">
+    <p className="truncate text-center text-[11px] font-bold" title={label}>{label}</p>
+    <div className="mx-auto flex h-14 items-center justify-center sm:h-20">
+      <UserRound aria-hidden="true" className={"h-12 w-12 stroke-[1.4] sm:h-16 sm:w-16 "+(own?"text-emerald-800":"text-violet-800")}/>
+    </div>
+    <div className="grid grid-cols-3 gap-0.5">{sheets.map((m,i)=>{
+      const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&key(v.species)===key(m.species))?.[1];
+      const hp=found?.hp??(own&&m.hp!=null&&m.max_hp?Math.round(m.hp/m.max_hp*100):undefined);
+      return <div key={i} className="group relative min-w-0 hover:z-50 focus-within:z-50">
+        <button type="button" aria-label={m.species+" · "+(m.item||"Sin objeto declarado")} aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)} className={"relative block w-full rounded-sm border focus:outline-none focus:ring-2 focus:ring-cyan-700 "+(found&&hp!==0?"border-emerald-700 bg-white/45":"border-transparent")}>
+          <img src={getSpriteUrl(m.species)} alt={m.species} className={"aspect-square w-full object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
+          {hp!=null&&<span className="absolute inset-x-0 bottom-0 h-1 bg-slate-600/25"><span className="block h-full bg-green-600" style={{width:hp+"%"}}/></span>}
+        </button>
+        <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
       </div>;
-    })}
+    })}</div>
   </div>;
 }
 export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams:WarRoomCorpusTeam[]}){
@@ -265,34 +274,31 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
       <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
     </div>}
-    {battle&&display&&<div className="space-y-2">
-      <div className="min-w-0 space-y-2">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(115px,155px)_minmax(0,1fr)_minmax(115px,155px)] md:items-start"><div className="order-2 md:order-1"><TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>({...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const}))} active={display.active} own/></div><div className="order-1 col-span-2 min-w-0 md:order-2 md:col-span-1"><ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets} live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Turno "+Math.max(1,battle.turn)+" · Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/></div><div className="order-3"><TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/></div></div>
-        {!battle.trace_available&&<p className="text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa. Instala la extensión de Sparring para animar los PS por acción.</p>}
-        <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-white/10 p-2">
-          <Button variant="outline" size="sm" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})}>Deshacer turno</Button>
-          <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
-          <Button variant="outline" size="sm" disabled={!animating} onClick={()=>setPlaying(v=>!v)}>{playing?"Pausar":"Reproducir"}</Button>
-          <Button variant="outline" size="sm" disabled={!animating} onClick={skipPlayback}>Saltar</Button>
-          <select aria-label="Velocidad de animación" value={speed} onChange={e=>setSpeed(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs"><option value={.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></select>
-        </div>
-        {battle.pending!=="over"&&battle.human_to_move&&<section className="space-y-3 rounded-xl border border-white/10 bg-slate-950/60 p-3">
-          {currentSlot>=0&&<div className="space-y-3">
+    {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
+      <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
+        <ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
+          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/>}}
+          live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
+        {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
+        <div className="min-h-[190px] space-y-2 p-2">
+        {battle.pending!=="over"&&battle.human_to_move&&<section className="space-y-2">
+          {currentSlot>=0&&<div className="space-y-2">
             <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">{battle.pending==="forced"?"¿Quién reemplazará a ":"¿Qué hará "}{currentMon?.species??"tu Pokémon"}?</h3>{!movePicker&&previousChoice>=0&&<Button variant="outline" size="sm" disabled={blocked||!active} onClick={()=>edit(previousChoice)}>Atrás</Button>}</div>
             {!movePicker?<>{available.some(a=>a[0]<16)&&<div className="space-y-2">
               {megaAvailable&&<label className={"inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold "+(mode?"border-violet-300 bg-violet-400/20 text-violet-100":"border-violet-400/30 text-violet-200")}><input type="checkbox" checked={mode===1} disabled={blocked||!active} onChange={e=>setMegaDraft(e.target.checked)}/>Megaevolución</label>}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[0,1,2,3].map(move=>{
+              <p className="text-base font-bold italic text-orange-300">Battle</p><div className="grid grid-cols-2 gap-1 sm:grid-cols-4">{[0,1,2,3].map(move=>{
                 const name=currentMon?.moves[move],data=getMoveData(name??"");
                 const variants=attackOptions.filter(a=>Math.floor(a[0]/4)===move);
-                return <button key={move} type="button" disabled={!active||blocked||!variants.length} onClick={()=>{if(variants.length===1&&variants[0][0]%4===3)select(currentSlot,variants[0]);else setMovePicker({slot:currentSlot,move});}} className={"min-h-16 rounded-lg border p-2 text-left text-sm font-semibold text-white transition enabled:hover:brightness-125 disabled:opacity-35 "+(moveColors[data.type??"Normal"]??moveColors.Normal)}>
+                return <button key={move} type="button" disabled={!active||blocked||!variants.length} onClick={()=>{if(variants.length===1&&variants[0][0]%4===3)select(currentSlot,variants[0]);else setMovePicker({slot:currentSlot,move});}} className={"min-h-12 rounded-md border p-1.5 text-center text-sm font-semibold text-white transition enabled:hover:brightness-125 disabled:opacity-35 "+(moveColors[data.type??"Normal"]??moveColors.Normal)}>
                   {name||"—"}<span className="mt-1 flex justify-between text-[10px] font-normal opacity-80"><span>{data.type??"—"}</span><span>{currentMon?.pp[move]!=null?"PP "+currentMon.pp[move]:""}</span></span>
                 </button>;
               })}</div>
             </div>}
-            {available.some(a=>a[0]>=16)&&<div><p className="mb-2 text-xs font-semibold text-slate-400">Cambiar Pokémon</p><div className="flex flex-wrap gap-2">{available.filter(a=>a[0]>=16).map(a=>{
-              const mon=battle.own.mons[a[0]-16];
-              return <button key={a[0]} type="button" disabled={!active||blocked} onClick={()=>select(currentSlot,a)} className="flex min-w-28 items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs hover:border-cyan-400">{a[0]===20?"Pasar":<>{mon&&<img src={getSpriteUrl(mon.species)} alt="" className="size-9 object-contain"/>}<span>{mon?.species??"Reserva"}{mon&&<span className="block text-slate-400">{Math.round(100*mon.hp/Math.max(1,mon.max_hp))}% PS</span>}</span></>}</button>;
-            })}</div></div>}</>:<div className="space-y-2">
+            <div><p className="mb-1 text-base font-bold italic text-blue-300">Switch</p><div className="flex flex-wrap gap-1">{battle.own.mons.map((mon,index)=>{
+              const choice=available.find(a=>a[0]===16+index);
+              const hp=Math.round(100*mon.hp/Math.max(1,mon.max_hp));
+              return <button key={index} type="button" disabled={!active||blocked||!choice} onClick={()=>choice&&select(currentSlot,choice)} className="relative flex min-w-[92px] items-center gap-1 overflow-hidden rounded-md border border-slate-400/60 bg-gradient-to-b from-slate-100 to-slate-300 px-1.5 py-1 pb-2 text-xs font-medium text-slate-900 enabled:hover:from-white disabled:opacity-40"><img src={getSpriteUrl(mon.species)} alt="" className={"size-7 object-contain "+(hp===0?"grayscale":"")}/><span>{mon.species}</span><span className="absolute inset-x-0 bottom-0 h-1 bg-slate-400"><span className={"block h-full "+(hp>50?"bg-green-600":hp>20?"bg-yellow-500":"bg-red-500")} style={{width:hp+"%"}}/></span></button>;
+            })}{available.some(a=>a[0]===20)&&<Button size="sm" variant="outline" disabled={blocked||!active} onClick={()=>select(currentSlot,[20,0])}>Pasar</Button>}</div></div></>:<div className="space-y-2">
               <div className="flex items-center justify-between gap-2"><p className="text-sm font-bold">{mode?"Mega · ":""}{currentMon?.moves[movePicker.move]} — elige objetivo</p><Button variant="outline" size="sm" disabled={blocked} onClick={()=>setMovePicker(null)}>Atrás</Button></div>
               <div className="mx-auto grid max-w-lg grid-cols-2 gap-2">{fieldSlots.map(slot=>{
                 const code=targetCode(currentSlot,slot),choice=targetOptions.find(a=>a[0]%4===code),mon=targetMon(battle,currentSlot,code);
@@ -303,10 +309,30 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
           </div>}
           {currentSlot<0&&<div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-emerald-300">Acciones listas.</p>{previousChoice>=0&&<Button variant="outline" size="sm" disabled={blocked||!active} onClick={()=>edit(previousChoice)}>Atrás</Button>}</div>}
         </section>}
-        {battle.pending!=="over"&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
+        {battle.pending!=="over"&&(!battle.human_to_move||canAdvance)&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
-      {battle.pending==="over"&&<p className="text-center text-sm font-semibold">{battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"}</p>}
-      <div className="flex justify-end"><Button variant="ghost" size="sm" disabled={!active||blocked} onClick={()=>void command({op:"close"})}>Cerrar partida</Button></div>
+      </div>
+      <aside className="flex min-h-[260px] min-w-0 flex-col justify-between rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-3 sm:p-4">
+        <div>
+          <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
+          <div className="mt-6 border-y border-white/10 px-1 py-2 text-xs text-emerald-100/80">{battle.node===0?"Posición inicial":"Turno "+Math.max(1,battle.turn)}{battle.assisted?" · Asistida":""}</div>
+          <p className="mt-3 text-xs text-emerald-100/55">Consejos tácticos y evaluación aún no disponibles.</p>
+        </div>
+        <div className="mt-6 space-y-3">
+          <details className="rounded border border-white/10 p-2 text-xs text-emerald-100/80"><summary className="cursor-pointer">Historial y reproducción</summary>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="min-w-0 rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
+              <Button variant="outline" size="sm" aria-label={playing?"Pausar":"Reproducir"} disabled={!animating} onClick={()=>setPlaying(v=>!v)}>{playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
+              <Button variant="outline" size="sm" aria-label="Saltar" disabled={!animating} onClick={skipPlayback}><SkipForward className="size-4"/></Button>
+              <select aria-label="Velocidad de animación" value={speed} onChange={e=>setSpeed(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs"><option value={.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></select>
+            </div>
+          </details>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" disabled={!active||blocked} onClick={()=>void command({op:"close"})} title="Cerrar partida"><Flag className="size-4"/> Cerrar</Button>
+            <Button variant="outline" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})} title="Deshacer turno"><Undo2 className="size-4"/> Deshacer</Button>
+          </div>
+        </div>
+      </aside>
     </div>}
   </section>;
 }
