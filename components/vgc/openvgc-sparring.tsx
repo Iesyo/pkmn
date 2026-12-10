@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Flag, Undo2, Lightbulb, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { PositionEvaluationBar, ReplayTurnScene, ReplayTeamRail, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { PositionEvaluationBar, ReplayTurnScene, ReplayTeamRail, buildReplayTurnControls, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
 import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/openvgc-sparring-choices.mjs";
 import { chooseRotatingRival, cleanRotation, type Rotation } from "@/lib/openvgc-rival-rotation.mjs";
@@ -12,7 +12,7 @@ import type { WarRoomCorpusTeam } from "@/lib/war-room";
 import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
 import type { TeamVersion, TeamGroup } from "@/lib/types";
 import {getMoveData as getMoveDetails, type ShowdownSnapshot} from "@/lib/showdown-data";
-import { projectLiveBattleEffects, type PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { projectLiveBattleEffects, groupNativeReplayTurns, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
 const ROTATION_KEY="pkmn:openvgc:champions-m-d:rival-rotation:v1";
@@ -207,7 +207,6 @@ type ArchivePosition = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"ri
 type HistoryRow={id:string;played_at:string;rival_label:string;result:"win"|"loss"|"tie";turns:number;assisted:boolean;team_version_label?:string;is_draft?:boolean|null;draft_inferred?:boolean;own_species?:string[];rival_species?:string[]};
 type NativeArchive=HistoryRow&{schema:string;source:"sparring";team_version_id:string;team_name:string;team_version_label:string;format:string;engine_version:string;checkpoint:string;own_paste:string;own_bring:number[];positions:ArchivePosition[];visible_sheets:{p1:SetSheet[];p2:SetSheet[]};trace_available:boolean};
 const resultLabel=(result:HistoryRow["result"])=>result==="win"?"Victoria":result==="loss"?"Derrota":"Empate";
-const positionLabel=(p:ArchivePosition)=>p.node===0?"Posición inicial":p.forced?"Cambio forzado":"Turno "+p.resolved_turn;
 function archivedChoice(before:ArchivePosition|undefined,choice:Action[]|null){
   if(!before||!choice)return [];
   return choice.flatMap(([a,mega],i)=>{
@@ -219,38 +218,46 @@ function archivedChoice(before:ArchivePosition|undefined,choice:Action[]|null){
   });
 }
 function NativeSparringAnalyzer({record}:{record:NativeArchive}){
-  const [index,setIndex]=useState(0),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false);
-  const positions=record.positions,p=positions[index],before=positions[index-1];
-  const frames=useMemo(()=>before?[board(before),...resolutionFrames(p,board(before))]:[board(p)],[p,before]);
-  const last=frames.length-1,view=frames[Math.min(frame,last)];
-  useEffect(()=>{if(!playing)return;if(frame>=last){setPlaying(false);return;}const timer=setTimeout(()=>setFrame(v=>Math.min(last,v+1)),1200);return()=>clearTimeout(timer);},[playing,frame,last]);
-  const select=(n:number)=>{setPlaying(false);setIndex(Math.max(0,Math.min(positions.length-1,n)));setFrame(0);};
+  const [selectedTurn,setSelectedTurn]=useState<number|null>(null),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
+  const positions=record.positions;
+  const turns=useMemo(()=>groupNativeReplayTurns(positions),[positions]);
+  const group=turns.find(g=>g.turn===selectedTurn)??turns[0];
+  const turn=group?.turn??0;
+  const start=group?.start??0,end=group?.end??0;
+  const before=positions[start],p=positions[end];
+  const frames=useMemo(()=>{
+    if(!before)return [];
+    const result=[{view:board(before),position:start,through:Infinity}];
+    for(let n=start+1;n<=end;n++){
+      const next=resolutionFrames(positions[n],board(positions[n-1]));
+      next.forEach((view,i)=>result.push({view,position:n,through:i===next.length-1?Infinity:i}));
+    }
+    return result;
+  },[positions,start,end,before]);
+  const last=Math.max(0,frames.length-1),current=frames[Math.min(frame,last)],view=current?.view;
+  useEffect(()=>{if(!playing)return;if(frame>=last){setPlaying(false);return;}const timer=setTimeout(()=>setFrame(v=>Math.min(last,v+1)),1200/speed);return()=>clearTimeout(timer);},[playing,frame,last,speed,turn]);
+  const select=(n:number)=>{if(n===turn||!turns.some(g=>g.turn===n))return;setSelectedTurn(n);setFrame(0);setPlaying(true);};
+  const jump=(n:number)=>{setPlaying(false);setFrame(Math.max(0,Math.min(last,n)));};
+  const turnControls=buildReplayTurnControls(turns.map(g=>g.turn),turn,select);
+  const nativePlayback={index:Math.min(frame,last),count:last,playing,speed,jump,toggle:()=>{if(playing)setPlaying(false);else if(last>0){if(frame>=last)setFrame(0);setPlaying(true);}},toggleSpeed:()=>setSpeed(s=>s===1?2:1)};
+  if(!p||!view||!current)return <p className="text-sm text-slate-400">No hay posiciones guardadas.</p>;
   const adapt=(rows:SetSheet[],source:VisibleSet["source"])=>rows.map(m=>({...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source}));
   const sheets={p1:adapt(record.visible_sheets.p1,"paste"),p2:adapt(record.visible_sheets.p2,"sheet")};
   const prevScore=before?.evaluation?.score,postScore=p.evaluation?.score,shown=frame===last?postScore:frame===0?prevScore:null;
   const score=(v:number|null|undefined)=>v==null?"—":Math.round(v*100)+"/100";
-  const groups=positions.slice(0,index+1).map(q=>({node:q.node,turn:q.resolved_turn,forced:q.forced,entries:q.entries}));
-  const chosen=archivedChoice(before,p.human_choice);
+  const groups=positions.slice(0,current.position+1).map(q=>({node:q.node,turn:q.resolved_turn,forced:q.forced,entries:q.entries}));
+  const chosen=positions.slice(start+1,end+1).flatMap((q,i)=>archivedChoice(positions[start+i],q.human_choice));
   const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="sparring-"+record.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{record.team_name} · {record.is_draft?"Borrador de v":"v"}{record.team_version_label} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
     <div className="grid gap-3 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)]">
       <div className="space-y-2">
-        <div className="flex items-stretch gap-2"><PositionEvaluationBar score={shown} label="Índice Fast registrado"/><div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={Math.max(1,p.resolved_turn??p.turn)} side="p1" players={{p1:"Tú",p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={view}
+        <div className="flex items-stretch gap-2"><PositionEvaluationBar score={shown} label="Índice Fast registrado"/><div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={turn} side="p1" players={{p1:"Tú",p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
           liveTeams={{own:<TeamRail label="Tú" sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/></div></div>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button variant="outline" size="sm" disabled={index===0} onClick={()=>select(index-1)}>Anterior</Button>
-          <select aria-label="Posición del replay" value={index} onChange={e=>select(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs">{positions.map((q,i)=><option key={q.node} value={i}>{positionLabel(q)} · #{i}</option>)}</select>
-          <Button variant="outline" size="sm" disabled={index===positions.length-1} onClick={()=>select(index+1)}>Siguiente</Button>
-          <Button variant="outline" size="sm" disabled={!last} onClick={()=>{if(playing)setPlaying(false);else{if(frame===last)setFrame(0);setPlaying(true);}}}>{playing?"Pausar":"Reproducir"}</Button>
-          <Button variant="outline" size="sm" disabled={frame===0} onClick={()=>{setPlaying(false);setFrame(0);}}>Antes</Button>
-          <Button variant="outline" size="sm" disabled={frame===last} onClick={()=>{setPlaying(false);setFrame(last);}}>Después</Button>
-        </div>
-        <input type="range" aria-label="Fotograma" min={0} max={last} value={Math.min(frame,last)} disabled={!last} onChange={e=>{setPlaying(false);setFrame(Number(e.target.value));}} className="w-full"/>
       </div>
       <div className="flex h-[clamp(430px,72vh,760px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
-        <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · {positionLabel(p)}</h3><p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p></div>
-        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={groups} node={p.node} through={index===0||frame===last?Infinity:frame-1}/></div>
+        <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · Turno {turn}</h3><p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p></div>
+        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={groups} node={positions[current.position].node} through={current.through}/></div>
       </div>
     </div>
     {!positions.some(q=>q.timeline?.some(f=>f.details?.length))&&<p className="text-[10px] text-slate-400">Este replay conserva cambios netos de PS, pero no contiene la nueva traza de críticos y fallos.</p>}
