@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl } from "@/lib/pokemon-data";
-import { buildReplayPlayback, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { buildReplayPlayback, projectReplayRoster, type ReplayRosterCard, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";nature?:string;hp?:number;max_hp?:number;pp?:number[]};
@@ -76,8 +76,22 @@ export function PositionEvaluationBar({score,className="",label="Valor estimado 
   </div>;
 }
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;outcomes?:Record<string,{text:string;tone:"damage"|"critical"|"heal"|"neutral"}[]>;shields?:string[];attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
+function ReplayTeamRail({label,cards}:{label:string;cards:ReplayRosterCard[]}){
+  return <section aria-label={label+" · PS del equipo"} className="rounded-md bg-[#b8c6ac]/65 p-1.5 text-slate-800">
+    <p className="mb-1 truncate text-center text-[10px] font-bold" title={label}>{label}</p>
+    <div className="grid grid-cols-3 gap-1">{cards.map((mon,i)=>{
+      const hp=mon.hp;
+      const description=mon.species+" · "+(hp===null?"PS no observados":hp===0?"0% · KO":hp+"% PS")+(mon.active?" · Activo":"");
+      return <div key={i} title={description} aria-label={description} className={"min-w-0 rounded-md border p-0.5 "+(mon.active?"border-emerald-700 bg-white/85 ring-1 ring-emerald-500/70":hp===0?"border-slate-500/30 bg-slate-500/10":"border-transparent")}>
+        <Image src={getSpriteUrl(mon.species)} alt={mon.species} width={48} height={48} unoptimized className={"mx-auto aspect-square w-full max-w-12 object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
+        <span className="block text-center text-[10px] font-bold leading-4 tabular-nums">{hp===null?"—":hp===0?"KO":hp+"%"}</span>
+        <div className="h-1 overflow-hidden rounded-full bg-slate-600/20">{hp!==null&&<div className={"h-full rounded-full "+(hp>50?"bg-green-600":hp>20?"bg-yellow-500":"bg-red-600")} style={{width:hp+"%"}}/>}</div>
+      </div>;
+    })}</div>
+  </section>;
+}
 type ReplayTurnControls = {previous:ReactNode;indicator:ReactNode;next:ReactNode};
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls}){
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
@@ -121,6 +135,12 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const other=side==="p1"?"p2":"p1";
   const conditions=frame?.conditions??scene.conditions;
   const showdown=!!live&&!!liveTeams;
+  const replayRoster=frame?.roster??data[turn]?.roster;
+  const replayTeams=!live&&rosterSpecies?{
+    own:<ReplayTeamRail label={players[side]} cards={projectReplayRoster(rosterSpecies[side]??[],side,replayRoster,active)}/>,
+    rival:<ReplayTeamRail label={players[other]} cards={projectReplayRoster(rosterSpecies[other]??[],other,replayRoster,active)}/>,
+  }:undefined;
+  const inlineRoster=geometry.width>=760;
   const terrain=conditions.find(x=>/terrain|psychic|grassy|misty|electric/i.test(x))??"";
   const trickRoom=conditions.some(x=>/trick room/i.test(x));
   const fieldTint=/psychic/i.test(terrain)?"#d8a8cf":/electric/i.test(terrain)?"#e6db91":/misty/i.test(terrain)?"#d9bfdc":/grassy/i.test(terrain)?"#a5c89b":"#a5c7a5";
@@ -136,6 +156,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     <div ref={fieldRef} className={showdown?"relative isolate min-h-[clamp(340px,53vh,510px)] overflow-visible rounded-sm border border-white/25 px-1 py-2 text-slate-800":"relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800"} style={{backgroundColor:showdown?fieldTint:undefined,backgroundImage:showdown?(trickRoom?"linear-gradient(90deg,#ffffff65 2px,transparent 2px),linear-gradient(0deg,#ffffff65 2px,transparent 2px),linear-gradient(170deg,#ffffff60,transparent 55%,#32594435)":"radial-gradient(ellipse at 70% 12%,#ffffff70,transparent 52%),linear-gradient(170deg,#386e5830,transparent 50%,#ffffff50)"):live?"linear-gradient(160deg,#b9d5bd,#e7edc9 65%,#a5c6a0)":"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:showdown?(trickRoom?"36px 36px,36px 36px,cover":"cover"):live?"cover":"13px 13px"}}>
       <div className={showdown?"absolute left-[17%] top-2 z-10 flex max-w-[40%] flex-wrap items-start gap-0.5":"absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1"}>{showdown&&<div className="w-full"><span className="inline-block rounded border border-slate-700/30 bg-white/60 px-2 py-0.5 text-sm font-bold">Turno {turn}</span></div>}{conditions.map(x=><span key={x} className={"rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 font-semibold "+(showdown?"text-[10px]":"text-xs")}>{x}</span>)}</div>
       {showdown&&<><div className="absolute bottom-12 left-0 z-[5] w-[15%]">{liveTeams?.own}</div><div className="absolute bottom-12 right-0 z-[5] w-[15%]">{liveTeams?.rival}</div></>}
+      {replayTeams&&inlineRoster&&<><div className="absolute bottom-12 left-[1%] z-[5] w-[13%]">{replayTeams.own}</div><div className="absolute bottom-12 right-[1%] z-[5] w-[13%]">{replayTeams.rival}</div></>}
       <div className={showdown?"flex min-h-[clamp(322px,51vh,490px)] flex-col justify-between gap-3 pb-10 pt-10":"flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4"}>{row(other,false)}{row(side,true)}</div>
       {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
         {arrows.map(a=><g key={a.target}>
@@ -150,6 +171,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       {live?.caption&&<div className="absolute inset-x-3 bottom-2 z-10 rounded-md bg-slate-900/85 px-3 py-2 text-sm font-semibold text-white">{live.caption}</div>}
       {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
     </div>
+    {replayTeams&&!inlineRoster&&<div className="grid grid-cols-2 gap-2">{replayTeams.own}{replayTeams.rival}</div>}
     {!live&&<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-2 text-xs" aria-label="Controles del replay">
       {turnControls?.previous}
       <div className="flex flex-wrap items-center justify-center gap-1" aria-label="Controles de reproducción">
