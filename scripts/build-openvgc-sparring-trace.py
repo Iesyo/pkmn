@@ -64,6 +64,8 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
+    fn sparring_trace_version(&self) -> u8 { 2 }
+
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
     fn step_traced<'py>(&mut self, py: Python<'py>, index: usize,
@@ -176,7 +178,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==6 and hasattr(v.BattlePool,'step_traced');print(v.__file__)", str(isolated)], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==6 and hasattr(v.BattlePool,'step_traced') and hasattr(v.BattlePool,'sparring_trace_version');print(v.__file__)", str(isolated)], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)
