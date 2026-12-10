@@ -20,7 +20,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         rivalPaste: str = Field(min_length=1, max_length=16000)
 
     class Command(BaseModel):
-        op: Literal["start", "advance", "undo", "rewind", "close"]
+        op: Literal["start", "advance", "undo", "rewind", "preview", "close"]
         revision: StrictInt | None = None
         node: StrictInt | None = None
         bring: list[StrictInt] | None = Field(default=None, max_length=4)
