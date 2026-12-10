@@ -231,10 +231,10 @@ class Session:
             raise ValueError("no previous turn")
 
 
-def _greedy(pool, side):
+def _greedy(pool, side, seed):
     # Real-engine smoke only; not Nana and not a player-facing hint.
     a = np.zeros((1, 2, 2), np.int32)
-    pool.greedy_actions(side, 9876 + side, a)
+    pool.greedy_actions(side, seed + side, a)
     return a.tolist()[0]
 
 
@@ -243,7 +243,9 @@ def smoke():
     fixture = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/openvgc-rewind-smoke.py"))
     team = fixture["TEAM"]
     start = perf_counter()
-    session = Session([team, team], [[0, 1, 2, 3]] * 2, 4242, _greedy)
+    policy_seed = [4342]
+    session = Session([team, team], [[0, 1, 2, 3]] * 2, 4242,
+                      lambda pool, side: _greedy(pool, side, policy_seed[0]))
     initial = session.player_request()
     assert initial["node"] == 0 and not initial["assisted"]
     assert "sides" not in initial and "events" not in initial and "seed" not in initial
@@ -252,7 +254,8 @@ def smoke():
         req = session.player_request()
         if req["status"] != -1:
             break
-        human = _greedy(session._restore(req["node"]), 0) if req["human_to_move"] else None
+        policy_seed[0] = 4342 + 2 * (len(req["history"]) - 1)
+        human = _greedy(session._restore(req["node"]), 0, policy_seed[0]) if req["human_to_move"] else None
         session.advance(human, revision=req["revision"])
     end = session.player_request()
     assert end["status"] != -1
@@ -279,6 +282,7 @@ def smoke():
     # Pick an alternative human joint, preserving the original rival choice.
     node = before["node"]
     original_child = path[path.index(node) + 1]
+    policy_seed[0] = 4342 + 2 * path.index(node)
     original = session._nodes[original_child].joint[0]
     alternative = None
     for slot in (0, 1):
@@ -300,6 +304,7 @@ def smoke():
             break
     assert alternative is not None and alternative["node"] != original_child
     assert session._nodes[end["node"]].state == saved
+    assert session._nodes[alternative["node"]].parent == node
     session._restore(end["node"])
     session._restore(alternative["node"])
     print(f"PASS: interactive session, stale/illegal rejection, forced switches, rewind, isolated branches ({(perf_counter()-start)*1000:.1f} ms)", flush=True)
