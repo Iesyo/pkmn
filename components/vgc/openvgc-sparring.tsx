@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Flag, Undo2, Pause, Play, SkipForward, UserRound } from "lucide-react";
+import { Bot, Flag, Undo2, Pause, Play, SkipForward, UserRound, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
@@ -408,10 +408,10 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
               <select aria-label="Velocidad de animación" value={speed} onChange={e=>setSpeed(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs"><option value={.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></select>
             </div>
           </details>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} title="Reiniciar con el mismo rival">Team Preview</Button>
-            <Button variant="outline" disabled={!active||blocked} onClick={()=>void command({op:"close"})} title="Cerrar partida"><Flag className="size-4"/> Cerrar</Button>
-            <Button variant="outline" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})} title="Deshacer turno"><Undo2 className="size-4"/> Deshacer</Button>
+          <div className="grid grid-cols-3 gap-2">
+            <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} aria-label="Volver a Team Preview" title="Volver a Team Preview"><LayoutGrid className="size-4" aria-hidden="true"/></Button>
+            <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>void command({op:"close"})} aria-label="Cerrar partida" title="Cerrar partida"><Flag className="size-4" aria-hidden="true"/></Button>
+            <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})} aria-label="Deshacer turno" title="Deshacer turno"><Undo2 className="size-4" aria-hidden="true"/></Button>
           </div>
         </div>
       </aside>
