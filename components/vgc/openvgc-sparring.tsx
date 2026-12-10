@@ -111,7 +111,7 @@ function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:
   const count=visible.reduce((n,g)=>n+g.entries.length,0);
   const follow=useRef(true);
   useEffect(()=>{if(scroll.current&&follow.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[count,node]);
-  return <div ref={scroll} onScroll={()=>{const el=scroll.current;if(el)follow.current=el.scrollHeight-el.clientHeight-el.scrollTop<36;}} role="log" aria-label="Log de batalla" className="min-h-0 flex-1 overflow-y-auto rounded border border-emerald-100/10 bg-black/15 text-sm">
+  return <div ref={scroll} onScroll={()=>{const el=scroll.current;if(el)follow.current=el.scrollHeight-el.clientHeight-el.scrollTop<36;}} role="log" aria-label="Log de batalla" className="h-full min-h-0 overflow-y-auto overscroll-contain rounded border border-emerald-100/10 bg-black/15 text-sm [scrollbar-gutter:stable]">
     {!visible.length&&<p className="px-3 py-3 text-xs text-emerald-100/65">Aún no hay eventos registrados.</p>}
     {visible.map(g=><section key={g.node} className="border-b border-white/10">
       <h4 className="sticky top-0 z-10 bg-[#19372b] px-3 py-1.5 text-xs font-bold text-emerald-100">{g.node===0?"Posición inicial":g.forced?"Cambio forzado":"Turno "+g.turn}</h4>
@@ -359,13 +359,13 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         {battle.pending!=="over"&&(!battle.human_to_move||canAdvance)&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
       </div>
-      <aside className="flex min-h-[260px] min-w-0 flex-col gap-3 rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-3 sm:p-4 lg:relative">
-        <div>
+      <aside className="flex h-[clamp(460px,74vh,680px)] min-h-0 min-w-0 self-start flex-col gap-3 overflow-hidden rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-3 sm:p-4">
+        <div className="shrink-0">
           <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
           <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
         </div>
-        <div className="flex h-[260px] min-h-0 flex-col lg:h-0 lg:flex-1"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
-        <div className="space-y-3">
+        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
+        <div className="shrink-0 space-y-3">
           <details className="rounded border border-white/10 p-2 text-xs text-emerald-100/80"><summary className="cursor-pointer">Historial y reproducción</summary>
             <div className="mt-2 flex flex-wrap gap-2">
               <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="min-w-0 rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
