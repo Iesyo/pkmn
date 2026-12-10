@@ -10,6 +10,17 @@ import { buildReplayPlayback, projectReplayRoster, type ReplayRosterCard, type P
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";nature?:string;hp?:number;max_hp?:number;pp?:number[]};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+const megaBase=(s:string)=>s.replace(/-Mega(?:-?[XYZ])?$/i,"");
+const canonicalMega=(s:string)=>s.replace(/-Mega([XYZ])$/i,"-Mega-$1");
+function ReplaySprite({species,width,height,className}:{species:string;width:number;height:number;className:string}){
+  const canonical=canonicalMega(species),base=megaBase(canonical);
+  const primary=getSpriteUrl(canonical);
+  const alternate=primary.includes("/gen5/")?primary.replace("/gen5/","/ani/").replace(/\\.png$/,".gif"):primary.includes("/ani/")?primary.replace("/ani/","/gen5/").replace(/\\.gif$/,".png"):primary;
+  const sources=[...new Set([primary,alternate,...(base!==canonical?[getSpriteUrl(base)]:[])])];
+  const [attempt,setAttempt]=useState(0);
+  const fallback=attempt>=sources.length;
+  return fallback?<span role="img" aria-label={species+" · Sprite no disponible"} title={species+" · Sprite no disponible"} className={className+" inline-flex items-center justify-center text-xs text-slate-500"}>?</span>:<Image src={sources[attempt]} alt={species} title={attempt>0&&sources[attempt]===getSpriteUrl(base)&&base!==canonical?species+" · Sprite de forma base":species} width={width} height={height} unoptimized onError={()=>setAttempt(i=>Math.min(i+1,sources.length))} className={className}/>;
+}
 const statusBadges:Record<string,{label:string;color:string}>={
   brn:{label:"BRN",color:"bg-red-600 text-white"}, burn:{label:"BRN",color:"bg-red-600 text-white"},
   frz:{label:"FRZ",color:"bg-sky-600 text-white"}, freeze:{label:"FRZ",color:"bg-sky-600 text-white"},
@@ -42,14 +53,14 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, outcomes, s
   if(!mon)return <div className="grid h-40 place-items-center text-xs text-slate-400">—</div>;
   const hp=mon.hp;
   const exact=sets?.filter(x=>speciesKey(x.species)===speciesKey(mon.species))??[];
-  const base=mon.species.replace(/-Mega(?:-[XY])?$/i,"");
+  const base=showdown?mon.species.replace(/-Mega(?:-[XY])?$/i,""):megaBase(mon.species);
   const matches=exact.length?exact:base!==mon.species?(sets?.filter(x=>speciesKey(x.species)===speciesKey(base))??[]):[];
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
   return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
     {showdown&&<div className="relative z-[3] mx-auto w-full max-w-44 text-center"><span className="block truncate text-[clamp(10px,1.1vw,15px)] font-black leading-tight text-slate-900 [text-shadow:0_1px_1px_white,1px_0_1px_white,-1px_0_1px_white]">{mon.species} <span className="font-semibold">L50</span></span><div className="flex items-center gap-1"><div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-sm border border-slate-700 bg-white/70 shadow-sm">{hp!=null&&<div className={"h-full rounded-[2px] transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-gradient-to-b from-green-400 to-green-700":hp>20?"bg-yellow-500":"bg-red-500")} style={{width:hp+"%"}}/>}</div><span className="shrink-0 rounded bg-slate-700/70 px-1 text-[10px] font-semibold text-white">{hp==null?"—":hp+"%"}</span><StatusBadge status={mon.status}/></div></div>}
     <div data-replay-slot={slot} className={showdown?"relative mx-auto flex h-[clamp(82px,14vh,152px)] w-full items-center justify-center":"relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center"}>
-      <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><Image src={showdown&&near?getSpriteUrl(mon.species).replace("/sprites/gen5/","/sprites/gen5-back/").replace("/sprites/ani/","/sprites/ani-back/"):getSpriteUrl(mon.species)} onError={e=>{const fallback=getSpriteUrl(mon.species);if(e.currentTarget.src!==fallback)e.currentTarget.src=fallback;}} alt={mon.species} width={168} height={168} unoptimized className={(showdown?(near?"h-[clamp(100px,17vh,170px)]":"h-[clamp(72px,12vh,120px)]"):"h-[clamp(96px,18vh,176px)]")+" w-auto object-contain [image-rendering:pixelated]"}/></div>
+      <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}>{showdown?<Image src={showdown&&near?getSpriteUrl(mon.species).replace("/sprites/gen5/","/sprites/gen5-back/").replace("/sprites/ani/","/sprites/ani-back/"):getSpriteUrl(mon.species)} onError={e=>{const fallback=getSpriteUrl(mon.species);if(e.currentTarget.src!==fallback)e.currentTarget.src=fallback;}} alt={mon.species} width={168} height={168} unoptimized className={(showdown?(near?"h-[clamp(100px,17vh,170px)]":"h-[clamp(72px,12vh,120px)]"):"h-[clamp(96px,18vh,176px)]")+" w-auto object-contain [image-rendering:pixelated]"}/>:<ReplaySprite key={mon.species} species={mon.species} width={168} height={168} className="h-[clamp(96px,18vh,176px)] w-auto object-contain [image-rendering:pixelated]"/>}</div>
       {action&&<div className="pointer-events-none absolute left-1/2 top-0 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 rounded-md border border-slate-500/25 bg-white/95 px-2 py-1 text-center text-xs font-bold leading-tight text-slate-800 shadow-sm" aria-label={mon.species+" · "+action}>{motion==="switch"&&<ArrowLeftRight className="size-3 shrink-0"/>}{action}</div>}
       {!!outcomes?.length&&<div className="pointer-events-none absolute inset-x-0 bottom-1 z-20 flex flex-wrap justify-center gap-0.5" aria-label={outcomes.map(o=>o.text).join(", ")}>{outcomes.map((o,i)=><span key={i} className={"rounded border border-white/80 px-1.5 py-0.5 text-xs font-black leading-tight shadow-md "+(o.tone==="critical"?"bg-orange-600 text-white":o.tone==="damage"?"bg-red-700 text-white":o.tone==="heal"?"bg-emerald-700 text-white":"bg-slate-800 text-white")}>{o.text}</span>)}</div>}
       {shield&&<div className="pointer-events-none absolute left-1 bottom-4 z-10 rounded-full border border-teal-500/40 bg-white/95 p-1.5 text-teal-700 shadow-sm" title="Protección confirmada" aria-label="Protección activa"><ShieldCheck className="size-6"/></div>}
@@ -146,7 +157,7 @@ function ReplayTeamRail({label,cards}:{label:string;cards:ReplayRosterCard[]}){
       const hp=mon.hp;
       const description=mon.species+" · "+(hp===null?"PS no observados":hp===0?"0% · KO":hp+"% PS")+(mon.active?" · Activo":"");
       return <div key={i} title={description} aria-label={description} className={"min-w-0 rounded-md border p-0.5 "+(mon.active?"border-emerald-700 bg-white/85 ring-1 ring-emerald-500/70":hp===0?"border-slate-500/30 bg-slate-500/10":"border-transparent")}>
-        <Image src={getSpriteUrl(mon.species)} alt={mon.species} width={48} height={48} unoptimized className={"mx-auto aspect-square w-full max-w-12 object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
+        <ReplaySprite key={mon.species} species={mon.species} width={48} height={48} className={"mx-auto aspect-square w-full max-w-12 object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
         <span className="block text-center text-[10px] font-bold leading-4 tabular-nums">{hp===null?"—":hp===0?"KO":hp+"%"}</span>
         <div className="h-1 overflow-hidden rounded-full bg-slate-600/20">{hp!==null&&<div className={"h-full rounded-full "+(hp>50?"bg-green-600":hp>20?"bg-yellow-500":"bg-red-600")} style={{width:hp+"%"}}/>}</div>
       </div>;
