@@ -19,7 +19,7 @@ from time import perf_counter
 
 import numpy as np
 
-from openvgc_sparring_view import observe_view, check_projection
+from openvgc_sparring_view import observe_view, check_projection, public_actions
 
 FORMAT = "gen9championsvgc2026regmd"
 PASS = (20, 0)
@@ -82,6 +82,7 @@ class _Node:
     joint: tuple | None
     state: tuple
     public: dict
+    actions_taken: tuple = ()
 
 
 class StaleRevision(ValueError):
@@ -177,6 +178,10 @@ class Session:
                         "mega_used": own["mega_used"], "conds": deepcopy(own["conds"])},
                 "field": deepcopy(state["field"]),
                 "opponent": deepcopy(self._nodes[self._head].public),
+                "visible_sheets": {"p1": [{k: deepcopy(m[k]) for k in ("species","item","ability","moves")} for m in own_mons],
+                                   "p2": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves")} for m in self._teams[1-side]]},
+                "last_actions": deepcopy(list(self._nodes[self._head].actions_taken)),
+                "parent_node": self._nodes[self._head].parent,
                 "history": [{"node": i, "turn": self._nodes[i].state[0]["turn"],
                              "pending": self._nodes[i].state[0]["pending"]}
                             for i in self._path(self._head)],
@@ -208,9 +213,12 @@ class Session:
             joint[side], joint[other] = choice, rival
             joint = tuple(joint)
             # The native engine checks joint legality, including double switches/mega.
+            actor_map = {}
+            observe_view(pool, self._side, self._teams, current[0], bring=self._bring, actor_map=actor_map)
             after = step(pool, joint)
             public = observe_view(pool, self._side, self._teams, after[0])
-            self._nodes.append(_Node(self._head, joint, after, public))
+            events = public_actions(current[0], after[0], actor_map, {}, self._side)
+            self._nodes.append(_Node(self._head, joint, after, public, tuple(events)))
             self._head = len(self._nodes) - 1
             self._revision += 1
             return self.player_request()
