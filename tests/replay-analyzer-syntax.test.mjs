@@ -159,3 +159,15 @@ test("new replay analyses always request Search and matrices without mode contro
  assert.ok(setup.includes("Analizar partida")&&setup.includes("Cancelar"));
  assert.ok(setup.includes("job.result.mode.toUpperCase()"));
 });
+
+test("weather, terrain and screens use shared identities and independent visual layers",()=>{
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ assert.ok(scene.includes("const replayEffectKey=replayEffectId"));
+ assert.ok(scene.includes('priority:e.scope==="weather"?3'));
+ assert.ok(scene.includes(".sort((a,b)=>a.priority-b.priority)"));
+ assert.ok(scene.includes("!screenColors[e.name]"));
+ assert.ok(scene.includes("ground={e.name===\"grassyterrain\"}"));
+ assert.ok(scene.includes("e.scope===side&&replayEffectKey(e.name)===id"));
+ assert.ok(scene.includes("<ReplaySideScreens effects={replayEffects} side={s}/>"));
+ assert.ok(scene.includes('!live&&<ReplaySideScreens'));
+});
