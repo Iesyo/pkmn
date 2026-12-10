@@ -101,9 +101,15 @@ def run(folder):
             except StaleRevision:
                 error = "La partida cambió; actualiza la posición."
             except (ValueError, KeyError):
+                print(f"Sparring: rejected {op} revision={command.get('revision')}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
                 # Do not expose native error text containing opponent internals.
                 error = "Acción no válida para la posición actual."
             except RuntimeError:
+                print(f"Sparring: failed {op} revision={command.get('revision')}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
                 error = "El motor rechazó la operación; se conserva la posición anterior."
             if session is None:
                 publish("running", stage="preview", preview=preview, commandId=cid, error=error)
