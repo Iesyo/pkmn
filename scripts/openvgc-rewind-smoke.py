@@ -82,6 +82,36 @@ def snapshot(p):
     return dict(inspect=p.inspect(0), dump=canonical_dump(p.dump(0)), masks=masks(p),
                 status=int(status[0]))
 
+def json_default(value):
+    # PyO3 exposes some Rust byte arrays (e.g. PP/status data) as bytes.
+    # Preserve binary values in reports; never stringify unknown types.
+    if isinstance(value, bytes):
+        return {"__bytes_hex__": value.hex()}
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+def encode_json(value, **kwargs):
+    return json.dumps(value, default=json_default, sort_keys=True, **kwargs)
+
+def check_json_encoding():
+    a = {"inspect": {"pp": bytes([0, 255, 128]), "events": [(1, bytes([2]))]}, "status": 0}
+    b = {"status": 0, "inspect": {"events": [(1, bytes([2]))], "pp": bytes([0, 255, 128])}}
+    checks = [
+        encode_json(a) == encode_json(b),
+        json.loads(encode_json(a))["inspect"]["pp"] == {"__bytes_hex__": "00ff80"},
+        encode_json(bytes([0])) != encode_json(bytes([1])),
+        encode_json(bytes([0])) != encode_json("00"),
+        bool(encode_json(a, indent=2)),
+    ]
+    try:
+        encode_json(object())
+    except TypeError:
+        checks.append(True)
+    else:
+        checks.append(False)
+    if not all(checks):
+        raise AssertionError("JSON encoding regression")
+    print("PASS: binary-safe JSON encoding (6/6)", flush=True)
+
 def check_equal(p, expected, label):
     actual = snapshot(p)
     if actual != expected:
@@ -90,8 +120,8 @@ def check_equal(p, expected, label):
         for field in fields:
             before, after = expected[field], actual[field]
             if field != "dump":
-                before = json.dumps(before, indent=2, sort_keys=True)
-                after = json.dumps(after, indent=2, sort_keys=True)
+                before = encode_json(before, indent=2)
+                after = encode_json(after, indent=2)
             diff = list(difflib.unified_diff(
                 before.splitlines(), after.splitlines(),
                 fromfile=f"original/{field}", tofile=f"restored/{field}",
@@ -186,7 +216,7 @@ def run(seed, max_steps):
     step(branch, action)
     check_equal(branch, result, "alternative repeated")
     check_equal(live, states[-1], "original unaffected")
-    digest = hashlib.sha256(json.dumps(states[-1], sort_keys=True).encode()).hexdigest()
+    digest = hashlib.sha256(encode_json(states[-1]).encode()).hexdigest()
     print(json.dumps(dict(seed=seed, decisions=len(log), forced=len(forced),
                           checkpoints=len(checkpoints), branch_at=i, original=digest,
                           max_restore_ms=round(max(times), 3),
@@ -201,6 +231,7 @@ def main():
     if args.seeds < 1 or args.max_steps < 2:
         parser.error("positive seeds and max-steps >= 2 required")
     check_canonical_dump()
+    check_json_encoding()
     for i in range(args.seeds):
         run(4242+i, args.max_steps)
     print("PASS: rewind, exact replay, forced switches and isolated branches", flush=True)
