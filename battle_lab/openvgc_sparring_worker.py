@@ -59,6 +59,7 @@ def run(folder):
     session = None
     next_revision = 0
     restarted = False
+    hint = None
 
     def publish(phase, **fields):
         write_json(state_file, {"phase": phase, "engine": "openVGCengine",
@@ -102,6 +103,7 @@ def run(folder):
                         raise ValueError("Selecciona primero tus cuatro Pokémon.")
                     human_bring = bring_four(command["bring"])
                     bring = [human_bring, rival_bring]
+                    hint = None
                     session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring),
                                       initial_revision=next_revision, assisted=restarted)
                 elif op == "preview":
@@ -111,12 +113,18 @@ def run(folder):
                     next_revision = revision + 1
                     restarted = True
                     session = None
+                    hint = None
+                elif op == "hint":
+                    hint = session.coach(bot.coach, revision=command["revision"])
                 elif op == "advance":
                     session.advance(command.get("actions"), revision=command["revision"])
+                    hint = None
                 elif op == "undo":
                     session.undo_turn(revision=command["revision"])
+                    hint = None
                 elif op == "rewind":
                     session.rewind(command["node"], revision=command["revision"])
+                    hint = None
                 else:
                     raise ValueError("Operación no válida para esta etapa.")
             except StaleRevision:
@@ -136,7 +144,7 @@ def run(folder):
                 publish("running", stage="preview", preview=preview, commandId=cid, error=error)
             else:
                 publish("running", stage="battle", battle=session.player_request(),
-                        commandId=cid, error=error, checkpoint=bot.checkpoint)
+                        commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint)
     except Exception:
         # Flush the original error before the parent can observe phase=error
         # and terminate this process. Never include the traceback in HTTP.
