@@ -20,7 +20,7 @@ type Battle = {
   opponent:{active:(RivalMon|null)[];preview:string[]};
   field:{weather:string;terrain:string;trick_room:number};
   history:{node:number;turn:number;pending:string}[];assisted:boolean;
-  visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:{slot:string;move:string;target:string|null}[];parent_node?:number|null;
+  visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:{kind?:"move"|"faint";slot:string;move:string;target:string|null}[];parent_node?:number|null;
 };
 type Job = {id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
@@ -113,8 +113,20 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
       }
       const recorded=(battle.last_actions??[]).filter(e=>old.active[e.slot]);
-      const next=recorded.map((e,i):LiveBattleBoard=>({...old,revision:live.revision*100+i,actions:{[e.slot]:e.move},motions:{[e.slot]:"move"},attack:e.target&&old.active[e.target]?{actor:e.slot,targets:[e.target],label:e.move}:undefined,animationMs:850}));
-      next.push({...live,revision:live.revision*100+99,motions,animationMs:850,caption:"Resultado de la decisión"});
+      // Native v0.3.0 exposes ordered move/KO events, not intermediate HP.
+      // Preserve confirmed KOs in order; do not assign aggregate HP loss to
+      // an individual move or play a misleading simultaneous damage effect.
+      let active={...old.active};
+      const next=recorded.map((e,i):LiveBattleBoard=>{
+        const faint=e.kind==="faint";
+        if(faint&&active[e.slot])active={...active,[e.slot]:{...active[e.slot],hp:0}};
+        return {...old,active,revision:live.revision*100+i,
+          actions:{[e.slot]:e.move},motions:{[e.slot]:faint?"faint":"move"},
+          attack:!faint&&e.target&&active[e.target]?{actor:e.slot,targets:[e.target],label:e.move}:undefined,
+          animationMs:850};
+      });
+      const switches=Object.fromEntries(Object.entries(motions).filter(([,motion])=>motion==="switch"));
+      next.push({...live,revision:live.revision*100+99,motions:switches,animationMs:850,caption:"PS confirmados al cierre de la resolución"});
       setFrames(next);setDisplay(next[0]);setPlaying(next.length>1);
     }else{setFrames([]);setPlaying(false);setDisplay(live);}
   },[live,battle]);
@@ -246,7 +258,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       </div>
       <aside className="min-w-0 space-y-3 rounded-xl border border-white/10 bg-slate-950/60 p-3">
         <div className="flex items-center gap-3"><div className="w-14 shrink-0 rounded-xl bg-cyan-400/10 p-2 text-center text-xl">⚔</div><div><p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Sparring · Fast</p><h3 className="text-lg font-bold">{rivalLabel||"OpenVGC"}</h3><p className="text-xs text-slate-400">Turno {Math.max(1,battle.turn)}{battle.assisted?" · Asistida":""}</p></div></div>
-        <div className="rounded-lg border border-white/10 p-3 text-sm"><p className="font-semibold">{battle.pending==="over"?(battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"):animating?"Resolviendo el turno":battle.human_to_move?"Tu turno":"Cambio del rival"}</p><p className="mt-1 text-xs text-slate-400">{animating?"Observa las acciones registradas.":battle.pending==="forced"?"Selecciona el reemplazo legal.":"Selecciona tus acciones en los controles bajo el campo."}</p></div>
+        <div className="rounded-lg border border-white/10 p-3 text-sm"><p className="font-semibold">{battle.pending==="over"?(battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"):animating?"Resolviendo el turno":battle.human_to_move?"Tu turno":"Cambio del rival"}</p><p className="mt-1 text-xs text-slate-400">{animating?"Observa las acciones registradas.":battle.pending==="forced"?(battle.human_to_move?"Selecciona el reemplazo legal.":"OpenVGC elige el reemplazo rival. Pulsa Continuar."):"Selecciona tus acciones en los controles bajo el campo."}</p></div>
         <div className="space-y-1"><p className="text-xs font-semibold text-slate-300">Equipo rival · hoja abierta</p><div className="grid grid-cols-3 gap-1">{battle.opponent.preview.map((species,i)=><div key={i} className="text-center text-[10px] text-slate-400"><Sprite species={species}/>{species}</div>)}</div></div>
         <div className="space-y-1 border-t border-white/10 pt-2"><p className="text-xs font-semibold">Acciones registradas</p>{(battle.last_actions??[]).length?(battle.last_actions??[]).map((e,i)=><p key={i} className={"rounded px-2 py-1 text-xs "+(animating&&i===frameIndex?"bg-cyan-400/15 text-cyan-200":"text-slate-400")}>{i+1}. {frames[i]?.active[e.slot]?.species??(e.slot.startsWith("p1")?"Tu equipo":"Rival")} · {e.move}</p>):<p className="text-xs text-slate-500">Sin acciones registradas todavía.</p>}</div>
         <Button variant="outline" size="sm" className="w-full" disabled={!active||blocked} onClick={()=>void command({op:"close"})}>Cerrar partida</Button>
