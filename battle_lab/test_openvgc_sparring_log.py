@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from battle_lab.openvgc_sparring_log import effects, initial_log, resolution_log, shown_hp
+from battle_lab.openvgc_sparring_log import effects, initial_log, resolution_log, shown_hp, project_details
 
 
 def fixture():
@@ -58,6 +58,37 @@ class PublicLogTest(unittest.TestCase):
         entries=resolution_log(a,[b],b,[])
         self.assertIn("Visible newcomer",str(entries))
         self.assertNotIn("Secret",str(entries))
+
+    def test_actual_damage_is_separate_from_net_hp_and_rival_hp_is_private(self):
+        a=fixture()
+        b=deepcopy(a)
+        b["opponent"]["active"][0]["hp_fraction"]=.65
+        b["own"]["mons"][0]["hp"]=85
+        raw=[(0,4,"Psychic","hit",45.2,90,True),(4,0,"Heat Wave","hit",15.,15,False)]
+        details=project_details(raw,{0:"p1a",4:"p2a"},a)
+        self.assertEqual(details[0]["percent"],45.2)
+        self.assertIsNone(details[0]["amount"])
+        self.assertEqual(details[1]["amount"],15)
+        b["details"]=details
+        entries=resolution_log(a,[b],b,[])
+        self.assertIn("Psychic → Heatran (rival): −45.2%",entries[0]["text"])
+        self.assertIn("Golpe crítico",entries[0]["text"])
+        self.assertIn("15 PS",entries[1]["text"])
+        self.assertTrue(any("Saldo de PS -35%" in e["text"] for e in entries))
+        self.assertEqual(entries[0]["kind"],"critical")
+
+    def test_miss_protect_immune_and_hidden_identity(self):
+        a=fixture()
+        raw=[(0,4,"Psychic","miss",0.,0,False),
+             (0,4,"Psychic","blocked",0.,0,False),
+             (0,4,"Psychic","immune",0.,0,False),
+             (0,6,"Hidden","hit",50.,100,True)]
+        details=project_details(raw,{0:"p1a",4:"p2a"},a)
+        self.assertEqual(len(details),3)
+        entries=resolution_log(a,[dict(a,details=details)],a,[])
+        self.assertEqual([e["kind"] for e in entries],["miss","blocked","immune"])
+        self.assertNotIn("Hidden",str(entries))
+        self.assertNotIn("Golpe crítico",str(entries))
 
 if __name__=="__main__":
     unittest.main()
