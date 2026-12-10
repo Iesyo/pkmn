@@ -222,6 +222,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     void poll();return()=>{controller.abort();clearTimeout(timer);};
   },[id]);
   useEffect(()=>{setActions([null,null]);setMovePicker(null);setMegaDraft(false);},[battle?.revision,id]);
+  useEffect(()=>{if(job?.stage==="preview")setBring([]);},[job?.stage,id]);
   const active=Boolean(id&&!job)||job?.phase==="queued"||job?.phase==="running";
   const blocked=busy||Boolean(pending)||Boolean(job?.pendingCommandId)||animating;
   async function launch(manual=false){
@@ -374,6 +375,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
             </div>
           </details>
           <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} title="Reiniciar con el mismo rival">Team Preview</Button>
             <Button variant="outline" disabled={!active||blocked} onClick={()=>void command({op:"close"})} title="Cerrar partida"><Flag className="size-4"/> Cerrar</Button>
             <Button variant="outline" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})} title="Deshacer turno"><Undo2 className="size-4"/> Deshacer</Button>
           </div>
