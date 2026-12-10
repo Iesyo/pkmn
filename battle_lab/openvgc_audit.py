@@ -250,7 +250,7 @@ def install_routes(app, service):
                 state = {"phase": "cancelled", "message": "Auditoría cancelada."}
             elif state.get("phase") in ACTIVE or (code and state.get("phase") != "error"):
                 state = {"phase": "error", "message": "El proceso terminó sin resultado (código %s)." % code}
-        if state.get("phase") == "completed":
+        if state.get("phase") == "completed" and job.get("kind") != "sparring":
             try:
                 state["result"] = read_json(folder / "result.json")
             except (OSError, ValueError):
@@ -351,6 +351,9 @@ def install_routes(app, service):
             job["cancelled"] = True
             job["process"].terminate()
         return snapshot(job)
+
+    from battle_lab.openvgc_sparring_api import install_sparring_routes
+    install_sparring_routes(app, service, snapshot, jobs)
 
     @app.on_event("shutdown")
     async def shutdown():
