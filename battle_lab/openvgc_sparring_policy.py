@@ -1,0 +1,175 @@
+"""Fast OpenVGC policy for the isolated Sparring session (private worker only).
+
+No Showdown battle server, adaptive Nana memory, or Search rollouts here.
+Checkpoint is loaded once; legal choices use upstream observation and masks.
+Run: <OpenVGC python> battle_lab/openvgc_sparring_policy.py --smoke
+"""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+import os
+from pathlib import Path
+import runpy
+import sys
+from time import perf_counter
+
+import numpy as np
+
+from openvgc_audit import installation, CHECKPOINT, VERSION, FORMAT
+from openvgc_sparring_session import Session, _greedy
+
+
+def public_sheet(team):
+    # M-D open sheet: never supply actual hidden stat-point allocations
+    # or IVs to an opponent's spread estimator.
+    allowed = ("species", "ability", "item", "moves", "nature", "gender")
+    return [{k: deepcopy(s[k]) for k in allowed if k in s} for s in team]
+
+
+class FastPolicy:
+    """Trusted worker adapter; all inputs and outputs stay server-side."""
+    def __init__(self, *, device=None, seed=4300):
+        root, _ = installation()
+        sys.path[:0] = [str(root / "trainer"), str(root / "suite")]
+        os.environ.pop("OPENVGC_STANDIN_REGULATION", None)
+        # The bundled data loaders resolve paths relative to the release root.
+        # This class is intended for a dedicated process, not the web server.
+        os.chdir(root)
+        import torch
+        import vgc_engine as ve
+        from vgc_suite import __version__
+        from vgc_suite.core.models import newest_checkpoint
+        from vgc_trainer.formats import CURRENT
+        from vgc_trainer.amp import pick_device
+        from vgc_trainer.model import load_policy, obs_compatible
+        from vgc_trainer.env import Observation, Masks, read_masks, SHEETS_OPEN
+        from vgc_trainer.preview import PreviewNet, sample_bring
+        from vgc_trainer.model import load_weights
+        from vgc_trainer.showdown.agent import sheet_tokens
+
+        if __version__ != VERSION or CURRENT != FORMAT:
+            raise RuntimeError("Sparring requires OpenVGC v0.3.0 native M-D")
+        checkpoint = newest_checkpoint().resolve()
+        if checkpoint != (root / "models" / CHECKPOINT).resolve():
+            raise RuntimeError("Unexpected OpenVGC checkpoint")
+        self.dev = pick_device(device)
+        ck = torch.load(checkpoint, map_location=self.dev)
+        if not obs_compatible(ck.get("meta", {}).get("obs_version"), ve.OBS_VERSION):
+            raise RuntimeError("Incompatible observation version")
+        self.net = load_policy(ck, self.dev)
+        self.needs_calc = bool(ck.get("meta", {}).get("calc"))
+        if not ck.get("preview"):
+            raise RuntimeError("Checkpoint has no team-preview head")
+        self.preview = PreviewNet().to(self.dev).eval()
+        load_weights(self.preview, ck["preview"])
+        self.torch, self.ve = torch, ve
+        self.Observation, self.Masks, self.read_masks = Observation, Masks, read_masks
+        self.sheet_tokens, self.sample_bring, self.SHEETS_OPEN = sheet_tokens, sample_bring, SHEETS_OPEN
+        self.gen = torch.Generator(device=self.dev).manual_seed(seed)
+        self.calls = 0
+        self.checkpoint = checkpoint.name
+
+    def choose_bring(self, own, foe):
+        """Select from sheets, before seeing the human's actual bring-four."""
+        torch = self.torch
+        token = self.SHEETS_OPEN.set(True)
+        try:
+            x = np.concatenate([self.sheet_tokens(own, FORMAT),
+                                self.sheet_tokens(public_sheet(foe), FORMAT, as_opponent=True)])[None]
+            with torch.inference_mode():
+                lead, back, _ = self.preview(torch.from_numpy(x).to(self.dev))
+                four = self.sample_bring(lead, back, self.gen)[0][0].tolist()
+        finally:
+            self.SHEETS_OPEN.reset(token)
+        result = [int(i) for i in four]
+        if len(result) != 4 or len(set(result)) != 4 or any(not 0 <= i < 6 for i in result):
+            raise RuntimeError("Model returned invalid bring-four")
+        return result
+
+    def bind(self, teams, bring):
+        """Bind to a fixed game; own roster indices match engine action frame."""
+        own_bring = deepcopy(bring)
+        guesses = None
+        if self.needs_calc:
+            from vgc_trainer.search import guessed_spreads
+            from vgc_trainer.showdown.live_search import spread_source
+            sheets = [public_sheet(t) for t in teams]
+            estimated = guessed_spreads(sheets, spread_source(None))
+            guesses = [[(nature, points, "") for nature, points in row] for row in estimated]
+
+        def policy(pool, side):
+            torch = self.torch
+            obs = self.Observation.empty(1)
+            mask = self.Masks.empty(1)
+            self.read_masks(pool, mask)
+            if not mask.to_move[0, side]:
+                raise RuntimeError("Policy called when side cannot move")
+            pool.observe(side, obs.field, obs.mon_ids, obs.mon_features, obs.history)
+            inputs = tuple(torch.from_numpy(a).to(self.dev) for a in
+                           (obs.field, obs.mon_ids, obs.mon_features, obs.history))
+            inputs += (torch.tensor([own_bring[side]], device=self.dev),)
+            if guesses is not None:
+                foe = 1 - side
+                # Routing guessed public spreads into engine slots is internal;
+                # neither the true spreads nor the foe's bring indices enter the net.
+                pool.set_guesses([0], side, [[guesses[foe][i] for i in own_bring[foe]]])
+                calc = np.zeros((1, self.ve.CALC_FEATURES), dtype=np.float32)
+                pool.calc(side, calc)
+                inputs += (torch.from_numpy(calc).to(self.dev),)
+            rows = np.array([0], dtype=np.int64)
+            with torch.inference_mode():
+                out = self.net.act(inputs,
+                    torch.from_numpy(mask.bits_at(rows, side)).to(self.dev),
+                    torch.from_numpy(mask.gimmick_codes_at(rows, side)).to(self.dev),
+                    torch.from_numpy(mask.min_switches[rows, side]).to(self.dev),
+                    self.gen, temperature=1.0)
+            self.calls += 1
+            return out["actions"][0].cpu().tolist()
+
+        return policy
+
+
+def smoke(device):
+    fixture_path = Path(__file__).resolve().parents[1] / "scripts/openvgc-rewind-smoke.py"
+    team = runpy.run_path(str(fixture_path))["TEAM"]
+    start = perf_counter()
+    bot = FastPolicy(device=device)
+    print(f"Loaded {bot.checkpoint} on {bot.dev}; calc={bot.needs_calc}", flush=True)
+    rival_bring = bot.choose_bring(team, team)
+    teams = [team, team]
+    bring = [[0, 1, 2, 3], rival_bring]
+    session = Session(teams, bring, 4242, bot.bind(teams, bring))
+    for i in range(12):
+        req = session.player_request()
+        if req["status"] != -1:
+            break
+        human = _greedy(session._restore(req["node"]), 0, 4342 + 2*i) if req["human_to_move"] else None
+        t = perf_counter()
+        result = session.advance(human, revision=req["revision"])
+        print(f"Decision {i+1}: turn={result['turn']} pending={result['pending']} elapsed={(perf_counter()-t)*1000:.1f} ms", flush=True)
+    end = session.player_request()
+    assert bot.calls >= 2 and len(end["history"]) >= 3
+    calls = bot.calls
+    saved = session._nodes[end["node"]].state
+    session._restore(end["node"])
+    rewound = session.rewind(0, revision=end["revision"])
+    assert rewound["assisted"] and rewound["node"] == 0 and bot.calls == calls
+    assert session._nodes[end["node"]].state == saved
+    first = _greedy(session._restore(0), 0, 4342)
+    branch = session.advance(first, revision=rewound["revision"])
+    assert branch["node"] != end["node"] and bot.calls == calls + 1
+    session._restore(end["node"])
+    session._restore(branch["node"])
+    assert bot.calls == calls + 1
+    print(f"PASS: checkpoint, preview, legal Fast inference, rewind without inference, new branch ({(perf_counter()-start):.2f} s)", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--device", default=None)
+    args = parser.parse_args()
+    if not args.smoke:
+        parser.error("use --smoke")
+    smoke(args.device)
