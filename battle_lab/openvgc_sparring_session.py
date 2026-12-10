@@ -250,7 +250,7 @@ class Session:
                         "mega_used": own["mega_used"], "conds": deepcopy(own["conds"])},
                 "field": deepcopy(state["field"]),
                 "opponent": deepcopy(self._nodes[self._head].public),
-                "visible_sheets": {"p1": [{k: deepcopy(m[k]) for k in ("species","item","ability","moves")} for m in own_mons],
+                "visible_sheets": {"p1": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves")} for m in self._teams[side]],
                                    "p2": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves")} for m in self._teams[1-side]]},
                 "last_actions": deepcopy(list(self._nodes[self._head].actions_taken)),
                 "timeline": deepcopy(list(self._nodes[self._head].timeline)),
