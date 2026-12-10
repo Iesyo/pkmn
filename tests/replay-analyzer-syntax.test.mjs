@@ -92,3 +92,18 @@ test("rival sheet remains visible and detailed review is below the battlefield",
  assert.equal(index.choicespecs,70);
  assert.ok(code.includes("itemicons-sheet.png?v1")&&code.includes("Math.floor(num/16)*24"));
 });
+
+test("analyzer preflight fills only the identified player's paste and defaults viewer safely",()=>{
+ const code=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ assert.ok(code.includes('fetch("/api/replays/analyzer-preview"'));
+ assert.ok(code.includes('if(next.rosterMatches&&completePaste)'));
+ assert.ok(code.includes('if(next.ownSide==="p1")setPaste1(savedPaste);else setPaste2(savedPaste);'));
+ assert.ok(code.includes('setSide(next.ownSide)'));
+ assert.ok(code.includes('ownSide&&r.turns.some(t=>t.side===ownSide)?ownSide:r.turns[0]?.side'));
+ assert.ok(code.includes('job?.result&&!pendingPreview&&<ReplayReport'));
+ assert.ok(code.includes('if(!open||preview||previewError)return;'));
+ assert.ok(code.includes('Selección manual disponible.'));
+ assert.ok(code.includes('(["both","p1","p2"] as const)'));
+ const api=readFileSync(new URL("../app/api/replays/analyzer-preview/route.ts",import.meta.url),"utf8");
+ assert.ok(api.includes('getShowdownNames()')&&api.includes('fetchShowdownReplay(payload.replayUrl)'));
+});
