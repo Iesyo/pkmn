@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Flag, Undo2, Lightbulb, UserRound, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PositionEvaluationBar, ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
 import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/openvgc-sparring-choices.mjs";
@@ -32,13 +33,11 @@ type Battle = {
 };
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
-type ReviewAction = {actor:string;move:string;target:string|null;mega:boolean};
-type SearchReview = {method:"opening_search";grade:string;played:ReviewAction[];best:ReviewAction[];played_score:number;best_score:number;gap:number;stable:boolean;worlds:number;candidates:number;replies:number;seeds:number;elapsed_ms:number}|{method:"unavailable";reason:string};
-type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[];review?:SearchReview};
+type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
-type Job = {evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
+type Job = {archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
@@ -47,7 +46,7 @@ function boosts(values:number[]) {return Object.fromEntries(values.map((v,i)=>[s
 const rosterKey=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xyz])?$/i,"").replace(/[^a-z0-9]/g,"");
 const hpPercent=(fraction:number)=>fraction>0?Math.max(1,Math.min(100,Math.round(fraction*100))):0;
 type SparringBoard=LiveBattleBoard&{ownHp:Record<string,number>;rivalHp:Record<string,number>};
-function board(b:Battle):SparringBoard {
+function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"|"revision">):SparringBoard {
   const active:PlaybackBoard={};
   b.own.active.slice(0,2).forEach((idx,i)=>{
     const m=b.own.mons[idx]; if(!m)return;
@@ -71,6 +70,40 @@ function board(b:Battle):SparringBoard {
   const ownHp=Object.fromEntries(b.own.mons.map(m=>[rosterKey(m.species),hpPercent(m.hp/Math.max(1,m.max_hp))]));
   const rivalHp=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,m.fainted?0:hpPercent(m.hp_fraction)]));
   return {active,conditions,revision:b.revision,ownHp,rivalHp};
+}
+function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"|"revision"|"timeline"|"last_actions">,old:SparringBoard){
+  const live=board(battle);
+      let prior=old;
+      const next:SparringBoard[]=[];
+      for(const [i,point] of (battle.timeline??[]).entries()){
+        const view=board({...battle,...point,rival_seen:point.rival_seen??{}});
+        const motions:Record<string,string>={};
+        for(const [slot,m] of Object.entries(view.active)){
+          const p=prior.active[slot];
+          if(!p||p.species!==m.species)motions[slot]="switch";
+          else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
+          else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
+          else if(p.status!==m.status||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts))motions[slot]="status";
+        }
+        const events=point.events??[],moves=events.filter(e=>e.kind==="move");
+        const labels:Record<string,string>={};
+        const messages=events.map(e=>{
+          const name=prior.active[e.slot]?.species??view.active[e.slot]?.species??"Pokémon";
+          if(e.kind==="move"&&prior.active[e.slot]?.species===view.active[e.slot]?.species){labels[e.slot]=e.move;if(!motions[e.slot])motions[e.slot]="move";}
+          if(e.kind==="faint"&&view.active[e.slot]?.hp===0)labels[e.slot]="KO";
+          return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;
+        });
+        const move=moves.length===1?moves[0]:null;
+        const attack=move&&move.target&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
+        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,animationMs:850,caption:messages.join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
+        prior=view;
+      }
+      // Unmodified upstream has no action HP snapshots. Show the actual result
+      // atomically instead of pretending that final HP belongs to earlier moves.
+      if(!next.length)next.push({...live,revision:live.revision*1000+999,caption:(battle.last_actions??[]).map(e=>{const name=old.active[e.slot]?.species??"Pokémon";return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;}).join(" · ")||"Resolución del combate"});
+      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
+
+  return next;
 }
 async function request<T>(path="",data?:unknown,signal?:AbortSignal):Promise<T>{
   const res=await fetch(API+path,{cache:"no-store",signal,...(data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
@@ -143,32 +176,90 @@ function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:Playback
     </div>
   </section>;
 }
-function SearchReviewCard({review}:{review:SearchReview}){
-  if(review.method==="unavailable")return <p className="text-[10px] text-emerald-100/45">Search: {review.reason}</p>;
-  const line=(a:ReviewAction[])=>a.map(x=>x.actor+": "+(x.mega?"Mega · ":"")+x.move+(x.target?" → "+x.target:"")).join(" / ");
-  const gradeColor=review.grade==="Buena"?"text-emerald-300":review.grade==="Incierta"?"text-slate-300":review.grade==="Imprecisión"?"text-amber-300":"text-rose-300";
-  const score=(x:number)=>Math.round(x*100);
-  return <div className="mt-1.5 space-y-1 rounded border border-emerald-100/15 bg-[#19372b] p-2 text-xs" aria-label="Revisión Search de la jugada">
-    <div className="flex flex-wrap items-center justify-between gap-1"><strong className={gradeColor}>{review.grade} · Search</strong><span className="font-mono text-emerald-100/80">Δ {Math.round(review.gap*100)} pts</span></div>
-    <p className="break-words text-slate-200"><strong>Tu jugada ({score(review.played_score)}):</strong> {line(review.played)}</p>
-    <p className="break-words text-emerald-200"><strong>Mejor evaluada ({score(review.best_score)}):</strong> {line(review.best)}</p>
-    <p className="text-[10px] text-emerald-100/60">{review.worlds} hipótesis · {review.candidates} jugadas · {review.replies} respuestas y {review.seeds} semillas por hipótesis.</p>
-    <p className="text-[10px] text-emerald-100/60">Índice esperado a un turno, con reservas y spreads estimados. Calificación provisional; no es probabilidad de victoria.</p>
-  </div>;
-}
-function BattleLog({groups,node,through,settled}:{groups:LogGroup[];node:number;through:number;settled:boolean}){
+function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:number}){
   const scroll=useRef<HTMLDivElement>(null);
-  const visible=groups.map(g=>({...g,review:g.node!==node||settled?g.review:undefined,entries:g.node===node?g.entries.filter(e=>e.frame<=through):g.entries})).filter(g=>g.entries.length||g.review);
-  const count=visible.reduce((n,g)=>n+g.entries.length+(g.review?1:0),0);
+  const visible=groups.map(g=>({...g,entries:g.node===node?g.entries.filter(e=>e.frame<=through):g.entries})).filter(g=>g.entries.length);
+  const count=visible.reduce((n,g)=>n+g.entries.length,0);
   const follow=useRef(true);
   useEffect(()=>{if(scroll.current&&follow.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[count,node]);
   return <div ref={scroll} onScroll={()=>{const el=scroll.current;if(el)follow.current=el.scrollHeight-el.clientHeight-el.scrollTop<36;}} role="log" aria-label="Log de batalla" className="h-full min-h-0 overflow-y-auto overscroll-contain rounded border border-emerald-100/10 bg-black/15 text-sm [scrollbar-gutter:stable]">
     {!visible.length&&<p className="px-3 py-3 text-xs text-emerald-100/65">Aún no hay eventos registrados.</p>}
     {visible.map(g=><section key={g.node} className="border-b border-white/10">
       <h4 className="sticky top-0 z-10 bg-[#19372b] px-3 py-1.5 text-xs font-bold text-emerald-100">{g.node===0?"Posición inicial":g.forced?"Cambio forzado":"Turno "+g.turn}</h4>
-      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{entry.text}</p>)}{g.review&&<SearchReviewCard review={g.review}/>}</div>
+      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{entry.text}</p>)}</div>
     </section>)}
   </div>;
+}
+type ArchivePosition = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"|"revision"|"timeline"|"last_actions"|"turn"|"node"|"pending"|"status"|"actions"|"gimmick"|"min_switches"> & {
+  entries:LogEntry[];resolved_turn:number|null;forced:boolean;human_choice:Action[]|null;evaluation:PositionEvaluation|null;
+};
+type HistoryRow={id:string;played_at:string;rival_label:string;result:"win"|"loss"|"tie";turns:number;assisted:boolean};
+type NativeArchive=HistoryRow&{schema:string;source:"sparring";team_version_id:string;team_name:string;team_version_label:string;format:string;engine_version:string;checkpoint:string;own_paste:string;own_bring:number[];positions:ArchivePosition[];visible_sheets:{p1:SetSheet[];p2:SetSheet[]};trace_available:boolean};
+const resultLabel=(result:HistoryRow["result"])=>result==="win"?"Victoria":result==="loss"?"Derrota":"Empate";
+const positionLabel=(p:ArchivePosition)=>p.node===0?"Posición inicial":p.forced?"Cambio forzado":"Turno "+p.resolved_turn;
+function archivedChoice(before:ArchivePosition|undefined,choice:Action[]|null){
+  if(!before||!choice)return [];
+  return choice.flatMap(([a,mega],i)=>{
+    if(a===20)return [];
+    const actor=before.own.mons[before.own.active[i]];
+    const target=a<16?(a%4<2?before.opponent.active[a%4]?.species:a%4===2?before.own.mons[before.own.active[1-i]]?.species:null):null;
+    const move=a>=16?"Cambiar a "+(before.own.mons[a-16]?.species??"reserva"):actor?.moves[Math.floor(a/4)]??"Movimiento";
+    return [(actor?.species??"Slot "+(i+1))+": "+(mega?"Mega · ":"")+move+(target?" → "+target:"")];
+  });
+}
+function NativeSparringAnalyzer({record}:{record:NativeArchive}){
+  const [index,setIndex]=useState(0),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false);
+  const positions=record.positions,p=positions[index],before=positions[index-1];
+  const frames=useMemo(()=>before?[board(before),...resolutionFrames(p,board(before))]:[board(p)],[p,before]);
+  const last=frames.length-1,view=frames[Math.min(frame,last)];
+  useEffect(()=>{if(!playing)return;if(frame>=last){setPlaying(false);return;}const timer=setTimeout(()=>setFrame(v=>Math.min(last,v+1)),1200);return()=>clearTimeout(timer);},[playing,frame,last]);
+  const select=(n:number)=>{setPlaying(false);setIndex(Math.max(0,Math.min(positions.length-1,n)));setFrame(0);};
+  const adapt=(rows:SetSheet[],source:VisibleSet["source"])=>rows.map(m=>({...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source}));
+  const sheets={p1:adapt(record.visible_sheets.p1,"paste"),p2:adapt(record.visible_sheets.p2,"sheet")};
+  const prevScore=before?.evaluation?.score,postScore=p.evaluation?.score,shown=frame===last?postScore:frame===0?prevScore:null;
+  const score=(v:number|null|undefined)=>v==null?"—":Math.round(v*100)+"/100";
+  const groups=positions.slice(0,index+1).map(q=>({node:q.node,turn:q.resolved_turn,forced:q.forced,entries:q.entries}));
+  const chosen=archivedChoice(before,p.human_choice);
+  const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="sparring-"+record.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{record.team_name} · v{record.team_version_label} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
+      <div className="space-y-2">
+        <div className="flex items-stretch gap-2"><PositionEvaluationBar score={shown} label="Índice Fast registrado"/><div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={Math.max(1,p.resolved_turn??p.turn)} side="p1" players={{p1:"Tú",p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={view}
+          liveTeams={{own:<TeamRail label="Tú" sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/></div></div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button variant="outline" size="sm" disabled={index===0} onClick={()=>select(index-1)}>Anterior</Button>
+          <select aria-label="Posición del replay" value={index} onChange={e=>select(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs">{positions.map((q,i)=><option key={q.node} value={i}>{positionLabel(q)} · #{i}</option>)}</select>
+          <Button variant="outline" size="sm" disabled={index===positions.length-1} onClick={()=>select(index+1)}>Siguiente</Button>
+          <Button variant="outline" size="sm" disabled={!last} onClick={()=>{if(playing)setPlaying(false);else{if(frame===last)setFrame(0);setPlaying(true);}}}>{playing?"Pausar":"Reproducir"}</Button>
+          <Button variant="outline" size="sm" disabled={frame===0} onClick={()=>{setPlaying(false);setFrame(0);}}>Antes</Button>
+          <Button variant="outline" size="sm" disabled={frame===last} onClick={()=>{setPlaying(false);setFrame(last);}}>Después</Button>
+        </div>
+        <input type="range" aria-label="Fotograma" min={0} max={last} value={Math.min(frame,last)} disabled={!last} onChange={e=>{setPlaying(false);setFrame(Number(e.target.value));}} className="w-full"/>
+      </div>
+      <div className="flex h-[clamp(410px,65vh,620px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
+        <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · {positionLabel(p)}</h3><p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p></div>
+        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={groups} node={p.node} through={index===0||frame===last?Infinity:frame-1}/></div>
+      </div>
+    </div>
+    <div className="rounded-lg border border-white/10 p-2"><h3 className="mb-1 text-xs font-semibold">Evolución de la evaluación Fast</h3><div className="flex h-20 items-end gap-px overflow-x-auto">{positions.map((q,i)=><button key={q.node} type="button" onClick={()=>select(i)} title={positionLabel(q)+" · "+score(q.evaluation?.score)} aria-label={positionLabel(q)+" · "+score(q.evaluation?.score)} className={"flex h-full min-w-3 flex-1 items-end border-b "+(i===index?"border-cyan-300":"border-transparent")}><span className={"w-full "+(q.evaluation?.score==null?"bg-slate-600":"bg-emerald-500/70")} style={{height:q.evaluation?.score==null?"2px":Math.max(2,100*q.evaluation.score)+"%"}}/></button>)}</div><p className="text-[10px] text-slate-400">Replay nativo OpenVGC {record.engine_version} · {record.checkpoint} · sin Search ni protocolo Showdown inventado.</p></div>
+  </div>;
+}
+function SparringHistory({team,refreshKey}:{team:TeamVersion;refreshKey:string}){
+  const [open,setOpen]=useState(false),[rows,setRows]=useState<HistoryRow[]>([]),[offset,setOffset]=useState(0),[hasMore,setHasMore]=useState(false),[record,setRecord]=useState<NativeArchive|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(false);
+  const scope=useMemo(()=>({teamVersionId:team.id,teamPaste:team.paste}),[team.id,team.paste]);
+  useEffect(()=>{setOffset(0);setRecord(null);setRows([]);},[scope]);
+  useEffect(()=>{if(!open)return;const controller=new AbortController();setLoading(true);setError("");request<{games:HistoryRow[];hasMore:boolean}>("/history",{...scope,offset},controller.signal).then(r=>{if(!controller.signal.aborted){setRows(r.games);setHasMore(r.hasMore);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[open,scope,offset,refreshKey]);
+  async function analyze(id:string){setLoading(true);setError("");try{const r=await request<NativeArchive>("/history/"+id,scope);if(r.schema!=="pkmn.openvgc.sparring.v1"||!r.positions.length)throw Error("Replay nativo incompatible");setRecord(r);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}}
+  return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setRecord(null);}}><DialogTrigger asChild><Button size="sm" variant="outline">Historial Sparring</Button></DialogTrigger><DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Historial de Sparring · {team.name} · v{team.version}.{team.minorVersion??0}</DialogTitle><DialogDescription>Partidas terminadas de esta versión y este paste exacto. No forman parte de las estadísticas de Teams.</DialogDescription></DialogHeader>
+    {error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}
+    {record?<><Button size="sm" variant="outline" onClick={()=>setRecord(null)}>Volver al historial</Button><NativeSparringAnalyzer key={record.id} record={record}/></>:<div className="space-y-2">
+      {loading&&<p className="text-sm text-slate-400">Cargando historial…</p>}
+      {!loading&&!rows.length&&!error&&<p className="text-sm text-slate-400">Todavía no hay partidas terminadas de este paste.</p>}
+      {rows.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/10 p-3"><div><strong className={row.result==="win"?"text-emerald-300":row.result==="loss"?"text-rose-300":"text-slate-200"}>{resultLabel(row.result)} · {row.rival_label}</strong><p className="text-xs text-slate-400">{new Date(row.played_at).toLocaleString()} · {row.turns} turnos{row.assisted?" · Asistida":""}</p></div><Button size="sm" variant="outline" disabled={loading} onClick={()=>void analyze(row.id)}>Analizar</Button></div>)}
+      <div className="flex justify-between"><Button size="sm" variant="outline" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>Anterior</Button><Button size="sm" variant="outline" disabled={loading||!hasMore} onClick={()=>setOffset(v=>v+50)}>Siguiente</Button></div>
+    </div>}
+  </DialogContent></Dialog>;
 }
 export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams:WarRoomCorpusTeam[]}){
   const ownReport=useMemo(()=>inspectBattleReadyPaste(team.paste),[team.paste]);
@@ -206,35 +297,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     setMovePicker(null);setMegaDraft(false);setFrameIndex(0);
     // Only animate a forward edge; rewind restores without inventing actions.
     if(old&&battle.parent_node===oldNode&&battle.node!==oldNode){
-      let prior=old;
-      const next:SparringBoard[]=[];
-      for(const [i,point] of (battle.timeline??[]).entries()){
-        const view=board({...battle,...point,rival_seen:point.rival_seen??{}});
-        const motions:Record<string,string>={};
-        for(const [slot,m] of Object.entries(view.active)){
-          const p=prior.active[slot];
-          if(!p||p.species!==m.species)motions[slot]="switch";
-          else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
-          else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
-          else if(p.status!==m.status||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts))motions[slot]="status";
-        }
-        const events=point.events??[],moves=events.filter(e=>e.kind==="move");
-        const labels:Record<string,string>={};
-        const messages=events.map(e=>{
-          const name=prior.active[e.slot]?.species??view.active[e.slot]?.species??"Pokémon";
-          if(e.kind==="move"&&prior.active[e.slot]?.species===view.active[e.slot]?.species){labels[e.slot]=e.move;if(!motions[e.slot])motions[e.slot]="move";}
-          if(e.kind==="faint"&&view.active[e.slot]?.hp===0)labels[e.slot]="KO";
-          return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;
-        });
-        const move=moves.length===1?moves[0]:null;
-        const attack=move&&move.target&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
-        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,animationMs:850,caption:messages.join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
-        prior=view;
-      }
-      // Unmodified upstream has no action HP snapshots. Show the actual result
-      // atomically instead of pretending that final HP belongs to earlier moves.
-      if(!next.length)next.push({...live,revision:live.revision*1000+999,caption:(battle.last_actions??[]).map(e=>{const name=old.active[e.slot]?.species??"Pokémon";return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;}).join(" · ")||"Resolución del combate"});
-      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
+      const next=resolutionFrames(battle,old);
       setFrames(next);setDisplay(next[0]);setPlaying(next.length>1);
     }else{setFrames([]);setPlaying(false);setDisplay(live);}
   },[live,battle]);
@@ -293,7 +356,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       }
       if(!inspectBattleReadyPaste(paste).ready)throw new Error("El paste rival debe contener seis sets completos.");
       setSearchMessage("Preparando partida…");
-      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste});
+      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label});
       if(nextRotation){rotation.current=nextRotation;try{localStorage.setItem(ROTATION_KEY,JSON.stringify(nextRotation));}catch{/* Keep in-memory rotation if storage is unavailable. */}}
       setRivalLabel(label);
       setBring([]);setActions([null,null]);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);setDisplay(null);setJob(next);setId(next.id);
@@ -337,7 +400,9 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const previousChoice=actions.reduce((last,a,i)=>a&&a[0]!==20&&(currentSlot<0||i<currentSlot)?i:last,-1);
   const currentMon=battle&&currentSlot>=0?battle.own.mons[battle.own.active[currentSlot]]:undefined;
   return <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/50 p-3">
-    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void cancel()}>Cancelar sesión</Button>}</header>
+    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory team={team} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
+    {job?.archiveError&&<p role="alert" className="text-xs text-amber-300">{job.archiveError} Reintenta cerrar para guardar antes de salir.</p>}
+    {battle?.pending==="over"&&job?.archiveId&&!job.archiveError&&<p className="text-xs text-emerald-300">Partida guardada en el historial de Sparring.</p>}
     {(error||job?.error)&&<p role="alert" className="rounded border border-rose-500/30 p-2 text-xs text-rose-300">{error||job?.error}</p>}
     {!active&&<div className="space-y-3">
       <div className="rounded-lg border border-white/10 p-3">
@@ -422,7 +487,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       <aside className="flex h-[clamp(680px,85vh,860px)] min-h-0 min-w-0 self-start flex-col gap-2 overflow-hidden rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-2 xl:h-[clamp(570px,85vh,800px)]">
         <OpponentSheet sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>
         <div className="shrink-0">
-          <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":blocked&&battle.node===0&&battle.pending==="turn"?"Procesando decisión de apertura…":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
+          <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
           {hint&&<div className="mt-1 space-y-1 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Pista de jugada">
             <strong className="text-emerald-100">Jugada sugerida</strong>
             <div className="space-y-1 border-t border-white/10 pt-1.5">{hint.actions.map(([action,mega],i)=>{
@@ -436,7 +501,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
           </div>}
           <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough} settled={!animating&&logThrough>=0}/></div>
+        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
         <div className="shrink-0 space-y-3">
           <div className="grid grid-cols-4 gap-2">
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} aria-label="Volver a Team Preview" title="Volver a Team Preview"><LayoutGrid className="size-4" aria-hidden="true"/></Button>
