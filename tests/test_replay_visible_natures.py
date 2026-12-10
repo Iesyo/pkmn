@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "battle_lab"))
-from openvgc_replay import public_sheet_natures, visible_team_sets
+from openvgc_replay import public_sheet_natures, visible_team_sets, public_playback_log
 
 
 class PublicNaturesTest(unittest.TestCase):
@@ -49,6 +49,26 @@ class PublicNaturesTest(unittest.TestCase):
             self.assertNotIn("nature", actual[1])
             self.assertEqual(actual[0]["source"], source)
             self.assertNotIn("evs", actual[0])
+
+
+class PublicPlaybackTest(unittest.TestCase):
+    def test_supported_outcomes_survive_public_projection(self):
+        events = [
+            "|move|p1a: A|Hypnosis|p2a: B|[miss]",
+            "|-miss|p1a: A|p2a: B",
+            "|-crit|p2a: B",
+            "|-immune|p2b: C",
+            "|-supereffective|p2a: B",
+            "|-resisted|p1a: A",
+            "|cant|p1a: A|par",
+            "|-start|p2a: B|confusion",
+            "|-end|p2a: B|confusion",
+        ]
+        raw = "\n".join(["|turn|1", *events, "|split|p2",
+                         "|-damage|p2a: B|10/200", "|-damage|p2a: B|5/100",
+                         "|c|user|chat", "|html|<b>private</b>"])
+        self.assertEqual(public_playback_log(raw),
+                         "\n".join(["|turn|1", *events, "|-damage|p2a: B|5/100"]))
 
 
 if __name__ == "__main__":
