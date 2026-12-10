@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl } from "@/lib/pokemon-data";
-import { buildReplayPlayback, type PlaybackMon } from "@/lib/replay-playback.mjs";
+import { buildReplayPlayback, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet"};
@@ -48,9 +48,10 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield }: {
     </div>
   </div>;
 }
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>}){
+export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>};
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
-  const scene=data[turn];
+  const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
   const [showOrder,setShowOrder]=useState(false);
   const count=scene?.frames.length??0;
@@ -95,7 +96,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   function row(s:Side,near:boolean){
     return <div className={"relative mx-auto w-[63%] max-w-[620px] "+(near?"mr-[23%]":"ml-[23%]")}>
       <div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>
-      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={frame?.actor===slot?frame.kind:undefined} action={frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined} shield={frame?.protectedSlots?.includes(slot)??false} step={index} near={near}/>;})}</div>
+      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined} shield={frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near}/>;})}</div>
     </div>;
   }
   function jump(n:number){setPlaying(false);setStep(n);}
@@ -115,7 +116,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       <div aria-live="polite" className="sr-only">{frame?.text??("T"+turn+" · Antes")}</div>
       {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
     </div>
-    <div className="flex flex-wrap items-center justify-center gap-1 pt-2 text-xs" aria-label="Controles de reproducción">
+    {!live&&<div className="flex flex-wrap items-center justify-center gap-1 pt-2 text-xs" aria-label="Controles de reproducción">
       <Button type="button" variant="outline" size="sm" disabled={index===0} onClick={()=>jump(0)}>Antes</Button>
       <Button type="button" variant="ghost" size="sm" aria-label="Evento anterior" title="Evento anterior" disabled={!allowPlayback||index===0} onClick={()=>jump(Math.max(0,index-1))}><StepBack className="size-4"/></Button>
       <Button type="button" size="sm" aria-label={playing?"Pausar":"Reproducir"} disabled={!allowPlayback||count===0} onClick={()=>{if(index>=count)setStep(0);setPlaying(p=>!p);}}>{playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
@@ -123,6 +124,6 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       <Button type="button" variant="outline" size="sm" disabled={!allowPlayback||index===count} onClick={()=>jump(count)}>Después</Button>
       <Button type="button" variant="ghost" size="sm" onClick={()=>setSpeed(s=>s===1?2:1)} aria-label="Cambiar velocidad">{speed}×</Button>
       <span className="font-mono text-slate-400">{index}/{count}</span>
-    </div>
+    </div>}
   </div>;
 }
