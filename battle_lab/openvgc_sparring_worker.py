@@ -11,7 +11,7 @@ import traceback
 import time
 from pathlib import Path
 
-from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json
+from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json, installation
 
 
 def exact_team(paste):
@@ -41,6 +41,14 @@ def bring_four(value):
 
 
 def run(folder):
+    root, _ = installation()
+    trace_dir = root / "sparring-trace"
+    if trace_dir.is_dir():
+        sys.path.insert(0, str(trace_dir))
+        import vgc_engine
+        if not hasattr(vgc_engine.BattlePool, "step_traced"):
+            raise RuntimeError("Sparring trace installation is incompatible")
+        print("Sparring: native trace loaded from", vgc_engine.__file__, flush=True)
     from openvgc_sparring_policy import FastPolicy, public_sheet
     from openvgc_sparring_session import Session, StaleRevision
 
