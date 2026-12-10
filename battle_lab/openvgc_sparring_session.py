@@ -280,6 +280,38 @@ class Session:
                 "assisted": self._assisted,
             }
 
+    def coach(self, evaluator, *, revision):
+        """Read-only analysis of the current human decision; assistance is sticky."""
+        with self._lock:
+            self._check_revision(revision)
+            node = self._nodes[self._head]
+            side = self._side
+            if node.state[3] != -1 or not node.state[2][2][side]:
+                raise ValueError("No human decision to analyze")
+            # Native obs v6 can expose a disguised holder's token. Fail closed
+            # for the entire matchup based on its declared sheets, not hidden picks.
+            if any(str(m.get("ability", "")).lower() == "illusion"
+                   or str(m["species"]).lower().startswith(("zoroark", "zorua"))
+                   for team in self._teams for m in team):
+                raise ValueError("Coach not validated for Illusion matchups")
+            pool = self._restore(self._head)
+            result = evaluator(pool, side, self._bring[side])
+            require_same(capture(pool), node.state, "coach mutated the position")
+            actions = joint_choice(result["actions"])
+            normal, gimmick = node.state[2][0][side], node.state[2][4][side]
+            if any(not (gimmick[i] if mega else normal[i]) & (1 << a)
+                   for i, (a, mega) in enumerate(actions)):
+                raise RuntimeError("Illegal coach recommendation")
+            if sum(mega for _, mega in actions) > 1:
+                raise RuntimeError("Coach recommended two Mega evolutions")
+            switches = [a for a, _ in actions if 16 <= a < 20]
+            if len(switches) != len(set(switches)) or len(switches) < node.state[2][3][side]:
+                raise RuntimeError("Invalid joint coach switch")
+            self._assisted = True
+            return {"revision": revision, "node": self._head,
+                    "value": result["value"], "score": result["score"],
+                    "actions": [list(a) for a in actions], "source": result["source"]}
+
     def advance(self, human, *, revision):
         with self._lock:
             self._check_revision(revision)
