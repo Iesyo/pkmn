@@ -32,7 +32,9 @@ type Battle = {
 };
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
-type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
+type ReviewAction = {actor:string;move:string;target:string|null;mega:boolean};
+type SearchReview = {method:"opening_search";grade:string;played:ReviewAction[];best:ReviewAction[];played_score:number;best_score:number;gap:number;stable:boolean;worlds:number;candidates:number;replies:number;seeds:number;elapsed_ms:number}|{method:"unavailable";reason:string};
+type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[];review?:SearchReview};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
@@ -141,17 +143,30 @@ function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:Playback
     </div>
   </section>;
 }
-function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:number}){
+function SearchReviewCard({review}:{review:SearchReview}){
+  if(review.method==="unavailable")return <p className="text-[10px] text-emerald-100/45">Search: {review.reason}</p>;
+  const line=(a:ReviewAction[])=>a.map(x=>x.actor+": "+(x.mega?"Mega · ":"")+x.move+(x.target?" → "+x.target:"")).join(" / ");
+  const gradeColor=review.grade==="Buena"?"text-emerald-300":review.grade==="Incierta"?"text-slate-300":review.grade==="Imprecisión"?"text-amber-300":"text-rose-300";
+  const score=(x:number)=>Math.round(x*100);
+  return <div className="mt-1.5 space-y-1 rounded border border-emerald-100/15 bg-[#19372b] p-2 text-xs" aria-label="Revisión Search de la jugada">
+    <div className="flex flex-wrap items-center justify-between gap-1"><strong className={gradeColor}>{review.grade} · Search</strong><span className="font-mono text-emerald-100/80">Δ {Math.round(review.gap*100)} pts</span></div>
+    <p className="break-words text-slate-200"><strong>Tu jugada ({score(review.played_score)}):</strong> {line(review.played)}</p>
+    <p className="break-words text-emerald-200"><strong>Mejor evaluada ({score(review.best_score)}):</strong> {line(review.best)}</p>
+    <p className="text-[10px] text-emerald-100/60">{review.worlds} hipótesis · {review.candidates} jugadas · {review.replies} respuestas y {review.seeds} semillas por hipótesis.</p>
+    <p className="text-[10px] text-emerald-100/60">Índice esperado a un turno, con reservas y spreads estimados. Calificación provisional; no es probabilidad de victoria.</p>
+  </div>;
+}
+function BattleLog({groups,node,through,settled}:{groups:LogGroup[];node:number;through:number;settled:boolean}){
   const scroll=useRef<HTMLDivElement>(null);
-  const visible=groups.map(g=>({...g,entries:g.node===node?g.entries.filter(e=>e.frame<=through):g.entries})).filter(g=>g.entries.length);
-  const count=visible.reduce((n,g)=>n+g.entries.length,0);
+  const visible=groups.map(g=>({...g,review:g.node!==node||settled?g.review:undefined,entries:g.node===node?g.entries.filter(e=>e.frame<=through):g.entries})).filter(g=>g.entries.length||g.review);
+  const count=visible.reduce((n,g)=>n+g.entries.length+(g.review?1:0),0);
   const follow=useRef(true);
   useEffect(()=>{if(scroll.current&&follow.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[count,node]);
   return <div ref={scroll} onScroll={()=>{const el=scroll.current;if(el)follow.current=el.scrollHeight-el.clientHeight-el.scrollTop<36;}} role="log" aria-label="Log de batalla" className="h-full min-h-0 overflow-y-auto overscroll-contain rounded border border-emerald-100/10 bg-black/15 text-sm [scrollbar-gutter:stable]">
     {!visible.length&&<p className="px-3 py-3 text-xs text-emerald-100/65">Aún no hay eventos registrados.</p>}
     {visible.map(g=><section key={g.node} className="border-b border-white/10">
       <h4 className="sticky top-0 z-10 bg-[#19372b] px-3 py-1.5 text-xs font-bold text-emerald-100">{g.node===0?"Posición inicial":g.forced?"Cambio forzado":"Turno "+g.turn}</h4>
-      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{entry.text}</p>)}</div>
+      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{entry.text}</p>)}{g.review&&<SearchReviewCard review={g.review}/>}</div>
     </section>)}
   </div>;
 }
@@ -407,7 +422,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       <aside className="flex h-[clamp(680px,85vh,860px)] min-h-0 min-w-0 self-start flex-col gap-2 overflow-hidden rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-2 xl:h-[clamp(570px,85vh,800px)]">
         <OpponentSheet sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>
         <div className="shrink-0">
-          <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
+          <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":blocked&&battle.node===0&&battle.pending==="turn"?"Procesando decisión de apertura…":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
           {hint&&<div className="mt-1 space-y-1 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Pista de jugada">
             <strong className="text-emerald-100">Jugada sugerida</strong>
             <div className="space-y-1 border-t border-white/10 pt-1.5">{hint.actions.map(([action,mega],i)=>{
@@ -421,7 +436,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
           </div>}
           <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
+        <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough} settled={!animating&&logThrough>=0}/></div>
         <div className="shrink-0 space-y-3">
           <div className="grid grid-cols-4 gap-2">
             <Button variant="outline" size="sm" className="min-w-0" disabled={!active||blocked} onClick={()=>{if(window.confirm("¿Volver a Team Preview? Se reiniciará el combate con el mismo rival."))void command({op:"preview",revision:battle.revision});}} aria-label="Volver a Team Preview" title="Volver a Team Preview"><LayoutGrid className="size-4" aria-hidden="true"/></Button>
