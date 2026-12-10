@@ -619,6 +619,32 @@ function teamOverlap(side: ReplaySide, canonicalTeam: string[]) {
   return matched.size;
 }
 
+/** Public OTS only: never read inputlog, private split lines, EVs or IVs. */
+export function replayPublicPastes(log: string): Record<PlayerSlot, string> {
+  const candidates = {p1: new Set<string>(), p2: new Set<string>()};
+  const lines = log.split(/\r?\n/);
+  for (let i=0; i<lines.length; i++) {
+    let line=lines[i];
+    if (line.startsWith("|split|")) { if(i+2>=lines.length) break; line=lines[i+2]; i+=2; }
+    const match=/^\|showteam\|(p[12])\|(.+)$/.exec(line);
+    if (!match) continue;
+    const sets=match[2].split("]").map(packed=>{
+      const f=packed.split("|");
+      const species=(f[1]||f[0]||"").trim();
+      if(f.length<6||!species)return "";
+      return [
+        species+(f[2]?" @ "+f[2]:""),
+        ...(f[3]?["Ability: "+f[3]]:[]),
+        ...(f[5]? [f[5]+" Nature"]:[]),
+        ...(f[4]||"").split(",").filter(Boolean).map(move=>"- "+move),
+      ].join("\n");
+    });
+    if(sets.length!==6||sets.some(s=>!s))continue;
+    candidates[match[1] as PlayerSlot].add(sets.join("\n\n"));
+  }
+  return {p1:candidates.p1.size===1?[...candidates.p1][0]:"",p2:candidates.p2.size===1?[...candidates.p2][0]:""};
+}
+
 /** Analyzer defaults: identity must be unambiguous; never guess which player gets a full paste. */
 export function replayAnalyzerPreview(document: ShowdownReplayDocument, showdownNames: string[], teamSpecies: string[]) {
   const { sides } = parseReplay(document);
@@ -630,7 +656,7 @@ export function replayAnalyzerPreview(document: ShowdownReplayDocument, showdown
   const observed = ownSide ? rosterKey(sides[ownSide].team) : [];
   const rosterMatches = expected.length === 6 && new Set(expected).size === 6 && expected.every(Boolean)
     && observed.length === 6 && expected.every((name, i) => name === observed[i]);
-  return { players: {p1: sides.p1.name, p2: sides.p2.name}, ownSide, rosterMatches };
+  return { players: {p1: sides.p1.name, p2: sides.p2.name}, ownSide, rosterMatches, publicPastes: replayPublicPastes(document.log) };
 }
 
 function identifyOwnSlot(sides: Record<PlayerSlot, ReplaySide>, showdownNames: string[], canonicalTeam: string[]) {
