@@ -4,22 +4,23 @@ import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getSpriteUrl } from "@/lib/pokemon-data";
+import { getSpriteUrl, getSpriteCandidates } from "@/lib/pokemon-data";
 import { buildReplayPlayback, projectReplayRoster, type ReplayRosterCard, type PlaybackEffect, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";nature?:string;hp?:number;max_hp?:number;pp?:number[]};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
 const megaBase=(s:string)=>s.replace(/-Mega(?:-?[XYZ])?$/i,"");
-const canonicalMega=(s:string)=>s.replace(/-Mega([XYZ])$/i,"-Mega-$1");
-function ReplaySprite({species,width,height,className}:{species:string;width:number;height:number;className:string}){
-  const canonical=canonicalMega(species),base=megaBase(canonical);
-  const primary=getSpriteUrl(canonical);
-  const alternate=primary.includes("/gen5/")?primary.replace("/gen5/","/ani/").replace(/\.png$/,".gif"):primary.includes("/ani/")?primary.replace("/ani/","/gen5/").replace(/\.gif$/,".png"):primary;
-  const sources=[...new Set([primary,alternate,...(base!==canonical?[getSpriteUrl(base)]:[])])];
+export function ReplaySprite({species,width,height,className}:{species:string;width:number;height:number;className:string}){
+  const sources=getSpriteCandidates(species);
   const [attempt,setAttempt]=useState(0);
-  const fallback=attempt>=sources.length;
-  return fallback?<span role="img" aria-label={species+" · Sprite no disponible"} title={species+" · Sprite no disponible"} className={className+" inline-flex items-center justify-center text-xs text-slate-500"}>?</span>:<Image src={sources[attempt]} alt={species} title={sources[attempt]===getSpriteUrl(base)&&base!==canonical?species+" · Sprite de forma base":species} width={width} height={height} unoptimized onError={()=>setAttempt(i=>Math.min(i+1,sources.length))} className={className}/>;
+  const candidate=sources[attempt];
+  const [loaded,setLoaded]=useState("");
+  const title=candidate?.fallback?species+" · Sprite de forma base":species;
+  return <span role="img" aria-label={candidate?title:species+" · Sprite no disponible"} title={candidate?title:species+" · Sprite no disponible"} className={className+" relative inline-flex items-center justify-center overflow-hidden"} style={{aspectRatio:width+"/"+height}}>
+    {(!candidate||loaded!==candidate.url)&&<span aria-hidden="true" className="absolute inset-0 flex items-center justify-center px-1 text-center text-[10px] font-semibold text-slate-500">{species}</span>}
+    {candidate&&<Image key={candidate.url} src={candidate.url} alt="" width={width} height={height} unoptimized onLoad={()=>setLoaded(candidate.url)} onError={()=>setAttempt(i=>Math.min(i+1,sources.length))} className={"h-full w-full object-contain [image-rendering:pixelated] "+(loaded===candidate.url?"visible":"invisible")}/>}
+  </span>;
 }
 const statusBadges:Record<string,{label:string;color:string}>={
   brn:{label:"BRN",color:"bg-red-600 text-white"}, burn:{label:"BRN",color:"bg-red-600 text-white"},
