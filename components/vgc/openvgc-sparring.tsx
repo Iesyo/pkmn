@@ -59,7 +59,7 @@ async function request<T>(path="",data?:unknown,signal?:AbortSignal):Promise<T>{
 function Sprite({species}:{species:string}){
   return <img src={getSpriteUrl(species)} alt={species} className="mx-auto h-14 w-14 object-contain [image-rendering:pixelated]"/>;
 }
-const moveColors:Record<string,string>={Fire:"bg-orange-950 border-orange-500/50",Water:"bg-blue-950 border-blue-400/50",Electric:"bg-yellow-950 border-yellow-400/50",Grass:"bg-green-950 border-green-400/50",Ice:"bg-cyan-950 border-cyan-300/50",Fighting:"bg-red-950 border-red-500/50",Poison:"bg-fuchsia-950 border-fuchsia-400/50",Ground:"bg-amber-950 border-amber-500/50",Flying:"bg-indigo-950 border-indigo-300/50",Psychic:"bg-pink-950 border-pink-400/50",Bug:"bg-lime-950 border-lime-400/50",Rock:"bg-stone-800 border-stone-400/50",Ghost:"bg-violet-950 border-violet-400/50",Dragon:"bg-purple-950 border-purple-400/50",Dark:"bg-slate-800 border-slate-500/50",Steel:"bg-zinc-800 border-zinc-400/50",Fairy:"bg-rose-950 border-rose-300/50",Normal:"bg-slate-700 border-slate-400/50"};
+const moveColors:Record<string,string>={"Fire":"from-orange-100 to-orange-300 border-orange-400","Water":"from-blue-100 to-blue-300 border-blue-400","Electric":"from-yellow-100 to-yellow-300 border-yellow-400","Grass":"from-green-100 to-green-300 border-green-400","Ice":"from-cyan-50 to-cyan-200 border-cyan-400","Fighting":"from-red-100 to-red-300 border-red-400","Poison":"from-fuchsia-100 to-fuchsia-300 border-fuchsia-400","Ground":"from-amber-50 to-amber-200 border-amber-400","Flying":"from-indigo-50 to-indigo-200 border-indigo-400","Psychic":"from-pink-50 to-pink-200 border-pink-400","Bug":"from-lime-100 to-lime-300 border-lime-400","Rock":"from-stone-100 to-stone-300 border-stone-400","Ghost":"from-violet-100 to-violet-300 border-violet-400","Dragon":"from-purple-100 to-purple-300 border-purple-400","Dark":"from-slate-200 to-slate-400 border-slate-500","Steel":"from-zinc-100 to-zinc-300 border-zinc-400","Fairy":"from-rose-50 to-rose-200 border-rose-400","Normal":"from-stone-50 to-stone-200 border-stone-400"};
 function targetMon(b:Battle,slot:number,code:number){
   return code<2?b.opponent.active[code]:b.own.mons[b.own.active[code===2?1-slot:slot]];
 }
@@ -75,11 +75,12 @@ async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
 }
 function TeamRail({label,sheets,active,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;own?:boolean}){
   const [open,setOpen]=useState<number|null>(null);
+  const [avatarFailed,setAvatarFailed]=useState(false);
   const key=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xyz])?$/i,"").replace(/[^a-z0-9]/g,"");
   return <div className="rounded-sm bg-white/35 px-1 py-2 text-slate-800">
     <p className="truncate text-center text-[11px] font-bold" title={label}>{label}</p>
     <div className="mx-auto flex h-14 items-center justify-center sm:h-20">
-      <UserRound aria-hidden="true" className={"h-12 w-12 stroke-[1.4] sm:h-16 sm:w-16 "+(own?"text-emerald-800":"text-violet-800")}/>
+      {avatarFailed?<UserRound aria-hidden="true" className={"h-12 w-12 stroke-[1.4] sm:h-16 sm:w-16 "+(own?"text-emerald-800":"text-violet-800")}/>:<img src={"https://play.pokemonshowdown.com/sprites/trainers/"+(own?"1":"2")+".png"} alt="" onError={()=>setAvatarFailed(true)} className="h-full w-full object-contain [image-rendering:pixelated]"/>}
     </div>
     <div className="grid grid-cols-3 gap-0.5">{sheets.map((m,i)=>{
       const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&key(v.species)===key(m.species))?.[1];
@@ -277,7 +278,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
         <ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
-          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/>}}
+          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/>}}
           live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
         {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
         <div className="min-h-[190px] space-y-2 p-2">
@@ -289,7 +290,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
               <p className="text-base font-bold italic text-orange-300">Battle</p><div className="grid grid-cols-2 gap-1 sm:grid-cols-4">{[0,1,2,3].map(move=>{
                 const name=currentMon?.moves[move],data=getMoveData(name??"");
                 const variants=attackOptions.filter(a=>Math.floor(a[0]/4)===move);
-                return <button key={move} type="button" disabled={!active||blocked||!variants.length} onClick={()=>{if(variants.length===1&&variants[0][0]%4===3)select(currentSlot,variants[0]);else setMovePicker({slot:currentSlot,move});}} className={"min-h-12 rounded-md border p-1.5 text-center text-sm font-semibold text-white transition enabled:hover:brightness-125 disabled:opacity-35 "+(moveColors[data.type??"Normal"]??moveColors.Normal)}>
+                return <button key={move} type="button" disabled={!active||blocked||!variants.length} onClick={()=>{if(variants.length===1&&variants[0][0]%4===3)select(currentSlot,variants[0]);else setMovePicker({slot:currentSlot,move});}} className={"min-h-12 rounded-md border bg-gradient-to-b p-1.5 text-center text-sm font-medium text-slate-900 shadow-sm transition enabled:hover:brightness-110 disabled:opacity-35 "+(moveColors[data.type??"Normal"]??moveColors.Normal)}>
                   {name||"—"}<span className="mt-1 flex justify-between text-[10px] font-normal opacity-80"><span>{data.type??"—"}</span><span>{currentMon?.pp[move]!=null?"PP "+currentMon.pp[move]:""}</span></span>
                 </button>;
               })}</div>
