@@ -1,0 +1,99 @@
+"""Loopback integration smoke. Run after restarting the Battle Lab service.
+Uses the already validated fixture, not real user teams or stored statistics.
+"""
+import json
+from pathlib import Path
+import runpy
+import time
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+BASE = "http://127.0.0.1:8765"
+
+
+def call(path, data=None, expected=200):
+    request = Request(BASE + path, data=None if data is None else json.dumps(data).encode(),
+                      headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=10) as response:
+            if response.status != expected:
+                raise AssertionError(response.status)
+            return json.load(response)
+    except HTTPError as e:
+        if e.code != expected:
+            raise RuntimeError(f"{path}: HTTP {e.code} {e.read().decode()}") from e
+        return json.load(e)
+
+
+def wait(path, condition, timeout=90):
+    start = time.monotonic()
+    while time.monotonic() - start < timeout:
+        state = call(path)
+        if state["phase"] == "error":
+            raise RuntimeError(state.get("message", "Worker failed"))
+        if condition(state):
+            return state
+        time.sleep(.1)
+    raise TimeoutError("Timed out waiting for session worker")
+
+
+def paste_fixture():
+    team = runpy.run_path(str(Path(__file__).resolve().with_name("openvgc-rewind-smoke.py")))["TEAM"]
+    labels = dict(hp="HP", atk="Atk", def_="Def", spa="SpA", spd="SpD", spe="Spe")
+    labels["def"] = "Def"
+    blocks = []
+    for mon in team:
+        evs = " / ".join(f"{n} {labels[k]}" for k, n in mon["evs"].items() if n)
+        blocks.append("\n".join([f"{mon['species']} @ {mon['item']}", f"Ability: {mon['ability']}",
+                                 "Level: 50", "EVs: " + evs, mon["nature"] + " Nature",
+                                 *["- " + move for move in mon["moves"]]]))
+    return "\n\n".join(blocks)
+
+
+def main():
+    health = call("/openvgc-sparring/health")
+    assert health["ready"] and not health["busy"], health
+    paste = paste_fixture()
+    state = call("/openvgc-sparring", {"teamPaste": paste, "rivalPaste": paste})
+    path = "/openvgc-sparring/" + state["id"]
+    try:
+        preview = wait(path, lambda s: s.get("stage") == "preview")
+        assert len(preview["preview"]["own"]) == 6
+        assert len(preview["preview"]["opponent"]) == 6
+        assert all("evs" not in m and "ivs" not in m for m in preview["preview"]["opponent"])
+        assert "seed" not in preview and "bring" not in preview
+        call("/openvgc-sparring", {"teamPaste": paste, "rivalPaste": paste}, expected=409)
+
+        def command(data):
+            ack = call(path + "/command", data)
+            return wait(path, lambda s: s.get("commandId") == ack["commandId"])
+
+        state = command({"op": "start", "bring": [0, 1, 2, 3]})
+        assert not state.get("error"), state
+        first = state["battle"]
+        assert first["node"] == 0 and first["revision"] == 0
+        # Select legal normal move actions from the first-turn engine masks.
+        actions = []
+        for bits in first["actions"]:
+            legal = [i for i in range(16) if bits & (1 << i)]
+            assert legal
+            actions.append([legal[0], 0])
+        state = command({"op": "advance", "revision": 0, "actions": actions})
+        assert not state.get("error"), state
+        assert state["battle"]["revision"] == 1
+        call(path + "/command", {"op": "undo", "revision": 0}, expected=409)
+        state = command({"op": "undo", "revision": 1})
+        assert not state.get("error"), state
+        restored = state["battle"]
+        assert restored["node"] == 0 and restored["revision"] == 2 and restored["assisted"]
+        for field in ("own", "opponent", "field", "actions"):
+            assert first[field] == restored[field], field
+        closed = command({"op": "close"})
+        assert closed["phase"] == "completed"
+        print("PASS: HTTP preview, runtime exclusion, legal action, stale rejection, undo, close", flush=True)
+    finally:
+        call(path + "/cancel", {})
+
+
+if __name__ == "__main__":
+    main()
