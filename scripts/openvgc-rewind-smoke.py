@@ -5,6 +5,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import re
 import time
 
 import numpy as np
@@ -44,12 +45,41 @@ def masks(p):
     p.masks(a, m, t, s, g, f, k)
     return tuple(x.tolist() for x in (a, m, t, s, g, f, k))
 
+# OpenVGC v0.3.0 mon.rs: next_faint_seq is a process-wide AtomicU32.
+# turn.rs uses relative ordering/equality and max(1); keep 0 and 1 literal.
+# Higher IDs are equivalent only under an order-preserving relabeling.
+FAINT_SEQ = re.compile(r"(?m)^(\s*faint_seq: )(\d+)(,)$")
+
+def canonical_dump(dump):
+    values = sorted({int(m.group(2)) for m in FAINT_SEQ.finditer(dump)
+                     if int(m.group(2)) > 1})
+    ranks = {v: i+2 for i, v in enumerate(values)}
+    return FAINT_SEQ.sub(
+        lambda m: m.group(1) + str(ranks.get(int(m.group(2)), int(m.group(2)))) + m.group(3),
+        dump)
+
+def check_canonical_dump():
+    def sample(*values):
+        return "\n".join(f"  faint_seq: {v}," for v in values)
+    cases = [
+        (sample(0,19,20,19,1), sample(0,58,59,58,1), True),
+        (sample(0,19,20), sample(0,58,93), True),
+        (sample(0,19,20), sample(0,59,58), False),
+        (sample(0,19,19), sample(0,58,59), False),
+        (sample(0,1,19), sample(0,2,19), False),
+        (sample(0,19,20)+"\n hp: 20,", sample(0,58,59)+"\n hp: 21,", False),
+    ]
+    for i, (a, b, equal) in enumerate(cases):
+        if (canonical_dump(a) == canonical_dump(b)) != equal:
+            raise AssertionError(f"canonical faint order regression {i+1}")
+    print("PASS: faint_seq ordering/equality normalization (6/6)", flush=True)
+
 def snapshot(p):
     status = np.zeros(1, dtype=np.int8)
     p.status(status)
     if status[0] < -1:
         raise RuntimeError(f"invalid engine status {status[0]}")
-    return dict(inspect=p.inspect(0), dump=p.dump(0), masks=masks(p),
+    return dict(inspect=p.inspect(0), dump=canonical_dump(p.dump(0)), masks=masks(p),
                 status=int(status[0]))
 
 def check_equal(p, expected, label):
@@ -170,6 +200,7 @@ def main():
     args = parser.parse_args()
     if args.seeds < 1 or args.max_steps < 2:
         parser.error("positive seeds and max-steps >= 2 required")
+    check_canonical_dump()
     for i in range(args.seeds):
         run(4242+i, args.max_steps)
     print("PASS: rewind, exact replay, forced switches and isolated branches", flush=True)
