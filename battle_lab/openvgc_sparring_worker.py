@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json, installation
+from openvgc_sparring_transport import read_command, retry_locked
 
 
 def exact_team(paste):
@@ -53,9 +54,8 @@ def run(folder):
     from openvgc_sparring_session import Session, StaleRevision
 
     state_file = folder / "state.json"
-    command_file = folder / "command.json"
-    request = read_json(folder / "request.json")
-    last_command = None
+    request = retry_locked(lambda: read_json(folder / "request.json"))
+    next_command = 0
     session = None
     next_revision = 0
     restarted = False
@@ -63,8 +63,8 @@ def run(folder):
     evaluation = None
 
     def publish(phase, **fields):
-        write_json(state_file, {"phase": phase, "engine": "openVGCengine",
-                                "version": VERSION, "format": FORMAT, **fields})
+        retry_locked(lambda: write_json(state_file, {"phase": phase, "engine": "openVGCengine",
+                                "version": VERSION, "format": FORMAT, **fields}))
 
     try:
         publish("running", stage="loading", message="Cargando modelo Fast")
@@ -84,15 +84,12 @@ def run(folder):
         # No rival bring, private spreads, RNG seed or journal in output.
         publish("running", stage="preview", preview=preview)
         while True:
-            if not command_file.exists():
+            command = read_command(folder, next_command, read_json)
+            if command is None:
                 time.sleep(.025)
                 continue
-            command = read_json(command_file)
             cid = command["id"]
-            if cid == last_command:
-                time.sleep(.025)
-                continue
-            last_command = cid
+            next_command += 1
             op = command["op"]
             error = None
             try:
