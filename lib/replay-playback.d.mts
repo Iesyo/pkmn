@@ -10,3 +10,5 @@ export type PlaybackTurn={effects:PlaybackEffect[];roster:PlaybackRoster;start:P
 export function buildReplayPlayback(log:string):Record<number,PlaybackTurn>;
 export function projectReplayRoster(names:string[],side:'p1'|'p2',roster:PlaybackRoster|undefined,active:PlaybackBoard):ReplayRosterCard[];
 export function replayEffectId(value:string):string;
+
+export function projectLiveBattleEffects(field:{weather?:string;weather_turns?:number;terrain?:string;terrain_turns?:number;trick_room?:number;gravity?:number},ownConditions?:Record<string,number>,rivalConditions?:Record<string,number>):PlaybackEffect[];
