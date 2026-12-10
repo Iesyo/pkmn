@@ -60,6 +60,7 @@ def run(folder):
     next_revision = 0
     restarted = False
     hint = None
+    evaluation = None
 
     def publish(phase, **fields):
         write_json(state_file, {"phase": phase, "engine": "openVGCengine",
@@ -104,6 +105,7 @@ def run(folder):
                     human_bring = bring_four(command["bring"])
                     bring = [human_bring, rival_bring]
                     hint = None
+                    evaluation = None
                     session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring),
                                       initial_revision=next_revision, assisted=restarted)
                 elif op == "preview":
@@ -114,6 +116,7 @@ def run(folder):
                     restarted = True
                     session = None
                     hint = None
+                    evaluation = None
                 elif op == "hint":
                     hint = session.coach(bot.coach, revision=command["revision"])
                 elif op == "advance":
@@ -143,8 +146,19 @@ def run(folder):
             if session is None:
                 publish("running", stage="preview", preview=preview, commandId=cid, error=error)
             else:
+                position = session.player_request()
+                if evaluation is None or evaluation["revision"] != position["revision"]:
+                    try:
+                        evaluation = session.evaluate(bot.position_value, revision=position["revision"])
+                    except Exception:
+                        # A coach failure must never prevent combat from continuing.
+                        traceback.print_exc(file=sys.stderr)
+                        sys.stderr.flush()
+                        evaluation = {"revision": position["revision"], "node": position["node"],
+                                      "source": "unavailable", "score": None}
                 publish("running", stage="battle", battle=session.player_request(),
-                        commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint)
+                        commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint,
+                        evaluation=evaluation)
     except Exception:
         # Flush the original error before the parent can observe phase=error
         # and terminate this process. Never include the traceback in HTTP.
