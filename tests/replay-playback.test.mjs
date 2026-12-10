@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildReplayPlayback,projectReplayRoster} from '../lib/replay-playback.mjs';
+import {buildReplayPlayback,projectReplayRoster,projectLiveBattleEffects} from '../lib/replay-playback.mjs';
 test('snapshots preserve observed slots, health, switches and KO',()=>{
  const t=buildReplayPlayback('|switch|p1a: A|Garchomp, L50|100/100\n|switch|p2a: B|Rillaboom, L50|100/100\n|turn|1\n|move|p1a: A|Earthquake|p2a: B\n|-damage|p2a: B|0 fnt\n|faint|p2a: B\n|switch|p2a: C|Incineroar, L50|80/100\n|turn|2\n|-heal|p2a: C|90/100');
  assert.equal(t[1].start.p2a.hp,100);assert.equal(t[1].frames[0].target,'p2a');assert.equal(t[1].frames[2].active.p2a.hp,0);assert.equal(t[2].start.p2a.species,'Incineroar');assert.equal(t[2].frames[0].active.p2a.hp,90);
@@ -150,4 +150,17 @@ test('weather replacement does not remove terrain or screens regardless of activ
  assert.deepEqual(t[2].effects.map(e=>e.name),['Reflect','SunnyDay','Psychic Terrain']);
  assert.deepEqual(t[3].effects.map(e=>e.name),['SunnyDay','Psychic Terrain']);
  assert.deepEqual(t[2].conditions,['SunnyDay','Psychic Terrain']);
+});
+
+test('native public field uses the replay effect model and preserves both sides',()=>{
+ const effects=projectLiveBattleEffects({weather:'Snow',weather_turns:3,terrain:'Grassy',terrain_turns:2,trick_room:1},{reflect:4,light_screen:2},{reflect:1,aurora_veil:3,tailwind:2});
+ assert.deepEqual(effects.map(e=>[e.scope,e.name,e.remainingMin,e.remainingMax]),[
+ ['weather','snow',3,3],['field','grassyterrain',2,2],['field','trickroom',1,1],['p1','reflect',4,4],['p1','lightscreen',2,2],['p2','reflect',1,1],['p2','auroraveil',3,3],['p2','tailwind',2,2]]);
+});
+test('native field never invents timers or opponent side conditions',()=>{
+ assert.deepEqual(projectLiveBattleEffects({weather:'Clear',terrain:'None',trick_room:0},{reflect:0},undefined),[]);
+ const effects=projectLiveBattleEffects({weather:'Sand',terrain:'ElectricTerrain'},undefined,undefined);
+ assert.deepEqual(effects.map(e=>[e.scope,e.name,e.remainingMin,e.remainingMax]),[['weather','sandstorm',null,null],['field','electricterrain',null,null]]);
+ assert.deepEqual(projectLiveBattleEffects({weather:'Sun',terrain:'None'},undefined,undefined).map(e=>e.name),['sunnyday']);
+ assert.deepEqual(projectLiveBattleEffects({weather:'Rain',terrain:'Psychic',gravity:2},{light_screen:0},{reflect:0}).map(e=>e.name),['raindance','psychicterrain','gravity']);
 });
