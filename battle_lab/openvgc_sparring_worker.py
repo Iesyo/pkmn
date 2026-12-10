@@ -76,7 +76,7 @@ def run(folder):
         print("Sparring: selecting rival bring-four", flush=True)
         rival_bring = bot.choose_bring(rival, team)
         preview = {"own": team, "opponent": [
-            {k: m[k] for k in ("species", "item", "ability", "moves") if k in m}
+            {k: m[k] for k in ("species", "item", "ability", "moves", "nature") if k in m}
             for m in rival
         ]}
         # No rival bring, private spreads, RNG seed or journal in output.
