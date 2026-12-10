@@ -131,3 +131,19 @@ test("event playback floats inside the field and turn navigation stays below it"
  assert.ok(scene.includes("function jump(n:number){setPlaying(false);setStep(n);}"));
 });
 
+
+test("changing turns starts playback only for normal replay navigation",()=>{
+ const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ assert.ok(dialog.includes("useState<number|null>(null)"));
+ assert.ok(dialog.includes("if(n===turn||!available.includes(n))return;setAutoPlayTurn(practice?null:n);"));
+ assert.ok(dialog.includes("selected={turn} onSelect={chooseTurn}"));
+ assert.ok(dialog.includes("autoPlay={!practice&&autoPlayTurn===turn}"));
+ assert.ok(dialog.includes("if(s===side)return;setAutoPlayTurn(null);setSide(s)"));
+ assert.ok(dialog.includes("setAutoPlayTurn(null);setPractice(v=>!v)"));
+ assert.ok(scene.includes("autoPlay=false"));
+ assert.ok(scene.includes("const shouldAutoPlay=autoPlay&&!live&&allowPlayback&&count>0;"));
+ assert.ok(scene.includes("setStep(0);setPlaying(shouldAutoPlay);},[turn,side,allowPlayback,shouldAutoPlay]"));
+ assert.ok(scene.includes("if(step>=count){setPlaying(false);return;}"));
+ assert.ok(scene.includes("function jump(n:number){setPlaying(false);setStep(n);}"));
+});
