@@ -70,12 +70,16 @@ def run(folder):
     saved_node = None
     history = HistoryStore()
 
-    def save_completed():
+    def save_completed(revision):
         nonlocal archive_id, archive_error, saved_node
         if session is None or not request.get("teamVersionId"):
-            return
+            raise ValueError("No hay una versión de equipo para guardar.")
         position = session.player_request()
-        if position["status"] == -1 or saved_node == position["node"]:
+        if revision != position["revision"]:
+            raise StaleRevision("stale save request")
+        if position["status"] not in (0,1,2):
+            raise ValueError("Solo se guardan partidas terminadas.")
+        if saved_node == position["node"]:
             return
         try:
             record = completed_record(session, request, game_id, bot.checkpoint, evaluations)
@@ -119,9 +123,6 @@ def run(folder):
             error = None
             try:
                 if op == "close":
-                    save_completed()
-                    if archive_error:
-                        raise RuntimeError("Cannot close before saving completed replay")
                     publish("completed", commandId=cid, stage="closed", archiveId=archive_id)
                     return
                 if session is None:
@@ -140,14 +141,14 @@ def run(folder):
                     revision = session.player_request()["revision"]
                     if command.get("revision") != revision:
                         raise StaleRevision("stale preview request")
-                    save_completed()
-                    if archive_error:
-                        raise RuntimeError("Cannot restart before saving completed replay")
+                    archive_error = None
                     next_revision = revision + 1
                     restarted = True
                     session = None
                     hint = None
                     evaluation = None
+                elif op == "save":
+                    save_completed(command.get("revision"))
                 elif op == "hint":
                     hint = session.coach(bot.coach, revision=command["revision"])
                 elif op == "advance":
@@ -189,10 +190,12 @@ def run(folder):
                                       "source": "unavailable", "score": None}
                 position = session.player_request()
                 evaluations[position["node"]] = evaluation
-                save_completed()
+                if op in ("advance", "undo", "rewind") and not error:
+                    archive_error = None
                 publish("running", stage="battle", battle=position,
                         commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint,
-                        evaluation=evaluation, archiveId=archive_id, archiveError=archive_error)
+                        evaluation=evaluation, archiveId=archive_id if saved_node == position["node"] else None,
+                        archiveError=archive_error)
     except Exception:
         # Flush the original error before the parent can observe phase=error
         # and terminate this process. Never include the traceback in HTTP.
