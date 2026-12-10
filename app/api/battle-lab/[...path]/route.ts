@@ -3,7 +3,7 @@ import { currentWarRoomSeason, warRoomReadiness } from "@/lib/war-room-current.m
 export const dynamic = "force-dynamic";
 
 const BATTLE_LAB_LOOPBACK = "http://127.0.0.1:8765";
-const ALLOWED_PATH = /^(?:health|model-info|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-replay(?:\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
+const ALLOWED_PATH = /^(?:health|model-info|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-sparring(?:\/health|\/[a-f0-9]{32}(?:\/(?:command|cancel))?)?|openvgc-replay(?:\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
 
 async function forward(
   request: Request,
@@ -21,7 +21,7 @@ async function forward(
       && !warRoomReadiness(season).legacyReady) {
     return Response.json({ detail: "El motor y modelo de Battle Lab todavía no están certificados para " + (season?.regulation ?? "la regulación vigente") + "." }, { status: 409 });
   }
-  if (method === "POST" && relativePath === "openvgc-audit" && !season) {
+  if (method === "POST" && ["openvgc-audit", "openvgc-sparring"].includes(relativePath) && !season) {
     return Response.json({ detail: "No hay una regulación vigente confirmada." }, { status: 409 });
   }
   const headers = new Headers();
@@ -29,7 +29,7 @@ async function forward(
   if (contentType) headers.set("content-type", contentType);
 
   try {
-    if (method === "POST" && relativePath === "openvgc-audit") {
+    if (method === "POST" && ["openvgc-audit", "openvgc-sparring"].includes(relativePath)) {
       const check = await fetch(BATTLE_LAB_LOOPBACK + "/openvgc-audit/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
       const status = check.ok ? await check.json() : null;
       if (!status?.ready || status.format !== season?.battleFormat) {
