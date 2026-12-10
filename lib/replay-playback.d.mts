@@ -9,3 +9,4 @@ export type PlaybackFrame={effects:PlaybackEffect[];outcomes?:PlaybackOutcome[];
 export type PlaybackTurn={effects:PlaybackEffect[];roster:PlaybackRoster;start:PlaybackBoard;conditions:string[];frames:PlaybackFrame[]};
 export function buildReplayPlayback(log:string):Record<number,PlaybackTurn>;
 export function projectReplayRoster(names:string[],side:'p1'|'p2',roster:PlaybackRoster|undefined,active:PlaybackBoard):ReplayRosterCard[];
+export function replayEffectId(value:string):string;
