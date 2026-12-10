@@ -4,6 +4,7 @@ The only live inputs are the player's own paste/bring and player_request().
 Never copy the live pool, opponent's actual spread/bring, joint or RNG.
 Later turns require a fuller public history reconstruction and fail closed.
 """
+from collections import Counter
 from copy import deepcopy
 from itertools import combinations
 from time import perf_counter
@@ -121,7 +122,11 @@ class OpeningSearch:
         started = perf_counter()
         worlds = opening_worlds(req)
         played = action_key(played)
-        if not worlds or self.bot.needs_calc or not legal(req, played):
+        if not worlds:
+            print("Sparring Search: opening not supported (visible leads, Illusion or request)", flush=True)
+            return None
+        if self.bot.needs_calc or not legal(req, played):
+            print("Sparring Search: checkpoint or joint action incompatible", flush=True)
             return None
         allowed = ("species", "item", "ability", "moves", "nature")
         sheet = [{k: deepcopy(m[k]) for k in allowed if k in m}
@@ -138,6 +143,7 @@ class OpeningSearch:
         rival = deepcopy(self._spread_cache[key])
         candidates = None
         values = []
+        rejected = Counter()
         for n, foe_bring in enumerate(worlds):
             env = RootEnv([deepcopy(own_team), deepcopy(rival)], FORMAT)
             env.pool.reset([0], [env.team_ids], [[list(own_bring), foe_bring]], [48131])
@@ -152,16 +158,24 @@ class OpeningSearch:
             # Reject hypotheses that do not reproduce the known opening:
             # e.g. a guessed spread changes entry order, terrain or boosts.
             if env.status[0] != -1 or state["pending"] != "turn":
+                rejected["phase"] += 1
                 continue
-            if own_view(state, 0) != req["own"]:
+            own = own_view(state, 0)
+            if own != req["own"]:
+                differences = [k for k in own if own[k] != req["own"].get(k)]
+                rejected["own:" + ",".join(differences)] += 1
                 continue
-            if any(state["field"].get(f) != req["field"].get(f) for f in FIELDS):
+            differences = [f for f in FIELDS if state["field"].get(f) != req["field"].get(f)]
+            if differences:
+                rejected["field:" + ",".join(differences)] += 1
                 continue
             public = observe_view(env.pool, 0, env.teams, state)
             if public != req["opponent"]:
+                rejected["public opponent projection"] += 1
                 continue
             ms = masks(env.pool)
             if ms[0][0] != req["actions"] or ms[4][0] != req["gimmick"] or ms[3][0] != req["min_switches"]:
+                rejected["human legal masks"] += 1
                 continue
             search = OneStepSearch(self.bot.net, env, self.bot.dev, k=K, m=M,
                                    samples=SAMPLES, seeds=SEEDS, seed=98113+n,
@@ -178,6 +192,7 @@ class OpeningSearch:
                         if len(keys) == K:
                             break
                     if len(keys) < 2:
+                        print("Sparring Search: fewer than two legal candidates", flush=True)
                         return None
                     candidates = keys
                 # Identical candidate set in each compatible world, padding is
@@ -185,10 +200,13 @@ class OpeningSearch:
                 padded = candidates + [candidates[0]] * (K-len(candidates))
                 search.forced = (np.array([padded], np.int32), np.zeros((1,K),np.float32))
                 _, q, _ = search.evaluate(0, np.array([0]))
-                if search.scratch.errors():
+                errors = search.scratch.errors()
+                if errors:
+                    print("Sparring Search: native branch errors", errors, flush=True)
                     return None
                 values.append(q[0,:len(candidates)].tolist())
         # Don't grade from a single compatible guess or a biased subset.
         if len(values) != len(worlds) or candidates is None:
+            print(f"Sparring Search: compatible worlds {len(values)}/{len(worlds)}; rejected={dict(rejected)}", flush=True)
             return None
         return summarize(req, candidates, values, played, elapsed_ms=(perf_counter()-started)*1000)
