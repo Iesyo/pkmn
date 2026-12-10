@@ -21,8 +21,11 @@ type Battle = {
   opponent:{active:(RivalMon|null)[];preview:string[]};
   field:{weather:string;terrain:string;trick_room:number};
   history:{node:number;turn:number;pending:string}[];assisted:boolean;
-  visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:{kind?:"move"|"faint";slot:string;move:string;target:string|null}[];parent_node?:number|null;
+  visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:PublicEvent[];parent_node?:number|null;
+  trace_available?:boolean;timeline?:PublicFrame[];
 };
+type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
+type PublicFrame = Pick<Battle,"own"|"opponent"|"field"> & {phase:string;events:PublicEvent[]};
 type Job = {id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
@@ -117,28 +120,35 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     setMovePicker(null);setMegaDraft(false);setFrameIndex(0);
     // Only animate a forward edge; rewind restores without inventing actions.
     if(old&&battle.parent_node===oldNode&&battle.node!==oldNode){
-      const motions:Record<string,string>={};
-      for(const [slot,m] of Object.entries(live.active)){
-        const p=old.active[slot];
-        if(!p||p.species!==m.species)motions[slot]="switch";
-        else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
-        else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
+      let prior=old;
+      const next:LiveBattleBoard[]=[];
+      for(const [i,point] of (battle.timeline??[]).entries()){
+        const view=board({...battle,...point});
+        const motions:Record<string,string>={};
+        for(const [slot,m] of Object.entries(view.active)){
+          const p=prior.active[slot];
+          if(!p||p.species!==m.species)motions[slot]="switch";
+          else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
+          else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
+          else if(p.status!==m.status||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts))motions[slot]="status";
+        }
+        const events=point.events??[],moves=events.filter(e=>e.kind==="move");
+        const labels:Record<string,string>={};
+        const messages=events.map(e=>{
+          const name=prior.active[e.slot]?.species??view.active[e.slot]?.species??"Pokémon";
+          if(e.kind==="move"&&prior.active[e.slot]?.species===view.active[e.slot]?.species){labels[e.slot]=e.move;if(!motions[e.slot])motions[e.slot]="move";}
+          if(e.kind==="faint"&&view.active[e.slot]?.hp===0)labels[e.slot]="KO";
+          return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;
+        });
+        const move=moves.length===1?moves[0]:null;
+        const attack=move&&move.target&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
+        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,animationMs:850,caption:messages.join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
+        prior=view;
       }
-      const recorded=(battle.last_actions??[]).filter(e=>old.active[e.slot]);
-      // Native v0.3.0 exposes ordered move/KO events, not intermediate HP.
-      // Preserve confirmed KOs in order; do not assign aggregate HP loss to
-      // an individual move or play a misleading simultaneous damage effect.
-      let active={...old.active};
-      const next=recorded.map((e,i):LiveBattleBoard=>{
-        const faint=e.kind==="faint";
-        if(faint&&active[e.slot])active={...active,[e.slot]:{...active[e.slot],hp:0}};
-        return {...old,active,revision:live.revision*100+i,
-          actions:{[e.slot]:e.move},motions:{[e.slot]:faint?"faint":"move"},
-          attack:!faint&&e.target&&active[e.target]?{actor:e.slot,targets:[e.target],label:e.move}:undefined,
-          animationMs:850,caption:faint?active[e.slot].species+" se debilitó":active[e.slot].species+" usó "+e.move};
-      });
-      const switches=Object.fromEntries(Object.entries(motions).filter(([,motion])=>motion==="switch"));
-      next.push({...live,revision:live.revision*100+99,motions:switches,animationMs:850,caption:"PS confirmados al cierre de la resolución"});
+      // Unmodified upstream has no action HP snapshots. Show the actual result
+      // atomically instead of pretending that final HP belongs to earlier moves.
+      if(!next.length)next.push({...live,revision:live.revision*1000+999,caption:(battle.last_actions??[]).map(e=>{const name=old.active[e.slot]?.species??"Pokémon";return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;}).join(" · ")||"Resolución del combate"});
+      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
       setFrames(next);setDisplay(next[0]);setPlaying(next.length>1);
     }else{setFrames([]);setPlaying(false);setDisplay(live);}
   },[live,battle]);
@@ -258,6 +268,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     {battle&&display&&<div className="space-y-2">
       <div className="min-w-0 space-y-2">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(115px,155px)_minmax(0,1fr)_minmax(115px,155px)] md:items-start"><div className="order-2 md:order-1"><TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>({...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const}))} active={display.active} own/></div><div className="order-1 col-span-2 min-w-0 md:order-2 md:col-span-1"><ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets} live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Turno "+Math.max(1,battle.turn)+" · Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/></div><div className="order-3"><TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/></div></div>
+        {!battle.trace_available&&<p className="text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa. Instala la extensión de Sparring para animar los PS por acción.</p>}
         <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-white/10 p-2">
           <Button variant="outline" size="sm" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})}>Deshacer turno</Button>
           <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
