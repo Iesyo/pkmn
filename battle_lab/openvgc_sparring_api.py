@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import uuid
 
+from battle_lab.openvgc_sparring_transport import publish_command
+
 
 def install_sparring_routes(app, service, snapshot, jobs):
     from fastapi import HTTPException
@@ -68,7 +70,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
             temp.cleanup()
             raise HTTPException(503, "No se pudo iniciar OpenVGC.") from e
         job = {"id": uuid.uuid4().hex, "folder": folder, "temp": temp, "process": process,
-               "teamKey": "", "kind": "sparring", "pending": None}
+               "teamKey": "", "kind": "sparring", "pending": None, "next_command": 0}
         jobs[job["id"]] = job
         service.openvgc_active_job = job
         return snapshot(job)
@@ -105,7 +107,12 @@ def install_sparring_routes(app, service, snapshot, jobs):
             else:
                 raise HTTPException(409, "El modelo está cargando.")
         cid = uuid.uuid4().hex
-        write_json(job["folder"] / "command.json", {"id": cid, **request.model_dump()})
+        try:
+            publish_command(job["folder"], job["next_command"], {"id": cid, **request.model_dump()}, write_json)
+        except OSError as e:
+            # No command acknowledged: the caller can retry the same position.
+            raise HTTPException(503, "No se pudo entregar la operación al motor; reintenta.") from e
+        job["next_command"] += 1
         job["pending"] = cid
         return {"id": job_id, "commandId": cid}
 
