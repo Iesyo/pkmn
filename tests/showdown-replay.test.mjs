@@ -411,3 +411,18 @@ test("extracts rival reveals and direct damage evidence for scouting", async () 
     },
   ]);
 });
+
+test("analyzer defaults use Trainer identity and only prefill an exact six-member roster", async () => {
+  const { replayAnalyzerPreview } = await vite.ssrLoadModule("/lib/showdown-replay.ts");
+  const document = { log };
+  assert.deepEqual(replayAnalyzerPreview(document, ["IES Yo"], [...p1Team].reverse()), {
+    players: {p1: "IesYo", p2: "Opponent"}, ownSide: "p1", rosterMatches: true,
+  });
+  assert.equal(replayAnalyzerPreview(document, ["Opponent"], p2Team).ownSide, "p2");
+  assert.equal(replayAnalyzerPreview(document, ["Opponent"], p2Team).rosterMatches, true);
+  assert.equal(replayAnalyzerPreview(document, ["IesYo"], p2Team).ownSide, "p1");
+  assert.equal(replayAnalyzerPreview(document, ["IesYo"], p2Team).rosterMatches, false);
+  assert.equal(replayAnalyzerPreview(document, ["IesYo", "Opponent"], p1Team).ownSide, null);
+  assert.equal(replayAnalyzerPreview(document, [], p1Team).rosterMatches, false);
+  assert.equal(replayAnalyzerPreview(document, ["IesYo"], [...p1Team.slice(0, 5), p1Team[0]]).rosterMatches, false);
+});
