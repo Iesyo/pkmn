@@ -35,7 +35,8 @@ type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
-type Job = {hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
+type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
+type Job = {evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
@@ -229,6 +230,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   },[playing,frameIndex,frames,speed]);
   const animating=frames.length>0&&frameIndex<frames.length-1;
   const hint=!animating&&battle&&job?.hint?.revision===battle.revision&&job.hint.node===battle.node?job.hint:null;
+  const evaluation=!animating&&battle&&job?.evaluation?.revision===battle.revision&&job.evaluation.node===battle.node?job.evaluation:null;
+  const evalScore=evaluation?.score!=null&&Number.isFinite(evaluation.score)?Math.round(100*Math.min(1,Math.max(0,evaluation.score))):null;
   // Native frame ids are revision*1000+index. Reveal log entries only as the displayed frame arrives.
   const logThrough=!battle||!display?-1:display.revision===battle.revision?Infinity:Math.floor(display.revision/1000)===battle.revision?display.revision%1000:-1;
   const shownTurn=battle?Math.max(1,animating?(battle.battle_log?.find(g=>g.node===battle.node)?.turn??battle.turn):battle.pending==="turn"?battle.turn+1:battle.turn):1;
@@ -401,10 +404,13 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         <OpponentSheet sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>
         <div className="shrink-0">
           <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
-          {hint&&<div className="mt-2 space-y-1.5 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Evaluación y pista">
-            <div className="flex items-center justify-between"><strong className="text-emerald-100">Evaluación Fast</strong><span className="font-semibold text-white">{Math.round(hint.score*100)}/100</span></div>
-            <div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" role="meter" aria-label="Valoración de posición propia" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hint.score*100)}><div className="bg-emerald-400" style={{width:hint.score*100+"%"}}/></div>
-            <p className="text-[10px] text-emerald-100/65">Índice del modelo, no probabilidad de victoria.</p>
+          <div className="mt-2 space-y-1 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Evaluación de posición" title="Índice del modelo Fast, no probabilidad calibrada de victoria">
+            <div className="flex items-center justify-between gap-2"><strong className="text-emerald-100">{evaluation?.source==="result"?"Resultado":"Evaluación Fast"}</strong><span className="font-semibold text-white">{evalScore==null?(animating?"Resolviendo…":evaluation?.source==="unavailable"?"No disponible":"Calculando…"):evalScore+"/100"}</span></div>
+            {evalScore==null?<div className="h-2.5 rounded-full bg-white/10" aria-label="Sin evaluación disponible"/>:<div className="flex h-2.5 overflow-hidden rounded-full bg-rose-500/70" role="meter" aria-label="Valoración de posición propia" aria-valuemin={0} aria-valuemax={100} aria-valuenow={evalScore}><div className="bg-emerald-400 transition-[width] duration-300" style={{width:evalScore+"%"}}/></div>}
+            <div className="flex justify-between text-[10px] text-emerald-100/65"><span>Tú</span><span>Rival</span></div>
+          </div>
+          {hint&&<div className="mt-1 space-y-1 rounded border border-emerald-100/15 bg-black/15 p-2 text-xs" aria-label="Pista de jugada">
+            <strong className="text-emerald-100">Jugada sugerida</strong>
             <div className="space-y-1 border-t border-white/10 pt-1.5">{hint.actions.map(([action,mega],i)=>{
               if(action===20)return null;
               const actor=battle.own.mons[battle.own.active[i]];
