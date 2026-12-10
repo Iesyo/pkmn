@@ -1059,10 +1059,11 @@ test("does not emit an empty proposal when every set field is locked", async () 
 });
 
 test("exposes War Room as a top-level dashboard section, separate from Scouting", async () => {
-  const [dashboard, warRoom, builder] = await Promise.all([
+  const [dashboard, warRoom, builder, optimizer] = await Promise.all([
     readFile(new URL("../app/vgc-dashboard.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/vgc/war-room.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/vgc/team-builder.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/vgc/team-builder-optimizer.tsx", import.meta.url), "utf8"),
   ]);
 
   assert.match(dashboard, /<TabsTrigger value="war-room"/);
@@ -1079,38 +1080,40 @@ test("exposes War Room as a top-level dashboard section, separate from Scouting"
   assert.match(dashboard, /<ScoutingView /);
   assert.match(warRoom, /Auditar mi Team/);
   assert.match(warRoom, /Preparar un matchup/);
-  assert.match(warRoom, /Optimizar o construir/);
+  assert.doesNotMatch(warRoom, /Optimizar o construir/);
+  assert.match(builder, /<TeamBuilderOptimizer/);
+  assert.match(builder, /onPokemonChange=\{applyOptimizedPokemon\}/);
   assert.match(warRoom, /Mis pastes/);
-  assert.match(warRoom, /Bloqueos por Pokémon/);
-  assert.match(warRoom, /Movimiento 4/);
-  assert.match(warRoom, /Preservado por tus bloqueos/);
-  assert.match(warRoom, /Aplicar cambios al borrador/);
-  assert.match(warRoom, /dos Megas por Team/);
-  assert.match(warRoom, /member\.isMega/);
-  assert.match(warRoom, /MAX_WAR_ROOM_LOCKED_IDENTITIES/);
-  assert.match(warRoom, /MAX_WAR_ROOM_MEMBER_SUGGESTIONS/);
-  assert.match(warRoom, /permite proteger los seis miembros del Team/);
-  assert.match(warRoom, /Elegir y recalcular/);
-  assert.match(warRoom, /buildWarRoomMemberReplacement/);
-  assert.match(warRoom, /api\/opponent-meta/);
-  assert.match(warRoom, /api\/war-room\/paste-evidence/);
-  assert.match(warRoom, /Busca primero sets completos en pastes comparables/);
-  assert.match(warRoom, /Battle Data solo rellena campos ausentes/);
-  assert.match(warRoom, /Paste observado/);
-  assert.match(warRoom, /Armando set viable/);
-  assert.match(warRoom, /Corpus ampliado/);
-  assert.match(warRoom, /Encaje \{member\.score\}\/100/);
-  assert.match(warRoom, /coaparición en .*relación histórica ponderada.*frecuencia general en/);
-  assert.match(warRoom, /La legalidad de .* se valida antes de mostrar cada tarjeta/);
-  assert.match(warRoom, /Histórico ·/);
-  assert.match(warRoom, /historicalCorpus: resources\.corpus\.historicalTeams/);
-  assert.match(warRoom, /applyWarRoomSetSuggestion/);
-  assert.match(warRoom, /kind: "set"/);
-  assert.match(warRoom, /function undoOptimizationChange\(setId: string\)/);
-  assert.match(warRoom, /Deshacer cambio de/);
-  assert.match(warRoom, /Deshacer ajustes de/);
-  assert.match(warRoom, /excludedMemberSpecies: optimization\.members\.map/);
-  assert.match(warRoom, /serializeShowdownPaste/);
+  assert.match(optimizer, /Bloqueos por Pokémon/);
+  assert.match(optimizer, /Movimiento 4/);
+  assert.match(optimizer, /Preservado por tus bloqueos/);
+  assert.match(optimizer, /Aplicar cambios al borrador/);
+  assert.match(optimizer, /dos Megas por Team/);
+  assert.match(optimizer, /member\.isMega/);
+  assert.match(optimizer, /MAX_WAR_ROOM_LOCKED_IDENTITIES/);
+  assert.match(optimizer, /MAX_WAR_ROOM_MEMBER_SUGGESTIONS/);
+  assert.match(optimizer, /permite proteger los seis miembros del Team/);
+  assert.match(optimizer, /Elegir y recalcular/);
+  assert.match(optimizer, /buildWarRoomMemberReplacement/);
+  assert.match(optimizer, /api\/opponent-meta/);
+  assert.match(optimizer, /api\/war-room\/paste-evidence/);
+  assert.match(optimizer, /Busca primero sets completos en pastes comparables/);
+  assert.match(optimizer, /Battle Data solo rellena campos ausentes/);
+  assert.match(optimizer, /Paste observado/);
+  assert.match(optimizer, /Armando set viable/);
+  assert.match(optimizer, /Corpus ampliado/);
+  assert.match(optimizer, /Encaje \{member\.score\}\/100/);
+  assert.match(optimizer, /coaparición en .*relación histórica ponderada.*frecuencia general en/);
+  assert.match(optimizer, /La legalidad de .* se valida antes de mostrar cada tarjeta/);
+  assert.match(optimizer, /Histórico ·/);
+  assert.match(optimizer, /historicalCorpus: resources\.corpus\.historicalTeams/);
+  assert.match(optimizer, /applyWarRoomSetSuggestion/);
+  assert.match(optimizer, /kind: "set"/);
+  assert.match(optimizer, /function undoOptimizationChange\(setId: string\)/);
+  assert.match(optimizer, /Deshacer cambio de/);
+  assert.match(optimizer, /Deshacer ajustes de/);
+  assert.match(optimizer, /excludedMemberSpecies: optimization\.members\.map/);
+  assert.match(builder, /serializeShowdownPaste/);
 });
 
 

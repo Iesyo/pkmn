@@ -25,6 +25,13 @@ import { browserSessionStorage, readSessionDraft, writeSessionDraft } from "@/li
 import { TypeBadge } from "./type-badge";
 import { PokemonLibraryDialog } from "./pokemon-library-dialog";
 import type { DamageCalculatorRivalSession, DamageCalculatorSession } from "./damage-calculator";
+import { createWarRoomPokemonLocks, type WarRoomOptimizationLocks } from "@/lib/war-room";
+import { Lock, Unlock } from "lucide-react";
+
+const TeamBuilderOptimizer = lazy(async () => {
+  const optimizer = await import("./team-builder-optimizer");
+  return { default: optimizer.TeamBuilderOptimizer };
+});
 
 const DamageCalculatorView = lazy(async () => {
   const calculator = await import("./damage-calculator");
@@ -81,7 +88,7 @@ function BuilderCoverage({ pokemon, teraEnabled }: { pokemon: PokemonSet[]; tera
   );
 }
 
-function SlotCard({ pokemon, selected, onClick, onClear }: { pokemon: PokemonSet; selected: boolean; onClick: () => void; onClear: () => void }) {
+function SlotCard({ pokemon, selected, onClick, onClear, locked, onToggleLock }: { pokemon: PokemonSet; selected: boolean; onClick: () => void; onClear: () => void; locked: boolean; onToggleLock: () => void }) {
   return (
     <div className={cn("relative h-56 min-w-0 overflow-hidden rounded-2xl border transition", selected ? "border-cyan-300/55 bg-cyan-300/8 shadow-[0_0_24px_rgba(103,232,249,0.10)]" : "border-white/8 bg-[#0c1424] hover:border-white/16")}>
       <button type="button" onClick={onClick} aria-pressed={selected} aria-label={pokemon.species ? `Editar ${pokemon.species}` : `Elegir Pokémon para el slot ${pokemon.slot}`} className="flex h-full w-full min-w-0 flex-col p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300/60">
@@ -104,6 +111,7 @@ function SlotCard({ pokemon, selected, onClick, onClear }: { pokemon: PokemonSet
           <div className="flex h-full flex-col items-center justify-center text-center"><Plus className="size-8 text-slate-700" /><p className="mt-2 text-xs font-black text-slate-500">Elegir Pokémon</p><p className="mt-1 text-[9px] text-slate-700">Slot {pokemon.slot}</p></div>
         )}
       </button>
+      {pokemon.species ? <button type="button" onClick={onToggleLock} aria-pressed={locked} aria-label={`${locked ? "Liberar" : "Bloquear"} identidad de ${pokemon.species}`} title={locked ? "Liberar identidad" : "Bloquear identidad"} className={cn("absolute right-10 top-2 z-20 flex size-6 items-center justify-center rounded-full border border-white/8 bg-slate-900/90", locked ? "text-cyan-300" : "text-slate-500")}>{locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}</button> : null}
       {pokemon.species ? <button type="button" onClick={onClear} title={`Quitar ${pokemon.species}`} aria-label={`Quitar ${pokemon.species} del Team`} className="absolute right-2 top-2 z-20 flex size-6 items-center justify-center rounded-full border border-white/8 bg-slate-900/90 text-slate-500 transition hover:border-rose-300/25 hover:bg-rose-300/10 hover:text-rose-300"><X className="size-3.5" /></button> : null}
     </div>
   );
@@ -239,6 +247,8 @@ type BuilderSessionDraft = {
   slotRevisions: number[];
   calculatorSessions: Record<string, DamageCalculatorSession>;
   sharedRival: DamageCalculatorRivalSession | null;
+  builderMode?: "edit" | "optimize";
+  optimizationLocks?: WarRoomOptimizationLocks;
 };
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -259,6 +269,11 @@ function isCalculatorSession(value: unknown) {
     && isRecord(value.field) && isRecord(value.field.left) && isRecord(value.field.right)
     && (value.opponentSetSelectionId === null || typeof value.opponentSetSelectionId === "string");
 }
+function isOptimizationLocks(value: unknown): value is WarRoomOptimizationLocks {
+  return isRecord(value) && Object.values(value).every(lock => isRecord(lock)
+    && ["identity", "item", "ability", "nature", "statPoints"].every(key => typeof lock[key] === "boolean")
+    && Array.isArray(lock.moves) && lock.moves.length === 4 && lock.moves.every(move => typeof move === "boolean"));
+}
 function isBuilderSessionDraft(value: unknown): value is BuilderSessionDraft {
   return isRecord(value) && typeof value.teamName === "string" && typeof value.sourceTeamId === "string"
     && typeof value.format === "string" && BATTLE_FORMATS.some(entry => entry.id === value.format)
@@ -266,6 +281,8 @@ function isBuilderSessionDraft(value: unknown): value is BuilderSessionDraft {
     && Array.isArray(value.pokemon) && value.pokemon.length === 6 && value.pokemon.every(isPokemonDraft)
     && typeof value.selectedSlot === "number" && Number.isInteger(value.selectedSlot) && value.selectedSlot >= 0 && value.selectedSlot < 6
     && Array.isArray(value.slotRevisions) && value.slotRevisions.length === 6 && value.slotRevisions.every(n => Number.isSafeInteger(n) && n >= 0)
+    && (value.builderMode === undefined || value.builderMode === "edit" || value.builderMode === "optimize")
+    && (value.optimizationLocks === undefined || isOptimizationLocks(value.optimizationLocks))
     && isRecord(value.calculatorSessions) && Object.values(value.calculatorSessions).every(isCalculatorSession)
     && (value.sharedRival === null || (isRecord(value.sharedRival) && isCalculatorPokemon(value.sharedRival.right)
       && (value.sharedRival.opponentSetSelectionId === null || typeof value.sharedRival.opponentSetSelectionId === "string")));
@@ -289,6 +306,10 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   const [mechanics, setMechanics] = useState<BattleMechanic[]>(initialImport ? [...DEFAULT_BATTLE_MECHANICS] : initialVersion?.mechanics ?? [...DEFAULT_BATTLE_MECHANICS]);
   const [pokemon, setPokemon] = useState<PokemonSet[]>(initialImportState?.pokemon ?? (initialVersion ? cloneForBuilder(initialVersion.pokemon) : Array.from({ length: 6 }, (_, index) => emptyPokemon(index + 1))));
   const [selectedSlot, setSelectedSlot] = useState(0);
+  const [builderMode, setBuilderMode] = useState<"edit" | "optimize">("edit");
+  const [optimizerStarted, setOptimizerStarted] = useState(false);
+  const [optimizerEpoch, setOptimizerEpoch] = useState(0);
+  const [optimizationLocks, setOptimizationLocks] = useState<WarRoomOptimizationLocks>({});
   const [slotRevisions, setSlotRevisions] = useState(() => Array.from({ length: 6 }, () => 0));
   const [dex, setDex] = useState<ShowdownSnapshot | null>(null);
   const [dexError, setDexError] = useState("");
@@ -318,6 +339,9 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
         setSlotRevisions(draft.slotRevisions);
         setCalculatorSessions(draft.calculatorSessions);
         setSharedRival(draft.sharedRival);
+        setBuilderMode(draft.builderMode ?? "edit");
+        setOptimizerStarted(draft.builderMode === "optimize");
+        setOptimizationLocks(draft.optimizationLocks ?? {});
         if (draft.teamName || draft.pokemon.some(set => set.species)) setMessage("Borrador recuperado de esta pestaña. Guardar en Teams sigue siendo manual.");
       }
     }
@@ -327,14 +351,52 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   // relying on a background timer or an unreliable unload event.
   useLayoutEffect(() => {
     if (!draftReady) return;
-    const draft: BuilderSessionDraft = { teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival };
+    const draft: BuilderSessionDraft = { teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival, builderMode, optimizationLocks };
     setDraftStorageOk(writeSessionDraft(browserSessionStorage(), "builder", draft));
-  }, [draftReady, teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival]);
+  }, [draftReady, teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival, builderMode, optimizationLocks]);
   const selected = pokemon[selectedSlot];
   const calculatorSessionKey = `${selected.id}:${format}:${slotRevisions[selectedSlot]}`;
   const storedVersions = groups.filter((team) => !team.versions[0]?.demo).flatMap((team) => team.versions);
   const paste = useMemo(() => serializeShowdownPaste(pokemon, mechanics), [pokemon, mechanics]);
   const complete = isCompleteTeam(pokemon);
+  const optimizerTeam = useMemo<TeamVersion>(() => ({
+    id: "builder-optimizer-draft",
+    teamId: sourceTeamId,
+    name: teamName.trim() || "Borrador de Team Builder",
+    version: initialVersion?.version ?? 0,
+    minorVersion: initialVersion?.minorVersion,
+    format, mechanics, paste, createdAt: initialVersion?.createdAt ?? "",
+    pokemon, matches: [], games: 0, wins: 0, leads: [],
+  }), [sourceTeamId, teamName, initialVersion, format, mechanics, paste, pokemon]);
+
+  function toggleIdentity(set: PokemonSet) {
+    if (!set.species) return;
+    setOptimizationLocks(current => {
+      const locks = current[set.id] ?? createWarRoomPokemonLocks();
+      return { ...current, [set.id]: { ...locks, identity: !locks.identity } };
+    });
+  }
+
+  function resetOptimizer(slotId?: string) {
+    setOptimizerEpoch(current => current + 1);
+    setOptimizationLocks(current => {
+      if (!slotId) return {};
+      const next = { ...current };
+      delete next[slotId];
+      return next;
+    });
+  }
+
+  // Apply only to the real Builder draft. Invalidate affected calculator sessions
+  // so an old left-side set cannot overwrite an accepted recommendation.
+  function applyOptimizedPokemon(nextPokemon: PokemonSet[]) {
+    const changed = new Set(pokemon.filter((set, index) => nextPokemon[index] !== set).map(set => set.id));
+    if (!changed.size) return;
+    setPokemon(nextPokemon);
+    setCalculatorSessions(current => Object.fromEntries(Object.entries(current).filter(([key]) => ![...changed].some(id => key.startsWith(`${id}:`)))));
+    setSlotRevisions(current => current.map((revision, index) => changed.has(pokemon[index].id) ? revision + 1 : revision));
+    setMessage("");
+  }
 
   useEffect(() => {
     let active = true;
@@ -351,17 +413,20 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   function loadVersion(versionId: string) {
     const version = storedVersions.find((entry) => entry.id === versionId);
     if (!version) return;
+    resetOptimizer();
     const nextPokemon = cloneForBuilder(version.pokemon);
     setTeamName(version.name); setSourceTeamId(version.teamId); setFormat(version.format ?? DEFAULT_BATTLE_FORMAT); setMechanics(version.mechanics ?? mechanicsForFormat(version.format ?? DEFAULT_BATTLE_FORMAT)); setPokemon(dex ? nextPokemon.map((set) => hydrateSetFromSnapshot(dex, set, version.format ?? DEFAULT_BATTLE_FORMAT)) : nextPokemon); setSelectedSlot(0); setCalculatorSessions({}); setSharedRival(null); setSlotRevisions((current) => current.map((revision) => revision + 1)); setError(""); setMessage(`Cargado ${version.name} v${formatVersion(version)}. Los cambios crearán una versión nueva.`);
   }
 
   function resetBuilder() {
+    resetOptimizer(); setBuilderMode("edit");
     setTeamName(""); setSourceTeamId(""); setFormat(DEFAULT_BATTLE_FORMAT); setMechanics([...DEFAULT_BATTLE_MECHANICS]); setPokemon(Array.from({ length: 6 }, (_, index) => emptyPokemon(index + 1))); setSelectedSlot(0); setCalculatorSessions({}); setSharedRival(null); setSlotRevisions((current) => current.map((revision) => revision + 1)); setMessage(""); setError("");
   }
 
   function clearSlot(index: number) {
     const slotId = pokemon[index]?.id;
     if (!slotId) return;
+    resetOptimizer(slotId);
     setPokemon((current) => current.map((set, currentIndex) => currentIndex === index ? emptyPokemon(set.slot) : set));
     setCalculatorSessions((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${slotId}:`))));
     setSlotRevisions((current) => current.map((revision, currentIndex) => currentIndex === index ? revision + 1 : revision));
@@ -373,6 +438,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   function loadPokemonFromLibrary(librarySet: PokemonSet, label: string) {
     const slot = pokemon[selectedSlot];
     if (!slot) return;
+    resetOptimizer(slot.id);
     const nextSet: PokemonSet = {
       ...librarySet,
       id: slot.id,
@@ -412,12 +478,14 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
       }
 
       const imported = cloneForBuilder(parseShowdownPaste(pasteToImport));
+      resetOptimizer();
       setPokemon(dex ? imported.map((set) => hydrateSetFromSnapshot(dex, set, format)) : imported);
       setSelectedSlot(0); setCalculatorSessions({}); setSharedRival(null); setSlotRevisions((current) => current.map((revision) => revision + 1)); setMessage(importedFromUrl ? "PokéPaste importado desde URL. Revisa el formato y guarda cuando esté listo." : "Paste importado. Revisa el formato y guarda cuando esté listo.");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "No pudimos importar el paste."); }
   }
 
   function changeFormat(nextFormat: string) {
+    resetOptimizer();
     const previousRules = getStatRules(format);
     const nextRules = getStatRules(nextFormat);
     setFormat(nextFormat); setCalculatorSessions({}); setSharedRival(null);
@@ -516,8 +584,12 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
       <div className="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
         <BuilderCoverage pokemon={pokemon} teraEnabled={mechanics.includes("tera")} />
         <div className="min-w-0 space-y-4">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">{pokemon.map((set, index) => <SlotCard key={set.id} pokemon={set} selected={index === selectedSlot} onClick={() => setSelectedSlot(index)} onClear={() => clearSlot(index)} />)}</div>
-          <div className="overflow-hidden rounded-[26px] border border-white/8 bg-[#0b1220]/92 shadow-[0_28px_90px_rgba(0,0,0,0.30)]">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">{pokemon.map((set, index) => <SlotCard key={set.id} pokemon={set} selected={index === selectedSlot} onClick={() => setSelectedSlot(index)} onClear={() => clearSlot(index)} locked={Boolean(optimizationLocks[set.id]?.identity)} onToggleLock={() => toggleIdentity(set)} />)}</div>
+          <div className="flex items-center gap-2" role="group" aria-label="Modo de Team Builder">
+            <Button type="button" variant={builderMode === "edit" ? "default" : "outline"} aria-pressed={builderMode === "edit"} onClick={() => setBuilderMode("edit")}>Editar</Button>
+            <Button type="button" variant={builderMode === "optimize" ? "default" : "outline"} aria-pressed={builderMode === "optimize"} onClick={() => { setOptimizerStarted(true); setBuilderMode("optimize"); }}>Optimizar</Button>
+          </div>
+          {builderMode === "edit" ? <div className="overflow-hidden rounded-[26px] border border-white/8 bg-[#0b1220]/92 shadow-[0_28px_90px_rgba(0,0,0,0.30)]">
             <div data-team-calculator className="min-h-[44rem]">
               {dex && draftReady ? (
                 <Suspense fallback={<div role="status" className="flex h-full items-center justify-center gap-2 p-6 text-sm text-cyan-200"><Loader2 className="size-4 animate-spin" />Cargando calculadora…</div>}>
@@ -535,6 +607,11 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
                         right: nextSession.right,
                         opponentSetSelectionId: nextSession.opponentSetSelectionId,
                       });
+                      const next = { ...nextSession.left.set, id: selected.id, slot: selected.slot };
+                      if (serializeShowdownPaste([selected], mechanics) !== serializeShowdownPaste([next], mechanics)) {
+                        if (toId(selected.species) !== toId(next.species)) resetOptimizer(selected.id);
+                        else setOptimizerEpoch(current => current + 1);
+                      }
                       setPokemon((current) => current.map((set, index) => index === selectedSlot ? { ...nextSession.left.set, id: set.id, slot: set.slot } : set));
                       setMessage("");
                     }}
@@ -544,7 +621,10 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
                 <div role="status" className="flex h-full items-center justify-center gap-2 p-6 text-sm text-cyan-200"><Loader2 className="size-4 animate-spin" />Cargando calculadora…</div>
               )}
             </div>
-          </div>
+          </div> : null}
+          {optimizerStarted && draftReady ? <Suspense fallback={<p role="status" className="text-xs text-slate-400">Cargando optimizador…</p>}>
+            <TeamBuilderOptimizer key={optimizerEpoch} team={optimizerTeam} snapshot={dex} enabled={builderMode === "optimize"} optimizationLocks={optimizationLocks} setOptimizationLocks={setOptimizationLocks} onPokemonChange={applyOptimizedPokemon} onOpenBuilder={() => setBuilderMode("edit")} />
+          </Suspense> : null}
         </div>
       </div>
     </section>
