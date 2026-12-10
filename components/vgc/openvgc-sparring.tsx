@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ReplayTurnScene, type LiveBattleBoard } from "@/components/vgc/replay-turn-scene";
+import { ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import type { WarRoomCorpusTeam } from "@/lib/war-room";
 import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
@@ -11,7 +11,7 @@ import type { PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
 type SetSheet = {species:string;item?:string;ability?:string;moves?:string[]};
-type OwnMon = {species:string;hp:number;max_hp:number;status:number;boosts:number[];moves:string[];pp:number[]};
+type OwnMon = {species:string;item:string;ability:string;hp:number;max_hp:number;status:number;boosts:number[];moves:string[];pp:number[]};
 type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean};
 type Battle = {
   revision:number;node:number;turn:number;pending:string;winner:number|null;status:number;
@@ -20,6 +20,7 @@ type Battle = {
   opponent:{active:(RivalMon|null)[];preview:string[]};
   field:{weather:string;terrain:string;trick_room:number};
   history:{node:number;turn:number;pending:string}[];assisted:boolean;
+  visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:{slot:string;move:string;target:string|null}[];parent_node?:number|null;
 };
 type Job = {id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
@@ -55,7 +56,7 @@ function Sprite({species}:{species:string}){
 }
 function choices(b:Battle,slot:number){
   const m=b.own.mons[b.own.active[slot]];
-  const target=(i:number)=>i===3?"propio":i===2?"aliado":b.opponent.active[i]?.species??("rival "+(i+1));
+  const target=(i:number)=>i===3?"Sin objetivo manual / propio":i===2?(b.own.mons[b.own.active[1-slot]]?.species??"Aliado"):b.opponent.active[i]?.species??("rival "+(i+1));
   return Array.from({length:21},(_,a)=>a).filter(a=>(b.actions[slot]&(1<<a))!==0).map(a=>({
     a,label:a===20?"Pasar":a>=16?"Cambiar → "+(b.own.mons[a-16]?.species??"reserva"): (m?.moves[Math.floor(a/4)]??"Movimiento")+" · "+target(a%4)
   }));
@@ -89,19 +90,45 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const live=useMemo(()=>battle?board(battle):null,[battle]);
   const previous=useRef<LiveBattleBoard|null>(null);
   const [display,setDisplay]=useState<LiveBattleBoard|null>(null);
+  const previousNode=useRef<number|null>(null);
+  const [frames,setFrames]=useState<LiveBattleBoard[]>([]);
+  const [frameIndex,setFrameIndex]=useState(0);
+  const [playing,setPlaying]=useState(false);
+  const [speed,setSpeed]=useState(1);
+  const [movePicker,setMovePicker]=useState<{slot:number;move:number}|null>(null);
   useEffect(()=>{
-    if(!live){previous.current=null;setDisplay(null);return;}
+    if(!live||!battle){previous.current=null;previousNode.current=null;setDisplay(null);setFrames([]);setPlaying(false);return;}
     const old=previous.current;
     if(old?.revision===live.revision)return;
-    const motions:Record<string,string>={};
-    if(old)for(const [slot,m] of Object.entries(live.active)){
-      const p=old.active[slot];
-      if(!p||p.species!==m.species)motions[slot]="switch";
-      else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
-      else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
-    }
-    previous.current=live;setDisplay({...live,motions});
-  },[live]);
+    const oldNode=previousNode.current;
+    previous.current=live;previousNode.current=battle.node;
+    setMovePicker(null);setFrameIndex(0);
+    // Only animate a forward edge; rewind restores without inventing actions.
+    if(old&&battle.parent_node===oldNode&&battle.node!==oldNode){
+      const motions:Record<string,string>={};
+      for(const [slot,m] of Object.entries(live.active)){
+        const p=old.active[slot];
+        if(!p||p.species!==m.species)motions[slot]="switch";
+        else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
+        else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
+      }
+      const recorded=(battle.last_actions??[]).filter(e=>old.active[e.slot]);
+      const next=recorded.map((e,i):LiveBattleBoard=>({...old,revision:live.revision*100+i,actions:{[e.slot]:e.move},motions:{[e.slot]:"move"},attack:e.target&&old.active[e.target]?{actor:e.slot,targets:[e.target],label:e.move}:undefined,animationMs:850,caption:old.active[e.slot].species+" · "+e.move}));
+      next.push({...live,revision:live.revision*100+99,motions,animationMs:850,caption:"Resultado de la decisión"});
+      setFrames(next);setDisplay(next[0]);setPlaying(next.length>1);
+    }else{setFrames([]);setPlaying(false);setDisplay(live);}
+  },[live,battle]);
+  useEffect(()=>{
+    if(!playing||frameIndex>=frames.length-1){if(playing)setPlaying(false);return;}
+    const timer=setTimeout(()=>{const next=frameIndex+1;setFrameIndex(next);setDisplay(frames[next]);},1600/speed);
+    return()=>clearTimeout(timer);
+  },[playing,frameIndex,frames,speed]);
+  const animating=frames.length>0&&frameIndex<frames.length-1;
+  function skipPlayback(){setPlaying(false);if(frames.length){setFrameIndex(frames.length-1);setDisplay(frames[frames.length-1]);}}
+  const visibleSets=useMemo(()=>{
+    const adapt=(list:SetSheet[],source:VisibleSet["source"]):VisibleSet[]=>list.map(m=>({species:m.species,item:m.item??"",ability:m.ability??"",moves:m.moves??[],source}));
+    return {p1:adapt(battle?.visible_sheets?.p1??battle?.own.mons??[],"paste"),p2:adapt(battle?.visible_sheets?.p2??job?.preview?.opponent??[],"sheet")};
+  },[battle,job?.preview]);
   useEffect(()=>{
     let alive=true;
     request<Health>("/health").then(h=>{if(alive&&h.activeSessionId)setId(h.activeSessionId);}).catch(e=>{if(alive)setError(e.message);});
@@ -125,7 +152,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   },[id]);
   useEffect(()=>{setActions([null,null]);},[battle?.revision]);
   const active=Boolean(id&&!job)||job?.phase==="queued"||job?.phase==="running";
-  const blocked=busy||Boolean(pending)||Boolean(job?.pendingCommandId);
+  const blocked=busy||Boolean(pending)||Boolean(job?.pendingCommandId)||animating;
   async function launch(manual=false){
     if(lock.current||!ownReport.ready||team.format!=="champions")return;lock.current=true;setBusy(true);setError("");setSearchMessage("");
     try{
@@ -143,7 +170,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       setSearchMessage("Preparando partida…");
       const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste});
       setRivalLabel(label);
-      setBring([]);setActions([null,null]);previous.current=null;setDisplay(null);setJob(next);setId(next.id);
+      setBring([]);setActions([null,null]);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);setDisplay(null);setJob(next);setId(next.id);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{lock.current=false;setBusy(false);setSearchMessage("");}
   }
@@ -155,11 +182,18 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   }
   async function cancel(){
     if(lock.current||!id)return;lock.current=true;setBusy(true);
-    try{const next=await request<Job>("/"+id+"/cancel",{});setJob(next);setId("");setPending("");setDisplay(null);previous.current=null;}
+    try{const next=await request<Job>("/"+id+"/cancel",{});setJob(next);setId("");setPending("");setDisplay(null);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);}
     catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{lock.current=false;setBusy(false);}
   }
   function select(slot:number,a:number,mega=0){setActions(old=>old.map((x,i):Action|null=>i===slot?[a,mega]:x));}
+  const fieldTargets=movePicker&&battle?choices(battle,movePicker.slot).filter(c=>c.a<16&&Math.floor(c.a/4)===movePicker.move&&c.a%4!==3).map(c=>c.a%4<2?"p2"+"ab"[c.a%4]:"p1"+"ab"[1-movePicker.slot]):[];
+  function pickFieldTarget(slot:string){
+    if(!movePicker||!battle||blocked)return;
+    const target=slot==="p2a"?0:slot==="p2b"?1:2;
+    const code=movePicker.move*4+target;
+    if(choices(battle,movePicker.slot).some(c=>c.a===code)){select(movePicker.slot,code);setMovePicker(null);}
+  }
   const canAdvance=!!battle&&(!battle.human_to_move||(actions.every(Boolean)&&!(
     actions[0]&&actions[1]&&actions[0][0]>=16&&actions[0][0]<20&&actions[0][0]===actions[1][0]
   )&&!(actions[0]?.[1]&&actions[1]?.[1])));
@@ -184,19 +218,38 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
       <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
     </div>}
-    {battle&&display&&<div className="grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(240px,1fr)]">
-      <div><ReplayTurnScene log="" turn={battle.turn} side="p1" players={{p1:"Tú",p2:"OpenVGC"}} allowPlayback={false} live={display}/>
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+    {battle&&display&&<div className="grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(250px,1fr)]">
+      <div className="min-w-0 space-y-2">
+        <ReplayTurnScene log="" turn={Math.max(1,battle.turn)} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets} live={{...display,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-white/10 p-2">
           <Button variant="outline" size="sm" disabled={!active||blocked||battle.history.length<2} onClick={()=>void command({op:"undo",revision:battle.revision})}>Deshacer turno</Button>
-          <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{h.turn} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
-          <Button variant="outline" size="sm" disabled={!active||blocked} onClick={()=>void command({op:"close"})}>Cerrar partida</Button>
+          <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
+          <Button variant="outline" size="sm" disabled={!animating} onClick={()=>setPlaying(v=>!v)}>{playing?"Pausar":"Reproducir"}</Button>
+          <Button variant="outline" size="sm" disabled={!animating} onClick={skipPlayback}>Saltar</Button>
+          <select aria-label="Velocidad de animación" value={speed} onChange={e=>setSpeed(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs"><option value={.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></select>
         </div>
+        {battle.pending!=="over"&&battle.human_to_move&&<div className="grid gap-2 lg:grid-cols-2">
+          {[0,1].map(slot=>{
+            const mon=battle.own.mons[battle.own.active[slot]],legal=choices(battle,slot);
+            const moves=[0,1,2,3].map(i=>({i,options:legal.filter(c=>c.a<16&&Math.floor(c.a/4)===i)})).filter(m=>m.options.length);
+            const selected=actions[slot],chosenMove=movePicker?.slot===slot?movePicker.move:null;
+            return <div key={slot} className="rounded-xl border border-white/10 bg-slate-950/60 p-3 space-y-2">
+              <div className="flex items-center gap-2"><div className="w-12 shrink-0">{mon&&<Sprite species={mon.species}/>}</div><div className="min-w-0"><p className="text-sm font-bold">{mon?.species??"Slot "+(slot+1)}</p><p className="text-xs text-slate-400">{selected?legal.find(c=>c.a===selected[0])?.label??"Acción seleccionada":chosenMove!==null?"Elige objetivo":"Elige movimiento o cambio"}</p></div></div>
+              <div className="grid grid-cols-2 gap-1.5">{moves.map(m=><button key={m.i} type="button" disabled={!active||blocked} onClick={()=>{if(m.options.length===1){select(slot,m.options[0].a);setMovePicker(null);}else{setActions(old=>old.map((v,i)=>i===slot?null:v));setMovePicker({slot,move:m.i});}}} className={"rounded-md border px-2 py-2 text-left text-xs font-semibold "+(chosenMove===m.i||selected&&selected[0]<16&&Math.floor(selected[0]/4)===m.i?"border-cyan-400 bg-cyan-400/15":"border-white/10 bg-white/5 hover:bg-white/10")}>{mon?.moves[m.i]??"Movimiento"}<span className="block text-[10px] font-normal text-slate-400">{mon?.pp[m.i]!=null?"PP "+mon.pp[m.i]:""}</span></button>)}</div>
+              {chosenMove!==null&&<div className="flex flex-wrap gap-1">{legal.filter(c=>c.a<16&&Math.floor(c.a/4)===chosenMove).map(c=><Button key={c.a} size="sm" variant="outline" disabled={blocked} onClick={()=>{select(slot,c.a);setMovePicker(null);}}>{c.label.split(" · ").slice(1).join(" · ")}</Button>)}</div>}
+              <div className="flex flex-wrap gap-1">{legal.filter(c=>c.a>=16).map(c=><Button key={c.a} size="sm" variant={selected?.[0]===c.a?"default":"outline"} disabled={!active||blocked} onClick={()=>{select(slot,c.a);setMovePicker(null);}}>{c.a===20?"Pasar":c.label}</Button>)}</div>
+              {selected&&(battle.gimmick[slot]&(1<<selected[0]))!==0&&<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(selected[1])} disabled={blocked} onChange={e=>select(slot,selected[0],e.target.checked?1:0)}/>Megaevolución</label>}
+            </div>;
+          })}
+        </div>}
+        {battle.pending!=="over"&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?actions:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
-      <aside className="space-y-2"><div className="text-sm font-bold text-white">Turno {battle.turn}{battle.assisted&&<span className="ml-2 text-xs text-amber-300">Asistida</span>}</div>
-        {battle.pending==="over"?<p className="text-sm">{battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"}</p>:battle.human_to_move?<>
-          {[0,1].map(slot=><div key={slot} className="space-y-1 rounded-lg border border-white/10 p-2"><p className="text-xs font-bold">{battle.own.mons[battle.own.active[slot]]?.species??"Slot "+(slot+1)}</p><div className="grid grid-cols-1 gap-1">{choices(battle,slot).map(c=><button key={c.a} type="button" disabled={!active||blocked} onClick={()=>select(slot,c.a)} className={"rounded border px-2 py-1 text-left text-xs "+(actions[slot]?.[0]===c.a?"border-cyan-400 bg-cyan-400/15":"border-white/10 hover:bg-white/5")}>{c.label}</button>)}</div>{actions[slot]&&(battle.gimmick[slot]&(1<<actions[slot]![0]))!==0&&<label className="flex gap-2 text-xs"><input type="checkbox" checked={Boolean(actions[slot]?.[1])} disabled={blocked} onChange={e=>select(slot,actions[slot]![0],e.target.checked?1:0)}/>Mega</label>}</div>)}
-        </>:<p className="text-xs text-slate-400">El rival debe elegir un cambio.</p>}
-        {battle.pending!=="over"&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?actions:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar"}</Button>}
+      <aside className="min-w-0 space-y-3 rounded-xl border border-white/10 bg-slate-950/60 p-3">
+        <div className="flex items-center gap-3"><div className="w-14 shrink-0 rounded-xl bg-cyan-400/10 p-2 text-center text-xl">⚔</div><div><p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Sparring · Fast</p><h3 className="text-lg font-bold">{rivalLabel||"OpenVGC"}</h3><p className="text-xs text-slate-400">Turno {Math.max(1,battle.turn)}{battle.assisted?" · Asistida":""}</p></div></div>
+        <div className="rounded-lg border border-white/10 p-3 text-sm"><p className="font-semibold">{battle.pending==="over"?(battle.winner===0?"Victoria":battle.winner===1?"Derrota":"Combate terminado"):animating?"Resolviendo el turno":battle.human_to_move?"Tu turno":"Cambio del rival"}</p><p className="mt-1 text-xs text-slate-400">{animating?"Observa las acciones registradas.":battle.pending==="forced"?"Selecciona el reemplazo legal.":"Selecciona tus acciones en los controles bajo el campo."}</p></div>
+        <div className="space-y-1"><p className="text-xs font-semibold text-slate-300">Equipo rival · hoja abierta</p><div className="grid grid-cols-3 gap-1">{battle.opponent.preview.map((species,i)=><div key={i} className="text-center text-[10px] text-slate-400"><Sprite species={species}/>{species}</div>)}</div></div>
+        <div className="space-y-1 border-t border-white/10 pt-2"><p className="text-xs font-semibold">Acciones registradas</p>{(battle.last_actions??[]).length?(battle.last_actions??[]).map((e,i)=><p key={i} className={"rounded px-2 py-1 text-xs "+(animating&&i===frameIndex?"bg-cyan-400/15 text-cyan-200":"text-slate-400")}>{i+1}. {e.slot.startsWith("p1")?"Tu equipo":"Rival"} · {e.move}</p>):<p className="text-xs text-slate-500">Sin acciones registradas todavía.</p>}</div>
+        <Button variant="outline" size="sm" className="w-full" disabled={!active||blocked} onClick={()=>void command({op:"close"})}>Cerrar partida</Button>
       </aside>
     </div>}
   </section>;
