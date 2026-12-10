@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { ReplayTurnScene, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
 import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/openvgc-sparring-choices.mjs";
+import { chooseRotatingRival, cleanRotation, type Rotation } from "@/lib/openvgc-rival-rotation.mjs";
 import type { WarRoomCorpusTeam } from "@/lib/war-room";
 import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
 import type { TeamVersion } from "@/lib/types";
 import type { PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
+const ROTATION_KEY="pkmn:openvgc:champions-m-d:rival-rotation:v1";
 type SetSheet = {species:string;item?:string;ability?:string;moves?:string[];nature?:string};
 type OwnMon = {species:string;item:string;ability:string;hp:number;max_hp:number;status:number;boosts:number[];moves:string[];pp:number[]};
 type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean};
@@ -167,6 +169,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const [pending,setPending]=useState("");
   const [error,setError]=useState("");
   const lock=useRef(false);
+  const rotation=useRef<Rotation|null>(null);
   const battle=job?.battle;
   const live=useMemo(()=>battle?board(battle):null,[battle]);
   const previous=useRef<SparringBoard|null>(null);
@@ -261,19 +264,20 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   async function launch(manual=false){
     if(lock.current||!ownReport.ready||team.format!=="champions")return;lock.current=true;setBusy(true);setError("");setSearchMessage("");
     try{
-      let paste=rival.trim(),label="Paste manual";
+      let paste=rival.trim(),label="Paste manual",nextRotation:Rotation|null=null;
       if(!manual){
-        paste="";
-        const pool=shuffledSparringCandidates(currentCorpus).slice(0,20);
-        for(let i=0;i<pool.length;i++){
-          setSearchMessage("Buscando rival completo · "+(i+1)+"/"+pool.length);
-          try{paste=await loadRivalPaste(pool[i]);label=pool[i].playerName||pool[i].id;break;}catch{/* Saltar fuentes inaccesibles o incompletas sin inferir datos. */}
+        if(!rotation.current){
+          try{rotation.current=cleanRotation(JSON.parse(localStorage.getItem(ROTATION_KEY)??"null"));}
+          catch{rotation.current=cleanRotation(null);}
         }
-        if(!paste)throw new Error("No encontramos un rival completo entre los candidatos consultados. Reintenta o usa un paste manual.");
+        const result=await chooseRotatingRival(shuffledSparringCandidates(currentCorpus),rotation.current,loadRivalPaste,(checked,total)=>setSearchMessage("Buscando rival distinto · "+checked+"/"+total));
+        if(!result)throw new Error("No encontramos un rival completo en el corpus M-D. Reintenta o usa un paste manual.");
+        paste=result.paste;label=result.candidate.playerName||result.candidate.id;nextRotation=result.state;
       }
       if(!inspectBattleReadyPaste(paste).ready)throw new Error("El paste rival debe contener seis sets completos.");
       setSearchMessage("Preparando partida…");
       const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste});
+      if(nextRotation){rotation.current=nextRotation;try{localStorage.setItem(ROTATION_KEY,JSON.stringify(nextRotation));}catch{/* Keep in-memory rotation if storage is unavailable. */}}
       setRivalLabel(label);
       setBring([]);setActions([null,null]);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);setDisplay(null);setJob(next);setId(next.id);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
