@@ -49,7 +49,7 @@ def run(folder):
         if not hasattr(vgc_engine.BattlePool, "step_traced"):
             raise RuntimeError("Sparring trace installation is incompatible")
         print("Sparring: native trace loaded from", vgc_engine.__file__, flush=True)
-    from openvgc_sparring_policy import FastPolicy, public_sheet
+    from openvgc_sparring_policy import FastPolicy
     from openvgc_sparring_session import Session, StaleRevision
 
     state_file = folder / "state.json"
@@ -73,7 +73,10 @@ def run(folder):
         teams = [team, rival]
         print("Sparring: selecting rival bring-four", flush=True)
         rival_bring = bot.choose_bring(rival, team)
-        preview = {"own": team, "opponent": public_sheet(rival)}
+        preview = {"own": team, "opponent": [
+            {k: m[k] for k in ("species", "item", "ability", "moves") if k in m}
+            for m in rival
+        ]}
         # No rival bring, private spreads, RNG seed or journal in output.
         publish("running", stage="preview", preview=preview)
         while True:
