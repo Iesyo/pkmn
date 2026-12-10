@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl, getSpriteCandidates } from "@/lib/pokemon-data";
-import { buildReplayPlayback, projectReplayRoster, type ReplayRosterCard, type PlaybackEffect, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { buildReplayPlayback, projectReplayRoster, replayEffectId, type ReplayRosterCard, type PlaybackEffect, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";nature?:string;hp?:number;max_hp?:number;pp?:number[]};
@@ -89,16 +89,16 @@ export function PositionEvaluationBar({score,className="",label="Valor estimado 
 }
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;outcomes?:Record<string,{text:string;tone:"damage"|"critical"|"heal"|"neutral"}[]>;shields?:string[];attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
 const effectLabels:Record<string,string>={sunnyday:"Sol",raindance:"Lluvia",sandstorm:"Arena",snow:"Nieve",hail:"Granizo",trickroom:"Trick Room",reflect:"Reflect",lightscreen:"Light Screen",auroraveil:"Aurora Veil",tailwind:"Tailwind",electricterrain:"Campo eléctrico",grassyterrain:"Campo de hierba",mistyterrain:"Campo de niebla",psychicterrain:"Campo psíquico",gravity:"Gravedad"};
-const replayEffectKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+const replayEffectKey=replayEffectId;
 type FieldVisual={background:string;pattern?:string;size?:string;motion?:[string,string];duration?:number};
 const fieldVisuals:Record<string,FieldVisual>={
   sunnyday:{background:"radial-gradient(ellipse at 86% 0%, #ffe09a99 0%, #f8c24c36 38%, transparent 72%)",pattern:"repeating-conic-gradient(from 8deg at 86% 0%, #fff8dc30 0deg 9deg, transparent 9deg 28deg)"},
   raindance:{background:"linear-gradient(150deg,#6c9bc84d,#b3d6eb30)",pattern:"repeating-linear-gradient(115deg,transparent 0 16px,#4781b83b 17px 19px,transparent 20px 34px)",size:"76px 76px",motion:["0px 0px","-76px 76px"],duration:1700},
   sandstorm:{background:"linear-gradient(155deg,#d2aa694d,#dbb88433)",pattern:"radial-gradient(circle,#a37b3c55 1px,transparent 2px)",size:"23px 17px",motion:["0px 0px","92px 17px"],duration:3200},
-  snow:{background:"linear-gradient(160deg,#c3defb55,#eef8ff33)",pattern:"radial-gradient(circle,#ffffffc9 1.5px,transparent 2.5px)",size:"31px 31px",motion:["0px 0px","31px 62px"],duration:3700},
+  snow:{background:"linear-gradient(180deg,#c3defb33,transparent 65%)",pattern:"radial-gradient(circle at 20% 25%,#fff 0 2px,#7b9bb780 2.5px,transparent 3.5px),radial-gradient(circle at 75% 65%,#fff 0 1.4px,#7b9bb780 2px,transparent 2.8px)",size:"78px 92px",motion:["0px 0px","78px 92px"],duration:3700},
   hail:{background:"linear-gradient(160deg,#a8c9e94d,#eef8ff33)",pattern:"radial-gradient(circle,#f7fcffe0 1.5px,transparent 3px)",size:"24px 31px",motion:["0px 0px","24px 62px"],duration:2300},
   electricterrain:{background:"radial-gradient(ellipse at 50% 70%,#f8e56e75,transparent 72%)",pattern:"repeating-linear-gradient(125deg,transparent 0 42px,#e6c93828 43px 45px,transparent 46px 74px)",size:"148px 148px"},
-  grassyterrain:{background:"radial-gradient(ellipse at 50% 80%,#70bb7773,transparent 75%)",pattern:"radial-gradient(ellipse,#74a96a40 1px,transparent 3px)",size:"22px 18px"},
+  grassyterrain:{background:"radial-gradient(ellipse at 50% 80%,#65ad7273,transparent 78%)",pattern:"repeating-linear-gradient(72deg,transparent 0 20px,#4b954b45 21px 23px,transparent 24px 41px),repeating-linear-gradient(108deg,transparent 0 17px,#79b76b50 18px 20px,transparent 21px 37px)",size:"82px 20px"},
   mistyterrain:{background:"radial-gradient(ellipse at 35% 85%,#f6c6ed8c,transparent 75%),radial-gradient(ellipse at 75% 65%,#ffffff80,transparent 55%)"},
   psychicterrain:{background:"radial-gradient(ellipse at 50% 70%,#d89cda75,transparent 75%)",pattern:"repeating-radial-gradient(ellipse at 50% 70%,transparent 0 36px,#ae59bc28 37px 39px,transparent 40px 68px)"},
   trickroom:{background:"radial-gradient(ellipse at center,transparent 28%,#7254a44d 100%)",pattern:"linear-gradient(90deg,#7353a938 1px,transparent 1px),linear-gradient(0deg,#7353a938 1px,transparent 1px)",size:"34px 34px"},
@@ -112,7 +112,7 @@ const fieldVisuals:Record<string,FieldVisual>={
   safeguard:{background:"radial-gradient(ellipse at center,#8ddfbc40,transparent 70%)"},
   mist:{background:"radial-gradient(ellipse at center,#ffffff80,transparent 75%)"}
 };
-function FieldEffectLayer({visual,region,activated,eventIndex}:{visual:FieldVisual;region:"all"|"own"|"rival";activated:boolean;eventIndex:number}){
+function FieldEffectLayer({visual,region,activated,eventIndex,ground}:{visual:FieldVisual;region:"all"|"own"|"rival";activated:boolean;eventIndex:number;ground:boolean}){
   const layer=useRef<HTMLDivElement>(null),pattern=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!layer.current||!activated||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
@@ -125,16 +125,24 @@ function FieldEffectLayer({visual,region,activated,eventIndex}:{visual:FieldVisu
     return()=>animation.cancel();
   },[visual]);
   return <div ref={layer} aria-hidden="true" className={"pointer-events-none absolute inset-x-0 "+(region==="all"?"inset-y-0":region==="own"?"bottom-0 h-1/2":"top-0 h-1/2")} style={{backgroundImage:visual.background}}>
-    {visual.pattern&&<div ref={pattern} className="absolute inset-0" style={{backgroundImage:visual.pattern,backgroundSize:visual.size??"auto"}}/>}
+    {visual.pattern&&<div ref={pattern} className="absolute inset-0" style={{backgroundImage:visual.pattern,backgroundSize:visual.size??"auto",maskImage:ground?"linear-gradient(180deg,transparent 8%,#000 30%,transparent 48%,transparent 53%,#000 77%,#000 90%,transparent)":undefined}}/>}
+  </div>;
+}
+const screenColors:Record<string,string>={reflect:"#318ac8",lightscreen:"#c58b22",auroraveil:"#9274d0"};
+function ReplaySideScreens({effects,side}:{effects:PlaybackEffect[];side:Side}){
+  const screens=["reflect","lightscreen","auroraveil"].filter(id=>effects.some(e=>e.scope===side&&replayEffectKey(e.name)===id));
+  if(!screens.length)return null;
+  return <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-6 top-4">
+    {screens.map((id,i)=><div key={id} className="absolute rounded-[50%] border-2" style={{inset:(i*9)+"px "+(i*12)+"px",borderColor:screenColors[id],background:"linear-gradient(0deg,transparent 72%,"+screenColors[id]+"18)",boxShadow:"0 0 8px "+screenColors[id]+"65,inset 0 0 7px "+screenColors[id]+"30"}}/>)}
   </div>;
 }
 function ReplayFieldEffects({effects,conditions,previousEffects,previousConditions,side,eventIndex}:{effects:PlaybackEffect[];conditions:string[];previousEffects:PlaybackEffect[];previousConditions:string[];side:Side;eventIndex:number}){
   const identity=(e:PlaybackEffect)=>e.scope+":"+replayEffectKey(e.name)+":"+e.start;
-  const current=effects.map(e=>({id:identity(e),name:replayEffectKey(e.name),region:(e.scope==="p1"||e.scope==="p2"?(e.scope===side?"own":"rival"):"all") as "all"|"own"|"rival"}));
-  for(const name of conditions){const key=replayEffectKey(name);if(!current.some(e=>e.name===key))current.push({id:"fallback:"+key,name:key,region:"all"});}
+  const current=effects.map(e=>({id:identity(e),name:replayEffectKey(e.name),priority:e.scope==="weather"?3:e.scope==="field"?(replayEffectKey(e.name).endsWith("terrain")?0:1):2,region:(e.scope==="p1"||e.scope==="p2"?(e.scope===side?"own":"rival"):"all") as "all"|"own"|"rival"}));
+  for(const name of conditions){const key=replayEffectKey(name);if(!current.some(e=>e.name===key))current.push({id:"fallback:"+key,name:key,priority:key.endsWith("terrain")?0:["snow","hail","sunnyday","raindance","sandstorm"].includes(key)?3:1,region:"all"});}
   const prior=new Set([...previousEffects.map(identity),...previousConditions.map(name=>"fallback:"+replayEffectKey(name))]);
   return <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[inherit]">
-    {current.filter(e=>fieldVisuals[e.name]).map(e=><FieldEffectLayer key={e.id} visual={fieldVisuals[e.name]} region={e.region} activated={eventIndex>0&&!prior.has(e.id)} eventIndex={eventIndex}/>)}
+    {current.filter(e=>fieldVisuals[e.name]&&!screenColors[e.name]).sort((a,b)=>a.priority-b.priority).map(e=><FieldEffectLayer key={e.id} visual={fieldVisuals[e.name]} region={e.region} activated={eventIndex>0&&!prior.has(e.id)} eventIndex={eventIndex} ground={e.name==="grassyterrain"}/>)}
   </div>;
 }
 function ReplayEffectBar({effects,conditions,side}:{effects:PlaybackEffect[];conditions:string[];side:Side}){
@@ -225,6 +233,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   function row(s:Side,near:boolean){
     return <div className={showdown?("relative w-[68%] ml-[16%]"):("relative mx-auto w-[63%] max-w-[620px] "+(live?(near?"mr-[23%]":"ml-[23%]"):(near?"-left-[4%]":"left-[4%]")))}>
       {!showdown&&<div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>}
+      {!live&&<ReplaySideScreens effects={replayEffects} side={s}/>}
       <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} outcomes={live?.outcomes?.[slot]??(frame?.slotOutcomes?.[slot]??(frame?.actor===slot?frame.outcomes:undefined))?.filter(o=>frame?.actor!==slot||o.text!==frame.label)} shield={live?.shields?.includes(slot)??frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} showdown={showdown} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
     </div>;
   }
