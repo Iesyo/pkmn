@@ -490,6 +490,16 @@ def smoke():
     assert "seed" not in archive and "rival_bring" not in archive
     assert all("sides" not in p and "joint" not in p for p in archive["positions"])
     assert any(p["human_choice"] is not None for p in archive["positions"])
+    from tempfile import TemporaryDirectory
+    from openvgc_sparring_history import HistoryStore, completed_record
+    from openvgc_audit import json_safe
+    with TemporaryDirectory() as tmp:
+        store = HistoryStore(Path(tmp) / "sparring.db")
+        record = json_safe(completed_record(session, {"teamVersionId":"smoke","teamPaste":"fixture"}, "smoke", "fixture", {}))
+        store.save(record)
+        assert store.get("smoke","fixture","smoke") == record
+        assert store.list("other","fixture") == []
+    print("PASS: native archive JSON round trip and version isolation", flush=True)
     saved = session._nodes[end["node"]].state
     assert session._restore(end["node"]) is not None
     path = session._path(end["node"])
