@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildReplayPlayback,projectReplayRoster,projectLiveBattleEffects} from '../lib/replay-playback.mjs';
+import {buildReplayPlayback,projectReplayRoster,projectLiveBattleEffects,groupNativeReplayTurns} from '../lib/replay-playback.mjs';
 test('snapshots preserve observed slots, health, switches and KO',()=>{
  const t=buildReplayPlayback('|switch|p1a: A|Garchomp, L50|100/100\n|switch|p2a: B|Rillaboom, L50|100/100\n|turn|1\n|move|p1a: A|Earthquake|p2a: B\n|-damage|p2a: B|0 fnt\n|faint|p2a: B\n|switch|p2a: C|Incineroar, L50|80/100\n|turn|2\n|-heal|p2a: C|90/100');
  assert.equal(t[1].start.p2a.hp,100);assert.equal(t[1].frames[0].target,'p2a');assert.equal(t[1].frames[2].active.p2a.hp,0);assert.equal(t[2].start.p2a.species,'Incineroar');assert.equal(t[2].frames[0].active.p2a.hp,90);
@@ -163,4 +163,17 @@ test('native field never invents timers or opponent side conditions',()=>{
  assert.deepEqual(effects.map(e=>[e.scope,e.name,e.remainingMin,e.remainingMax]),[['weather','sandstorm',null,null],['field','electricterrain',null,null]]);
  assert.deepEqual(projectLiveBattleEffects({weather:'Sun',terrain:'None'},undefined,undefined).map(e=>e.name),['sunnyday']);
  assert.deepEqual(projectLiveBattleEffects({weather:'Rain',terrain:'Psychic',gravity:2},{light_screen:0},{reflect:0}).map(e=>e.name),['raindance','psychicterrain','gravity']);
+});
+
+test('native archive navigation groups forced switches with the real turn',()=>{
+ const positions=[null,1,null,null,2,null,3,null].map(resolved_turn=>({resolved_turn}));
+ assert.deepEqual(groupNativeReplayTurns(positions),[{turn:1,start:0,end:3},{turn:2,start:3,end:5},{turn:3,start:5,end:7}]);
+ assert.deepEqual(groupNativeReplayTurns([{resolved_turn:null}]),[{turn:0,start:0,end:0}]);
+ assert.deepEqual(groupNativeReplayTurns([]),[]);
+});
+test('native archive retains all forced nodes and skips no real turn',()=>{
+ const positions=[null,null,1,1,null,3].map(resolved_turn=>({resolved_turn}));
+ const groups=groupNativeReplayTurns(positions);
+ assert.deepEqual(groups,[{turn:1,start:0,end:4},{turn:3,start:4,end:5}]);
+ assert.deepEqual(groups.flatMap(g=>Array.from({length:g.end-g.start},(_,i)=>g.start+i+1)),[1,2,3,4,5]);
 });
