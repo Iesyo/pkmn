@@ -100,6 +100,25 @@ def visible_team_sets(sets, source, declared_natures):
     return visible
 
 
+def public_playback_log(raw):
+    # Only battle events from the already downloaded public replay; no chat or HTML.
+    playback_commands = {"turn", "switch", "drag", "replace", "move", "-damage", "-heal", "-sethp", "faint",
+                         "detailschange", "-formechange", "-status", "-curestatus", "swap", "-mega",
+                         "-weather", "-fieldstart", "-fieldend", "-sidestart", "-sideend", "win", "tie",
+                         "-boost", "-unboost", "-setboost", "-clearboost", "-clearnegativeboost", "-clearpositiveboost", "-clearallboost",
+                         "-singleturn", "-activate", "-start", "-end", "-fail", "-miss", "-crit",
+                         "-immune", "-supereffective", "-resisted", "cant"}
+    public_lines = []
+    source_lines = iter(raw.splitlines())
+    for line in source_lines:
+        if line.startswith("|split|"):
+            next(source_lines, None)  # private representation
+            line = next(source_lines, "")  # public representation
+        if line.startswith("|") and line.split("|", 2)[1] in playback_commands:
+            public_lines.append(line)
+    return "\n".join(public_lines)
+
+
 def analyze_replay(request, checkpoint, device, progress):
     from vgc_suite.core.replay import load_replay
     from vgc_suite.core.positions import walk
@@ -169,21 +188,7 @@ def analyze_replay(request, checkpoint, device, progress):
     from vgc_suite.game_views import view_from_lines
     view = view_from_lines(log.lines, sides[0], [])
     result["narration"] = {"me":sides[0], "result":view["result"], "turns":view["turns"]}
-    # Only battle events from the already downloaded public replay; no chat or HTML.
-    playback_commands = {"turn", "switch", "drag", "replace", "move", "-damage", "-heal", "-sethp", "faint",
-                         "detailschange", "-formechange", "-status", "-curestatus", "swap", "-mega",
-                         "-weather", "-fieldstart", "-fieldend", "-sidestart", "-sideend", "win", "tie",
-                         "-boost", "-unboost", "-setboost", "-clearboost", "-clearnegativeboost", "-clearpositiveboost", "-clearallboost",
-                         "-singleturn", "-activate", "-end", "-fail"}
-    public_lines = []
-    source_lines = iter(raw.splitlines())
-    for line in source_lines:
-        if line.startswith("|split|"):
-            next(source_lines, None)  # private representation
-            line = next(source_lines, "")  # public representation
-        if line.startswith("|") and line.split("|", 2)[1] in playback_commands:
-            public_lines.append(line)
-    result["playback_log"] = "\n".join(public_lines)
+    result["playback_log"] = public_playback_log(raw)
     if request["mode"] == "search":
         from vgc_suite.core.bundle import path as pinned, live_search
         from vgc_suite.core.review import SEARCHES, review
