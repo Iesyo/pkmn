@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ReplayTurnScene, type LiveBattleBoard } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl } from "@/lib/pokemon-data";
-import { serializeShowdownPaste } from "@/lib/team-builder";
+import type { WarRoomCorpusTeam } from "@/lib/war-room";
+import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
 import type { TeamVersion } from "@/lib/types";
 import type { PlaybackBoard } from "@/lib/replay-playback.mjs";
 
@@ -59,7 +60,22 @@ function choices(b:Battle,slot:number){
     a,label:a===20?"Pasar":a>=16?"Cambiar → "+(b.own.mons[a-16]?.species??"reserva"): (m?.moves[Math.floor(a/4)]??"Movimiento")+" · "+target(a%4)
   }));
 }
-export function OpenVgcSparring({team}:{team:TeamVersion}){
+async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
+  const response=candidate.savedPasteId
+    ? await fetch("/api/scouting-pastes/"+encodeURIComponent(candidate.savedPasteId),{cache:"no-store",signal:AbortSignal.timeout(10000)})
+    : await fetch("/api/pokepaste-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:candidate.pokepasteUrl}),signal:AbortSignal.timeout(10000)});
+  const data=await response.json();
+  if(!response.ok)throw new Error("No se pudo recuperar el paste");
+  const paste=candidate.savedPasteId?data.item?.paste:data.paste;
+  if(typeof paste!=="string"||!inspectBattleReadyPaste(paste).ready)throw new Error("Paste incompleto");
+  return paste;
+}
+export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams:WarRoomCorpusTeam[]}){
+  const ownReport=useMemo(()=>inspectBattleReadyPaste(team.paste),[team.paste]);
+  const currentCorpus=useMemo(()=>corpusTeams.filter(t=>!t.historical&&t.formatId==="champions-m-d"),[corpusTeams]);
+  const candidates=useMemo(()=>sparringCorpusCandidates(currentCorpus),[currentCorpus]);
+  const [searchMessage,setSearchMessage]=useState("");
+  const [rivalLabel,setRivalLabel]=useState("");
   const [rival,setRival]=useState("");
   const [id,setId]=useState("");
   const [job,setJob]=useState<Job|null>(null);
@@ -110,13 +126,26 @@ export function OpenVgcSparring({team}:{team:TeamVersion}){
   useEffect(()=>{setActions([null,null]);},[battle?.revision]);
   const active=Boolean(id&&!job)||job?.phase==="queued"||job?.phase==="running";
   const blocked=busy||Boolean(pending)||Boolean(job?.pendingCommandId);
-  async function launch(){
-    if(lock.current)return;lock.current=true;setBusy(true);setError("");
+  async function launch(manual=false){
+    if(lock.current||!ownReport.ready||team.format!=="champions")return;lock.current=true;setBusy(true);setError("");setSearchMessage("");
     try{
-      const next=await request<Job>("",{teamPaste:serializeShowdownPaste(team.pokemon,team.mechanics??["mega"]),rivalPaste:rival.trim()});
+      let paste=rival.trim(),label="Paste manual";
+      if(!manual){
+        paste="";
+        const pool=shuffledSparringCandidates(currentCorpus).slice(0,20);
+        for(let i=0;i<pool.length;i++){
+          setSearchMessage("Buscando rival completo · "+(i+1)+"/"+pool.length);
+          try{paste=await loadRivalPaste(pool[i]);label=pool[i].playerName||pool[i].id;break;}catch{/* Saltar fuentes inaccesibles o incompletas sin inferir datos. */}
+        }
+        if(!paste)throw new Error("No encontramos un rival completo entre los candidatos consultados. Reintenta o usa un paste manual.");
+      }
+      if(!inspectBattleReadyPaste(paste).ready)throw new Error("El paste rival debe contener seis sets completos.");
+      setSearchMessage("Preparando partida…");
+      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste});
+      setRivalLabel(label);
       setBring([]);setActions([null,null]);previous.current=null;setDisplay(null);setJob(next);setId(next.id);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
-    finally{lock.current=false;setBusy(false);}
+    finally{lock.current=false;setBusy(false);setSearchMessage("");}
   }
   async function command(data:Record<string,unknown>){
     if(lock.current||blocked||!id)return;lock.current=true;setBusy(true);setError("");
@@ -137,7 +166,17 @@ export function OpenVgcSparring({team}:{team:TeamVersion}){
   return <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/50 p-3">
     <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void cancel()}>Cancelar sesión</Button>}</header>
     {(error||job?.error)&&<p role="alert" className="rounded border border-rose-500/30 p-2 text-xs text-rose-300">{error||job?.error}</p>}
-    {!active&&!blocked&&<div className="space-y-2"><label className="block text-xs text-slate-400">Paste completo del rival (M-D)</label><textarea rows={6} value={rival} onChange={e=>setRival(e.target.value)} className="w-full rounded-md border border-white/10 bg-slate-950 p-2 font-mono text-xs" placeholder="Seis sets con Stat Points y naturaleza"/><Button disabled={!rival.trim()||busy} onClick={()=>void launch()}>Preparar partida</Button></div>}
+    {!active&&<div className="space-y-3">
+      <div className="rounded-lg border border-white/10 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs text-slate-400">Tu equipo de War Room</p><h3 className="text-sm font-bold text-white">{team.name}</h3></div><span className={"text-xs "+(ownReport.ready&&team.format==="champions"?"text-emerald-300":"text-amber-300")}>{ownReport.ready&&team.format==="champions"?"Paste completo":"Revisar equipo"}</span></div>
+        <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">{team.pokemon.map((m,i)=><div key={i} className="rounded-md border border-white/5 bg-slate-950/40 p-1 text-center text-xs"><Sprite species={m.species}/>{m.species}</div>)}</div>
+        {(!ownReport.ready||team.format!=="champions")&&<details className="mt-2 text-xs text-amber-300"><summary>Requisitos de legalidad</summary>{team.format!=="champions"&&<p>Selecciona un equipo de Pokémon Champions.</p>}{ownReport.issues.map(issue=><p key={issue}>{issue}</p>)}</details>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2"><Button disabled={blocked||!ownReport.ready||team.format!=="champions"||!candidates.length} onClick={()=>void launch()}>Buscar rival y pelear</Button><span className="text-xs text-slate-400">{candidates.length} candidatos M-D de VGCPastes / Mis pastes</span></div>
+      {searchMessage&&<p role="status" className="text-xs text-cyan-300">{searchMessage}</p>}
+      <details className="rounded-lg border border-white/10 p-2"><summary className="cursor-pointer text-xs text-slate-400">Usar un paste rival manual</summary><textarea rows={5} value={rival} disabled={blocked} onChange={e=>setRival(e.target.value)} className="mt-2 w-full rounded-md border border-white/10 bg-slate-950 p-2 font-mono text-xs" placeholder="Seis sets con Stat Points y naturaleza"/><Button disabled={blocked||!ownReport.ready||team.format!=="champions"||!rival.trim()} onClick={()=>void launch(true)}>Preparar partida</Button></details>
+    </div>}
+    {active&&rivalLabel&&<p className="text-xs text-slate-400">Rival: {rivalLabel}</p>}
     {active&&job?.stage!=="preview"&&!battle&&<p className="text-sm text-slate-400">{job?.message??"Cargando modelo…"}</p>}
     {active&&job?.stage==="preview"&&job.preview&&<div className="space-y-3">
       <div className="grid grid-cols-6 gap-1">{job.preview.opponent.map((m,i)=><div key={i} className="text-center text-[10px] text-slate-400"><Sprite species={m.species}/>{m.species}</div>)}</div>
