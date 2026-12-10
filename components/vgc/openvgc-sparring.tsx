@@ -12,7 +12,7 @@ import type { TeamVersion } from "@/lib/types";
 import type { PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
-type SetSheet = {species:string;item?:string;ability?:string;moves?:string[]};
+type SetSheet = {species:string;item?:string;ability?:string;moves?:string[];nature?:string};
 type OwnMon = {species:string;item:string;ability:string;hp:number;max_hp:number;status:number;boosts:number[];moves:string[];pp:number[]};
 type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean};
 type Battle = {
@@ -108,10 +108,34 @@ function TeamRail({label,sheets,active,seen,own=false}:{label:string;sheets:Visi
           <span className="block h-3.5 text-center text-[9px] font-bold leading-[14px]">{hp==null?"—":hp===0?"KO":hp+"%"}</span>
           <span className="block h-1 overflow-hidden rounded-sm bg-slate-600/25">{hp!=null&&<span className={"block h-full "+hpColor} style={{width:hp+"%"}}/>}</span>
         </button>
-        <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{isActive?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
+        <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{isActive?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
       </div>;
     })}</div>
   </div>;
+}
+function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>}){
+  return <section className="shrink-0 rounded-md border border-white/10 bg-slate-950/50 p-1.5" aria-label="Paste rival">
+    <h3 className="mb-1 text-xs font-semibold text-emerald-50">Equipo rival · hoja de entrenamiento</h3>
+    <div className="grid grid-cols-3 gap-1 xl:grid-cols-6">
+      {sheets.map((m,i)=>{
+        const key=rosterKey(m.species);
+        const onField=Object.entries(active).find(([slot,v])=>slot.startsWith("p2")&&rosterKey(v.species)===key)?.[1];
+        const hp=onField?.hp??seen[key];
+        const isActive=!!onField&&hp!==0;
+        return <article key={i} className={"min-w-0 rounded border p-1 text-[10px] leading-tight "+(isActive?"border-emerald-400/80 bg-emerald-900/40":"border-white/10 bg-white/5")}>
+          <img src={getSpriteUrl(m.species)} alt="" className={"mx-auto h-9 w-full object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-40":"")}/>
+          <strong className="block break-words text-center text-slate-100">{m.species}</strong>
+          <div className="mb-1 text-center text-[9px] text-emerald-200">{hp==null?"—":hp===0?"KO":hp+"%"}</div>
+          <div className="space-y-0.5 break-words border-y border-white/10 py-1 [overflow-wrap:anywhere]">
+            <p className="text-amber-200" title="Objeto">{m.item||"—"}</p>
+            <p className="text-sky-200" title="Habilidad">{m.ability||"—"}</p>
+            <p className="text-violet-200" title="Naturaleza">{m.nature||"—"}</p>
+          </div>
+          <ul className="mt-1 space-y-0.5 text-slate-200 [overflow-wrap:anywhere]" aria-label={"Movimientos de "+m.species}>{m.moves.map((move,j)=><li key={j}>{move}</li>)}</ul>
+        </article>;
+      })}
+    </div>
+  </section>;
 }
 function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:number}){
   const scroll=useRef<HTMLDivElement>(null);
@@ -205,8 +229,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const shownTurn=battle?Math.max(1,animating?(battle.battle_log?.find(g=>g.node===battle.node)?.turn??battle.turn):battle.pending==="turn"?battle.turn+1:battle.turn):1;
   function skipPlayback(){setPlaying(false);if(frames.length){setFrameIndex(frames.length-1);setDisplay(frames[frames.length-1]);}}
   const visibleSets=useMemo(()=>{
-    const adapt=(list:SetSheet[],source:VisibleSet["source"]):VisibleSet[]=>list.map(m=>({species:m.species,item:m.item??"",ability:m.ability??"",moves:m.moves??[],source}));
-    return {p1:(battle?.own.mons??[]).map(m=>({...adapt([m],"paste")[0],...(!animating?{hp:m.hp,max_hp:m.max_hp,pp:m.pp}:{})})),p2:adapt(battle?.visible_sheets?.p2??job?.preview?.opponent??[],"sheet")};
+    const adapt=(list:SetSheet[],source:VisibleSet["source"]):VisibleSet[]=>list.map(m=>({species:m.species,item:m.item??"",ability:m.ability??"",moves:m.moves??[],nature:m.nature,source}));
+    return {p1:(battle?.own.mons??[]).map(m=>({...adapt([m],"paste")[0],nature:battle?.visible_sheets?.p1.find(s=>rosterKey(s.species)===rosterKey(m.species))?.nature,...(!animating?{hp:m.hp,max_hp:m.max_hp,pp:m.pp}:{})})),p2:adapt(battle?.visible_sheets?.p2??job?.preview?.opponent??[],"sheet")};
   },[battle,job?.preview,animating]);
   useEffect(()=>{
     let alive=true;
@@ -320,13 +344,14 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
             <div className="mt-1 space-y-1 border-y border-white/10 py-2 leading-tight">
               <p className="break-words"><span className="text-slate-400">Objeto: </span><span className="text-slate-100">{m.item||"—"}</span></p>
               <p className="break-words"><span className="text-slate-400">Habilidad: </span><span className="text-slate-100">{m.ability||"—"}</span></p>
+              <p className="break-words"><span className="text-slate-400">Naturaleza: </span><span className="text-slate-100">{m.nature||"—"}</span></p>
             </div>
             <ul className="mt-2 space-y-1" aria-label={"Movimientos de "+m.species}>{(m.moves??[]).map((move,j)=><li key={j} className="break-words rounded border border-white/10 bg-white/5 px-1.5 py-1 text-slate-200">{move}</li>)}</ul>
           </article>)}
         </div>
       </div>
       <p className="text-xs text-slate-300">Selecciona cuatro en orden: dos leads, dos reservas.</p>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}<span className="block text-[10px] text-slate-400">{m.nature||"—"}</span>{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
       <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
     </div>}
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
@@ -367,7 +392,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         {battle.pending!=="over"&&(!battle.human_to_move||canAdvance)&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
       </div>
-      <aside className="flex h-[clamp(460px,74vh,680px)] min-h-0 min-w-0 self-start flex-col gap-3 overflow-hidden rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-3 sm:p-4">
+      <aside className="flex h-[clamp(680px,85vh,860px)] min-h-0 min-w-0 self-start flex-col gap-2 overflow-hidden rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-2 xl:h-[clamp(570px,85vh,800px)]">
+        <OpponentSheet sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>
         <div className="shrink-0">
           <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
           <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
