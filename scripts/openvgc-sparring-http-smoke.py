@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import runpy
 import time
+import uuid
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -58,7 +59,8 @@ def main():
     health = call("/openvgc-sparring/health")
     assert health["ready"] and not health["busy"], health
     paste = paste_fixture()
-    state = call("/openvgc-sparring", {"teamPaste": paste, "rivalPaste": paste})
+    scope = {"teamVersionId":"smoke-"+uuid.uuid4().hex, "teamPaste":paste}
+    state = call("/openvgc-sparring", {**scope, "rivalPaste": paste})
     path = "/openvgc-sparring/" + state["id"]
     try:
         preview = wait(path, lambda s: s.get("stage") == "preview")
@@ -76,6 +78,8 @@ def main():
         state = command({"op": "start", "bring": [0, 1, 2, 3]})
         assert not state.get("error"), state
         first = state["battle"]
+        call(path + "/command", {"op":"save","revision":first["revision"]}, expected=409)
+        assert call("/openvgc-sparring/history",scope)["games"] == []
         assert first["node"] == 0 and first["revision"] == 0
         evaluation = state["evaluation"]
         assert evaluation["source"] == "Fast" and evaluation["revision"] == 0 and evaluation["node"] == 0
@@ -118,6 +122,7 @@ def main():
         call(path + "/command", {"op": "preview", "revision": restored["revision"]}, expected=409)
         closed = command({"op": "close"})
         assert closed["phase"] == "completed"
+        assert call("/openvgc-sparring/history",scope)["games"] == []
         print("PASS: HTTP preview, runtime exclusion, legal action, stale rejection, undo, return to preview, restart, close", flush=True)
     finally:
         call(path + "/cancel", {})
