@@ -207,6 +207,32 @@ def observed_roster(previous, before, after, events=()):
     for event in events:
         if event["kind"] == "faint" and event["slot"] in ("p2a", "p2b"):
             record(before["active"]["ab".index(event["slot"][-1])], True)
+    apparent = [roster_key(m["species"]) for m in after["active"] if m and m.get("species")]
     for mon in after["active"]:
-        record(mon)
+        if mon and mon.get("species") and apparent.count(roster_key(mon["species"])) == 1:
+            record(mon)
     return roster
+
+
+def check_observed_roster():
+    def mon(species, hp):
+        return {"species":species, "hp_fraction":hp, "fainted":hp == 0}
+    def view(a,b):
+        return {"preview":["Gardevoir","Heatran","Raichu","Other","Unknown A","Unknown B"], "active":[a,b]}
+    initial = view(mon("Gardevoir",1),mon("Heatran",1))
+    seen = observed_roster({}, initial, initial)
+    assert set(seen) == {"gardevoir","heatran"}
+    hit = view(mon("Gardevoir-Mega",.31),mon("Heatran",1))
+    damaged = observed_roster(seen, initial, hit)
+    assert damaged["gardevoir"]["hp_fraction"] == .31
+    switched = view(mon("Raichu",1),mon("Heatran",1))
+    bench = observed_roster(damaged, hit, switched)
+    assert bench["gardevoir"]["hp_fraction"] == .31
+    replaced = view(mon("Other",1),mon("Heatran",1))
+    ko = observed_roster(bench, switched, replaced, [{"kind":"faint","slot":"p2a"}])
+    assert ko["raichu"] == {"hp_fraction":0.0,"fainted":True}
+    assert "unknowna" not in ko and "unknownb" not in ko
+    assert seen["gardevoir"]["hp_fraction"] == 1 and "raichu" not in seen
+    ambiguous = view(mon("Heatran",.1),mon("Heatran",.7))
+    assert observed_roster(ko, replaced, ambiguous) == ko
+    print("PASS: public roster HP, Mega, bench persistence, KO, ambiguity and rewind memory", flush=True)
