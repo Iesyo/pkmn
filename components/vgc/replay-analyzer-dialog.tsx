@@ -167,11 +167,11 @@ function LookAhead({t,note}:{t:Turn;note?:string}){
   </div>;
 }
 
-function ReplayReport({job}:{job:Job}){
+function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const result=job.result!,r=result.report;
   const available=replayTurns(r);
   const [turn,setTurn]=useState(available[0]??1);
-  const [side,setSide]=useState<Side>(r.turns[0]?.side??"p1");
+  const [side,setSide]=useState<Side>(()=>ownSide&&r.turns.some(t=>t.side===ownSide)?ownSide:r.turns[0]?.side??"p1");
   const [practice,setPractice]=useState(false),[revealed,setRevealed]=useState(false);
   const focus=r.turns.find(t=>t.turn===turn&&t.side===side);
   const hidden=practice&&!revealed;
@@ -230,23 +230,52 @@ function ReplayReport({job}:{job:Job}){
   </div>;
 }
 async function readJob(response:Response):Promise<Job>{const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Error HTTP "+response.status);return data as Job;}
+type AnalyzerPreview={players:Record<Side,string>;ownSide:Side|null;rosterMatches:boolean};
 export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:TeamVersion}){
   const [open,setOpen]=useState(false),[side,setSide]=useState<Side|"both">("both"),[mode,setMode]=useState<"fast"|"search">("fast");
   const [matrix,setMatrix]=useState(true);
   const [paste1,setPaste1]=useState(""),[paste2,setPaste2]=useState(""),[job,setJob]=useState<Job|null>(null),[id,setId]=useState(""),[starting,setStarting]=useState(false),[error,setError]=useState("");
   const key="openvgc-replay:"+match.id;
+  const [preview,setPreview]=useState<AnalyzerPreview|null>(null),[previewError,setPreviewError]=useState("");
+  const teamSpecies=JSON.stringify(version.pokemon.map(p=>p.species));
+  const savedPaste=serializeShowdownPaste(version.pokemon,version.mechanics??["mega"]);
+  const completePaste=version.pokemon.length===6&&version.pokemon.every(p=>p.species.trim()&&p.ability.trim()&&p.evs.trim()&&p.nature.trim()&&p.moves.filter(m=>m.name.trim()).length===4);
+  const pendingPreview=!preview&&!previewError;
+  useEffect(()=>{
+    if(!open||preview||previewError)return;
+    const controller=new AbortController();
+    void (async()=>{
+      try{
+        const response=await fetch("/api/replays/analyzer-preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({replayUrl:match.replayUrl,teamSpecies:JSON.parse(teamSpecies)}),signal:controller.signal});
+        const data=await response.json();
+        if(!response.ok)throw new Error(data.error??"No se pudo identificar a los jugadores.");
+        if(controller.signal.aborted)return;
+        const next=data as AnalyzerPreview;
+        if(next.ownSide==="p1"||next.ownSide==="p2"){
+          setSide(next.ownSide);
+          if(next.rosterMatches&&completePaste){
+            if(next.ownSide==="p1")setPaste1(savedPaste);else setPaste2(savedPaste);
+          }
+        }
+        setPreview(next);
+      }catch(e){if(!controller.signal.aborted)setPreviewError(e instanceof Error?e.message:String(e));}
+    })();
+    return()=>controller.abort();
+  },[open,preview,previewError,match.replayUrl,teamSpecies,savedPaste,completePaste]);
+  const playerLabel=(s:Side)=>preview?.players[s]||job?.result?.report.replay.players[s]||(s==="p1"?"Jugador 1":"Jugador 2");
   useEffect(()=>{if(open){try{setId(sessionStorage.getItem(key)??"");}catch{}}},[open,key]);
   useEffect(()=>{if(!open||!id)return;let cancelled=false,timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{const response=await fetch(API+"/"+id,{cache:"no-store"});if(cancelled)return;if(response.status===404){try{sessionStorage.removeItem(key);}catch{}setId("");setJob(null);setError("El análisis anterior ya no está disponible en el runtime local.");return;}const j=await readJob(response);if(cancelled)return;setJob(j);setError("");if(active(j))timer=setTimeout(poll,1200);}catch(e){if(!cancelled){setError(e instanceof Error?e.message:String(e));timer=setTimeout(poll,3500);}}};void poll();return()=>{cancelled=true;clearTimeout(timer);};},[open,id,key]);
-  const busy=starting||active(job);
+  const busy=starting||active(job)||pendingPreview;
   async function start(){if(busy)return;setStarting(true);setError("");try{const j=await readJob(await fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({replayUrl:match.replayUrl,side,mode,matrix,paste_p1:paste1,paste_p2:paste2})}));try{sessionStorage.setItem(key,j.id);}catch{}setJob(j);setId(j.id);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setStarting(false);}}
   async function cancel(){try{setJob(await readJob(await fetch(API+"/"+id+"/cancel",{method:"POST"})));}catch(e){setError(e instanceof Error?e.message:String(e));}}
-  const fill=(s:Side)=>{const paste=serializeShowdownPaste(version.pokemon,version.mechanics??["mega"]);if(s==="p1")setPaste1(paste);else setPaste2(paste);};
+  const fill=(s:Side)=>{if(s==="p1")setPaste1(savedPaste);else setPaste2(savedPaste);};
   return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-[10px] text-violet-300" title="Analizar replay con OpenVGC"><Brain className="size-3.5"/>Analizar</Button></DialogTrigger>
   <DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Analizar replay · {match.opponentName}</DialogTitle><DialogDescription className="sr-only">Revisión de una partida terminada de Showdown con OpenVGCengine.</DialogDescription></DialogHeader>
-  <details open={!job?.result} className="rounded-xl border border-white/10 bg-slate-950/50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Configuración del análisis{job?.result?" · "+job.result.mode.toUpperCase():""}</summary><div className="mt-3 space-y-3"><a href={match.replayUrl} target="_blank" rel="noreferrer" className="break-all text-xs text-cyan-300">Ver replay original</a><div className="flex flex-wrap gap-2">{(["both","p1","p2"] as const).map(s=><Button key={s} disabled={busy} variant={side===s?"default":"outline"} onClick={()=>setSide(s)}>{s==="both"?"Ambos jugadores":s==="p1"?"Jugador 1":"Jugador 2"}</Button>)}{(["fast","search"] as const).map(m=><Button key={m} disabled={busy} variant={mode===m?"default":"outline"} onClick={()=>setMode(m)}>{m==="fast"?"Fast":"Search"}</Button>)}</div>
+  <details open={!job?.result} className="rounded-xl border border-white/10 bg-slate-950/50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Configuración del análisis{job?.result?" · "+job.result.mode.toUpperCase():""}</summary><div className="mt-3 space-y-3"><a href={match.replayUrl} target="_blank" rel="noreferrer" className="break-all text-xs text-cyan-300">Ver replay original</a><div className="flex flex-wrap gap-2">{(["both","p1","p2"] as const).map(s=><Button key={s} disabled={busy} variant={side===s?"default":"outline"} onClick={()=>setSide(s)}>{s==="both"?"Ambos jugadores":playerLabel(s)}</Button>)}{(["fast","search"] as const).map(m=><Button key={m} disabled={busy} variant={mode===m?"default":"outline"} onClick={()=>setMode(m)}>{m==="fast"?"Fast":"Search"}</Button>)}</div>
+  {pendingPreview?<p className="text-xs text-slate-400">Identificando jugadores del replay…</p>:previewError?<p className="text-xs text-amber-200">No se pudo identificar tu lado automáticamente: {previewError}. Selección manual disponible.</p>:preview?.ownSide?<p className="text-xs text-slate-400">Trainer: {playerLabel(preview.ownSide)} · {preview.rosterMatches&&completePaste?"versión guardada precargada":"paste manual: la versión no coincide o está incompleta"}.</p>:<p className="text-xs text-amber-200">No hay coincidencia única con tus nombres de Trainer; selecciona el lado manualmente.</p>}
   {mode==="search"&&<label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={matrix} disabled={busy} onChange={e=>setMatrix(e.target.checked)}/>Calcular matriz en hasta dos turnos relevantes por jugador (más tiempo)</label>}
-  <details><summary className="cursor-pointer text-sm text-slate-300">Pastes opcionales · confirma a qué jugador corresponde cada equipo</summary><div className="mt-3 grid gap-3 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}><div className="flex flex-wrap items-center justify-between gap-1"><span className="text-xs">Jugador {s==="p1"?1:2}</span><Button disabled={busy} size="sm" variant="outline" onClick={()=>fill(s)}>Usar versión guardada</Button></div><Textarea rows={5} disabled={busy} value={s==="p1"?paste1:paste2} onChange={e=>s==="p1"?setPaste1(e.target.value):setPaste2(e.target.value)} placeholder="Paste con SP y naturaleza, opcional" className="mt-2 font-mono text-xs"/></div>)}</div><p className="mt-2 text-xs text-slate-400">Si dejas el paste vacío se usarán los datos del replay y los sets/SP estimados por el motor.</p></details>
+  <details><summary className="cursor-pointer text-sm text-slate-300">Pastes opcionales · confirma a qué jugador corresponde cada equipo</summary><div className="mt-3 grid gap-3 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}><div className="flex flex-wrap items-center justify-between gap-1"><span className="text-xs">{playerLabel(s)}{preview?.ownSide===s?" · Tú":""}</span><Button disabled={busy} size="sm" variant="outline" onClick={()=>fill(s)}>Usar versión guardada</Button></div><Textarea rows={5} disabled={busy} value={s==="p1"?paste1:paste2} onChange={e=>s==="p1"?setPaste1(e.target.value):setPaste2(e.target.value)} placeholder="Paste con SP y naturaleza, opcional" className="mt-2 font-mono text-xs"/></div>)}</div><p className="mt-2 text-xs text-slate-400">Si dejas el paste vacío se usarán los datos del replay y los sets/SP estimados por el motor.</p></details>
   <div className="flex gap-2"><Button disabled={busy} onClick={()=>void start()}>{starting&&<LoaderCircle className="size-4 animate-spin"/>}Analizar partida</Button>{active(job)&&<Button variant="outline" onClick={()=>void cancel()}>Cancelar</Button>}</div>
   {error&&<p className="text-xs text-rose-300">{error}</p>}{job&&<div className="space-y-2 text-xs text-slate-300"><p>{job.message} · {job.elapsedSeconds??0} s{job.total&&job.completed!=null?" · "+job.completed+"/"+job.total:""}</p>{job.total&&job.completed!=null?<Progress value={Math.min(100,100*job.completed/job.total)}/>:active(job)?<LoaderCircle className="size-4 animate-spin"/>:null}</div>}
-  </div></details>{job?.result&&<ReplayReport key={job.id} job={job}/>}</DialogContent></Dialog>
+  </div></details>{job?.result&&!pendingPreview&&<ReplayReport key={job.id} job={job} ownSide={preview?.ownSide??null}/>}</DialogContent></Dialog>
 }
