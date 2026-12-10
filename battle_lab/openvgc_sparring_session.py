@@ -19,6 +19,8 @@ from time import perf_counter
 
 import numpy as np
 
+from openvgc_sparring_view import observe_view, check_projection
+
 FORMAT = "gen9championsvgc2026regmd"
 PASS = (20, 0)
 MAX_NODES = 512
@@ -79,6 +81,7 @@ class _Node:
     parent: int | None
     joint: tuple | None
     state: tuple
+    public: dict
 
 
 class StaleRevision(ValueError):
@@ -112,8 +115,9 @@ class Session:
         self._policy = policy
         self._factory = pool_factory
         self._lock = RLock()
-        initial = capture(self._fresh())
-        self._nodes = [_Node(None, None, initial)]
+        pool = self._fresh()
+        initial = capture(pool)
+        self._nodes = [_Node(None, None, initial, observe_view(pool, self._side, self._teams, initial[0]))]
         self._head = 0
         self._revision = 0
         self._assisted = False
@@ -140,6 +144,8 @@ class Session:
         for i in path[1:]:
             if step(pool, self._nodes[i].joint) != self._nodes[i].state:
                 raise RuntimeError(f"history divergence at decision {i}")
+        if observe_view(pool, self._side, self._teams, self._nodes[node].state[0]) != self._nodes[node].public:
+            raise RuntimeError("public observation differs during restore")
         return pool
 
     def _check_revision(self, revision):
@@ -147,9 +153,7 @@ class Session:
             raise StaleRevision("battle changed; refresh the current request")
 
     def player_request(self):
-        """Deliberate allowlist; no rival bench, spreads, PP or private state.
-        Public rival rendering is deferred until observation/Illusion adapter.
-        """
+        """Deliberate allowlist; opponent active view from observe(), not inspect()."""
         with self._lock:
             state, _, ms, status = self._nodes[self._head].state
             side = self._side
@@ -172,6 +176,7 @@ class Session:
                 "own": {"mons": own_mons, "active": list(own["active"][:2]),
                         "mega_used": own["mega_used"], "conds": deepcopy(own["conds"])},
                 "field": deepcopy(state["field"]),
+                "opponent": deepcopy(self._nodes[self._head].public),
                 "history": [{"node": i, "turn": self._nodes[i].state[0]["turn"],
                              "pending": self._nodes[i].state[0]["pending"]}
                             for i in self._path(self._head)],
@@ -204,7 +209,8 @@ class Session:
             joint = tuple(joint)
             # The native engine checks joint legality, including double switches/mega.
             after = step(pool, joint)
-            self._nodes.append(_Node(self._head, joint, after))
+            public = observe_view(pool, self._side, self._teams, after[0])
+            self._nodes.append(_Node(self._head, joint, after, public))
             self._head = len(self._nodes) - 1
             self._revision += 1
             return self.player_request()
@@ -246,7 +252,11 @@ def smoke():
     policy_seed = [4342]
     session = Session([team, team], [[0, 1, 2, 3]] * 2, 4242,
                       lambda pool, side: _greedy(pool, side, policy_seed[0]))
+    check_projection()
     initial = session.player_request()
+    assert len(initial["opponent"]["preview"]) == 6
+    assert all(m is not None for m in initial["opponent"]["active"])
+    assert all(set(m) == {"slot", "species_id", "species", "hp_fraction", "fainted", "status", "boosts", "mega"} for m in initial["opponent"]["active"])
     assert initial["node"] == 0 and not initial["assisted"]
     assert "sides" not in initial and "events" not in initial and "seed" not in initial
     # Drive one complete game using legal greedy choices for both sides.
@@ -265,6 +275,7 @@ def smoke():
     assert any(session._nodes[i].state[0]["pending"] == "forced" for i in path)
     rewound = session.undo_turn(revision=end["revision"])
     assert rewound["assisted"] and rewound["node"] != end["node"]
+    assert rewound["opponent"] == session._nodes[rewound["node"]].public
     try:
         session.advance(None, revision=end["revision"])
     except StaleRevision:
