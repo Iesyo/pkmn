@@ -22,6 +22,7 @@ type Battle = {
   opponent:{active:(RivalMon|null)[];preview:string[]};
   field:{weather:string;weather_turns?:number;terrain:string;terrain_turns?:number;trick_room:number;gravity?:number};
   opponent_conds?:Record<string,number>;
+  rival_seen?:Record<string,{hp_fraction:number;fainted:boolean}>;
   battle_log?:LogGroup[];
   history:{node:number;turn:number;pending:string}[];assisted:boolean;
   visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:PublicEvent[];parent_node?:number|null;
@@ -30,14 +31,17 @@ type Battle = {
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
-type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"> & {phase:string;events:PublicEvent[]};
+type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[]};
 type Job = {id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
 const statusNames = ["","brn","frz","par","psn","tox","slp"];
 function boosts(values:number[]) {return Object.fromEntries(values.map((v,i)=>[stats[i]??String(i),v]));}
-function board(b:Battle):LiveBattleBoard {
+const rosterKey=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xyz])?$/i,"").replace(/[^a-z0-9]/g,"");
+const hpPercent=(fraction:number)=>fraction>0?Math.max(1,Math.min(100,Math.round(fraction*100))):0;
+type SparringBoard=LiveBattleBoard&{ownHp:Record<string,number>;rivalHp:Record<string,number>};
+function board(b:Battle):SparringBoard {
   const active:PlaybackBoard={};
   b.own.active.slice(0,2).forEach((idx,i)=>{
     const m=b.own.mons[idx]; if(!m)return;
@@ -58,7 +62,9 @@ function board(b:Battle):LiveBattleBoard {
   const sideTimers:[string,Record<string,number>][]=[["propio",b.own.conds],["rival",b.opponent_conds??{}]];
   for(const [side,values] of sideTimers)
     for(const [key,label] of Object.entries(labels))if(values[key]>0)conditions.push(timed(label+" "+side,values[key]));
-  return {active,conditions,revision:b.revision};
+  const ownHp=Object.fromEntries(b.own.mons.map(m=>[rosterKey(m.species),hpPercent(m.hp/Math.max(1,m.max_hp))]));
+  const rivalHp=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,m.fainted?0:hpPercent(m.hp_fraction)]));
+  return {active,conditions,revision:b.revision,ownHp,rivalHp};
 }
 async function request<T>(path="",data?:unknown,signal?:AbortSignal):Promise<T>{
   const res=await fetch(API+path,{cache:"no-store",signal,...(data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
@@ -83,24 +89,26 @@ async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
   if(typeof paste!=="string"||!inspectBattleReadyPaste(paste).ready)throw new Error("Paste incompleto");
   return paste;
 }
-function TeamRail({label,sheets,active,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;own?:boolean}){
+function TeamRail({label,sheets,active,seen,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>;own?:boolean}){
   const [open,setOpen]=useState<number|null>(null);
   const [avatarFailed,setAvatarFailed]=useState(false);
-  const key=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xyz])?$/i,"").replace(/[^a-z0-9]/g,"");
   return <div className="rounded-sm bg-white/35 px-1 py-2 text-slate-800">
     <p className="truncate text-center text-[11px] font-bold" title={label}>{label}</p>
     <div className="mx-auto flex h-14 items-center justify-center sm:h-20">
       {avatarFailed?<UserRound aria-hidden="true" className={"h-12 w-12 stroke-[1.4] sm:h-16 sm:w-16 "+(own?"text-emerald-800":"text-violet-800")}/>:<img src={"https://play.pokemonshowdown.com/sprites/trainers/"+(own?"1":"2")+".png"} alt="" onError={()=>setAvatarFailed(true)} className="h-full w-full object-contain [image-rendering:pixelated]"/>}
     </div>
     <div className="grid grid-cols-3 gap-0.5">{sheets.map((m,i)=>{
-      const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&key(v.species)===key(m.species))?.[1];
-      const hp=found?.hp??(own&&m.hp!=null&&m.max_hp?Math.round(m.hp/m.max_hp*100):undefined);
+      const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&rosterKey(v.species)===rosterKey(m.species))?.[1];
+      const hp=found?.hp??seen[rosterKey(m.species)];
+      const isActive=!!found&&hp!==0;
+      const hpColor=hp==null?"bg-transparent":hp>50?"bg-green-600":hp>20?"bg-yellow-500":"bg-red-600";
       return <div key={i} className="group relative min-w-0 hover:z-50 focus-within:z-50">
-        <button type="button" aria-label={m.species+" · "+(m.item||"Sin objeto declarado")} aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)} className={"relative block w-full rounded-sm border focus:outline-none focus:ring-2 focus:ring-cyan-700 "+(found&&hp!==0?"border-emerald-700 bg-white/45":"border-transparent")}>
+        <button type="button" aria-label={m.species+" · "+(hp==null?"PS desconocidos":hp===0?"KO":hp+"% PS")+(isActive?" · Activo":"")+" · "+(m.item||"Sin objeto declarado")} aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)} className={"relative block w-full rounded-sm border focus:outline-none focus:ring-2 focus:ring-cyan-700 "+(isActive?"border-emerald-800 bg-white/80 ring-1 ring-inset ring-emerald-700 shadow-sm":hp===0?"border-slate-600/40 bg-slate-500/15":"border-transparent")}>
           <img src={getSpriteUrl(m.species)} alt={m.species} className={"aspect-square w-full object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
-          {hp!=null&&<span className="absolute inset-x-0 bottom-0 h-1 bg-slate-600/25"><span className="block h-full bg-green-600" style={{width:hp+"%"}}/></span>}
+          <span className="block h-3.5 text-center text-[9px] font-bold leading-[14px]">{hp==null?"—":hp===0?"KO":hp+"%"}</span>
+          <span className="block h-1 overflow-hidden rounded-sm bg-slate-600/25">{hp!=null&&<span className={"block h-full "+hpColor} style={{width:hp+"%"}}/>}</span>
         </button>
-        <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
+        <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{isActive?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
       </div>;
     })}</div>
   </div>;
@@ -136,10 +144,10 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
   const lock=useRef(false);
   const battle=job?.battle;
   const live=useMemo(()=>battle?board(battle):null,[battle]);
-  const previous=useRef<LiveBattleBoard|null>(null);
-  const [display,setDisplay]=useState<LiveBattleBoard|null>(null);
+  const previous=useRef<SparringBoard|null>(null);
+  const [display,setDisplay]=useState<SparringBoard|null>(null);
   const previousNode=useRef<number|null>(null);
-  const [frames,setFrames]=useState<LiveBattleBoard[]>([]);
+  const [frames,setFrames]=useState<SparringBoard[]>([]);
   const [frameIndex,setFrameIndex]=useState(0);
   const [playing,setPlaying]=useState(false);
   const [speed,setSpeed]=useState(1);
@@ -155,9 +163,9 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     // Only animate a forward edge; rewind restores without inventing actions.
     if(old&&battle.parent_node===oldNode&&battle.node!==oldNode){
       let prior=old;
-      const next:LiveBattleBoard[]=[];
+      const next:SparringBoard[]=[];
       for(const [i,point] of (battle.timeline??[]).entries()){
-        const view=board({...battle,...point});
+        const view=board({...battle,...point,rival_seen:point.rival_seen??{}});
         const motions:Record<string,string>={};
         for(const [slot,m] of Object.entries(view.active)){
           const p=prior.active[slot];
@@ -182,7 +190,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
       // Unmodified upstream has no action HP snapshots. Show the actual result
       // atomically instead of pretending that final HP belongs to earlier moves.
       if(!next.length)next.push({...live,revision:live.revision*1000+999,caption:(battle.last_actions??[]).map(e=>{const name=old.active[e.slot]?.species??"Pokémon";return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;}).join(" · ")||"Resolución del combate"});
-      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
+      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
       setFrames(next);setDisplay(next[0]);setPlaying(next.length>1);
     }else{setFrames([]);setPlaying(false);setDisplay(live);}
   },[live,battle]);
@@ -324,7 +332,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
         <ReplayTurnScene log="" turn={shownTurn} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
-          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active}/>}}
+          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} seen={display.ownHp} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>}}
           live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
         {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
         <div className="min-h-[190px] space-y-2 p-2">
