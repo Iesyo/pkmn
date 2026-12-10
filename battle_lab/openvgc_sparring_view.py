@@ -123,7 +123,7 @@ if __name__ == "__main__":
     check_projection()
 
 def public_actions(before, after, visible_before, human_side):
-    """Public executed move labels, in ring order; no raw actor IDs or HP deltas.
+    """Public executed moves and confirmed KOs, in native ring order.
     The 24-event native ring can truncate a resolution. Never claim completeness.
     Suppress positional animation when a switch makes actor identity ambiguous.
     """
@@ -147,13 +147,15 @@ def public_actions(before, after, visible_before, human_side):
                 slots = {k:v for k,v in slots.items() if v != slot}
                 # Do not animate a later move on the previous occupant.
             continue
-        if kind != 1 or not name or outcome < 0:
-            continue
         slot = slots.get(actor)
         if not slot:
             continue
-        dst = slots.get(target)
-        result.append({"slot":slot,"move":name,"target":dst if dst != slot else None})
+        if kind == 3:
+            result.append({"kind":"faint","slot":slot,"move":"KO","target":None})
+            slots.pop(actor, None)
+        elif kind == 1 and name and outcome >= 0:
+            dst = slots.get(target)
+            result.append({"kind":"move","slot":slot,"move":name,"target":dst if dst != slot else None})
     return result
 
 def check_public_actions():
@@ -165,11 +167,14 @@ def check_public_actions():
     visible = {0: "p1a", 4: "p2a"}
     def project(events, previous=before, cursor=None):
         return public_actions(previous, {"events": events, "cursor": len(events) if cursor is None else cursor}, visible, 0)
-    assert project([move, foe]) == [{"slot":"p1a","move":"Rock Slide","target":"p2a"},{"slot":"p2a","move":"Protect","target":"p1a"}]
+    assert project([move, foe]) == [{"kind":"move","slot":"p1a","move":"Rock Slide","target":"p2a"},{"kind":"move","slot":"p2a","move":"Protect","target":"p1a"}]
     assert project([hidden, move]) == project([move])
     assert project([switch, foe]) == []
     assert project([move, foe], {"events":[move],"cursor":1}) == project([foe])
     assert project([move, foe], {"events":[hidden],"cursor":1}) == []
     assert project([move], cursor=0) == []
     assert project([move], cursor=2) == []
-    print("PASS: executed public move timeline (7/7)", flush=True)
+    faint = (3, 4, 255, 0, 0, "")
+    assert project([move, faint, foe]) == project([move]) + [{"kind":"faint","slot":"p2a","move":"KO","target":None}]
+    assert project([switch, faint]) == []
+    print("PASS: executed public move and KO timeline (9/9)", flush=True)
