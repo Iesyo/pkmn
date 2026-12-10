@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl } from "@/lib/pokemon-data";
@@ -10,7 +10,7 @@ import { buildReplayPlayback, type PlaybackMon, type PlaybackBoard } from "@/lib
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";hp?:number;max_hp?:number;pp?:number[]};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
-function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, duration=420, selectable=false, onSelect }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean;duration?:number;selectable?:boolean;onSelect?:()=>void}) {
+function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, duration=420, selectable=false, onSelect, showdown=false }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean;duration?:number;selectable?:boolean;onSelect?:()=>void;showdown?:boolean}) {
   const sprite=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!sprite.current||!motion||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
@@ -35,14 +35,15 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, dur
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
   return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
-    <div data-replay-slot={slot} className="relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center">
-      <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><Image src={getSpriteUrl(mon.species)} alt={mon.species} width={168} height={168} unoptimized className="h-[clamp(96px,18vh,176px)] w-auto object-contain [image-rendering:pixelated]"/></div>
+    {showdown&&<div className="relative z-[3] mx-auto w-full max-w-44 text-center"><span className="block truncate text-[clamp(10px,1.1vw,15px)] font-black leading-tight text-slate-900 [text-shadow:0_1px_1px_white,1px_0_1px_white,-1px_0_1px_white]">{mon.species} <span className="font-semibold">L50</span></span><div className="flex items-center gap-1"><div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-sm border border-slate-700 bg-white/70 shadow-sm">{hp!=null&&<div className={"h-full rounded-[2px] transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-gradient-to-b from-green-400 to-green-700":hp>20?"bg-yellow-500":"bg-red-500")} style={{width:hp+"%"}}/>}</div><span className="shrink-0 rounded bg-slate-700/70 px-1 text-[10px] font-semibold text-white">{hp==null?"—":hp+"%"}</span></div></div>}
+    <div data-replay-slot={slot} className={showdown?"relative mx-auto flex h-[clamp(82px,14vh,152px)] w-full items-center justify-center":"relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center"}>
+      <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><Image src={showdown&&near?getSpriteUrl(mon.species).replace("/sprites/gen5/","/sprites/gen5-back/").replace("/sprites/ani/","/sprites/ani-back/"):getSpriteUrl(mon.species)} onError={e=>{const fallback=getSpriteUrl(mon.species);if(e.currentTarget.src!==fallback)e.currentTarget.src=fallback;}} alt={mon.species} width={168} height={168} unoptimized className={(showdown?(near?"h-[clamp(100px,17vh,170px)]":"h-[clamp(72px,12vh,120px)]"):"h-[clamp(96px,18vh,176px)]")+" w-auto object-contain [image-rendering:pixelated]"}/></div>
       {action&&<div className="pointer-events-none absolute left-1/2 top-0 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 rounded-md border border-slate-500/25 bg-white/95 px-2 py-1 text-center text-xs font-bold leading-tight text-slate-800 shadow-sm" aria-label={mon.species+" · "+action}>{motion==="switch"&&<ArrowLeftRight className="size-3 shrink-0"/>}{action}</div>}
       {shield&&<div className="pointer-events-none absolute left-1 bottom-4 z-10 rounded-full border border-teal-500/40 bg-white/95 p-1.5 text-teal-700 shadow-sm" title="Protección confirmada" aria-label="Protección activa"><ShieldCheck className="size-6"/></div>}
       {boosts.length>0&&<div className="absolute right-1 top-3 flex max-w-[40%] flex-wrap justify-end gap-1">{boosts.map(([stat,value])=><span key={stat} className={"rounded border border-current/20 bg-white/90 px-1 text-[10px] font-bold "+(value<0?"text-orange-700":"text-green-700")}>{value>0?"+":""}{value} {stat}</span>)}</div>}
       {mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
     </div>
-    <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>
+    {!showdown&&<div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>}
     <div tabIndex={0} role={selectable?"button":undefined} onClick={selectable?onSelect:undefined} onKeyDown={e=>{if(selectable&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onSelect?.();}}} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")+(selectable?" · seleccionar objetivo":"")} className="absolute inset-0 outline-none">
       <div className={"pointer-events-none absolute left-1/2 z-50 hidden w-60 -translate-x-1/2 rounded-md border border-slate-300 bg-[#f6f7f0] p-3 text-left text-xs text-slate-700 shadow-xl group-hover:block group-focus-within:block "+(near?"bottom-full":"top-full")}>
         <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}{sheet?.hp!=null&&sheet.max_hp!=null?" · "+sheet.hp+"/"+sheet.max_hp:""}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {sheet.ability||"—"}</p><p>Objeto: {sheet.item||"—"}</p><div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map((m,i)=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}{sheet.pp?.[i]!=null?" · "+sheet.pp[i]+" PP":""}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}
@@ -51,7 +52,7 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, dur
   </div>;
 }
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard}){
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode}}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
@@ -94,18 +95,23 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   });
   const other=side==="p1"?"p2":"p1";
   const conditions=frame?.conditions??scene.conditions;
+  const showdown=!!live&&!!liveTeams;
+  const terrain=conditions.find(x=>/terrain|psychic|grassy|misty|electric/i.test(x))??"";
+  const trickRoom=conditions.some(x=>/trick room/i.test(x));
+  const fieldTint=/psychic/i.test(terrain)?"#d8a8cf":/electric/i.test(terrain)?"#e6db91":/misty/i.test(terrain)?"#d9bfdc":/grassy/i.test(terrain)?"#a5c89b":"#a5c7a5";
   const order=scene.frames.filter(f=>f.kind==="move"||f.kind==="switch");
   function row(s:Side,near:boolean){
-    return <div className={"relative mx-auto w-[63%] max-w-[620px] "+(near?"mr-[23%]":"ml-[23%]")}>
-      <div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>
-      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} shield={frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
+    return <div className={showdown?("relative w-[64%] "+(near?"ml-[15%]":"ml-[30%]")):("relative mx-auto w-[63%] max-w-[620px] "+(near?"mr-[23%]":"ml-[23%]"))}>
+      {!showdown&&<div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>}
+      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} shield={frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} showdown={showdown} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
     </div>;
   }
   function jump(n:number){setPlaying(false);setStep(n);}
   return <div className="space-y-1">
-    <div ref={fieldRef} className="relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:live?"linear-gradient(160deg,#b9d5bd,#e7edc9 65%,#a5c6a0)":"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:live?"cover":"13px 13px"}}>
-      <div className="absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1">{conditions.map(x=><span key={x} className="rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 text-xs font-semibold">{x}</span>)}</div>
-      <div className="flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4">{row(other,false)}{row(side,true)}</div>
+    <div ref={fieldRef} className={showdown?"relative isolate min-h-[clamp(340px,53vh,510px)] overflow-visible rounded-sm border border-white/25 px-1 py-2 text-slate-800":"relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800"} style={{backgroundColor:showdown?fieldTint:undefined,backgroundImage:showdown?(trickRoom?"linear-gradient(90deg,#ffffff65 2px,transparent 2px),linear-gradient(0deg,#ffffff65 2px,transparent 2px),linear-gradient(170deg,#ffffff60,transparent 55%,#32594435)":"radial-gradient(ellipse at 70% 12%,#ffffff70,transparent 52%),linear-gradient(170deg,#386e5830,transparent 50%,#ffffff50)"):live?"linear-gradient(160deg,#b9d5bd,#e7edc9 65%,#a5c6a0)":"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:showdown?(trickRoom?"36px 36px,36px 36px,cover":"cover"):live?"cover":"13px 13px"}}>
+      <div className={showdown?"absolute left-[17%] top-2 z-10 flex max-w-[38%] flex-col items-start gap-1":"absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1"}>{showdown&&<span className="rounded border border-slate-700/30 bg-white/60 px-2 py-0.5 text-sm font-bold">Turno {turn}</span>}{conditions.map(x=><span key={x} className="rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 text-xs font-semibold">{x}</span>)}</div>
+      {showdown&&<><div className="absolute bottom-12 left-0 z-[5] w-[15%]">{liveTeams?.own}</div><div className="absolute right-0 top-5 z-[5] w-[15%]">{liveTeams?.rival}</div></>}
+      <div className={showdown?"flex min-h-[clamp(322px,51vh,490px)] flex-col justify-between gap-3 pb-10 pt-10":"flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4"}>{row(other,false)}{row(side,true)}</div>
       {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
         {arrows.map(a=><g key={a.target}>
           <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="#ffffff" strokeWidth={9} strokeLinecap="round"/>
