@@ -2,6 +2,7 @@
 Synthetic mirrored teams test mechanics only; no model or app DB required.
 """
 import argparse
+import difflib
 import hashlib
 import json
 import time
@@ -55,6 +56,20 @@ def check_equal(p, expected, label):
     actual = snapshot(p)
     if actual != expected:
         fields = [k for k in expected if expected[k] != actual[k]]
+        print(f"FAIL: {label}: mismatched {fields}", flush=True)
+        for field in fields:
+            before, after = expected[field], actual[field]
+            if field != "dump":
+                before = json.dumps(before, indent=2, sort_keys=True)
+                after = json.dumps(after, indent=2, sort_keys=True)
+            diff = list(difflib.unified_diff(
+                before.splitlines(), after.splitlines(),
+                fromfile=f"original/{field}", tofile=f"restored/{field}",
+                n=5, lineterm=""))
+            for line in diff[:180]:
+                print(line, flush=True)
+            if len(diff) > 180:
+                print(f"... {len(diff)-180} additional diff lines", flush=True)
         raise AssertionError(f"{label}: mismatched {fields}")
 
 def step(p, actions):
@@ -79,7 +94,8 @@ def restore(seed, log, states, index):
     check_equal(p, states[0], "initial")
     for i in range(index):
         step(p, log[i])
-        check_equal(p, states[i+1], f"replayed decision {i+1}")
+        check_equal(p, states[i+1],
+                    f"seed={seed} replayed decision {i+1} actions={log[i]}")
     return p
 
 def alternative(seed, log, states, index):
@@ -110,6 +126,7 @@ def run(seed, max_steps):
         if states[-1]["status"] != -1:
             break
         actions = greedy(live, seed + 100 + 2*i)
+        check_equal(live, states[-1], f"seed={seed} greedy mutated live state at decision {i+1}")
         states.append(step(live, actions))
         log.append(actions)
     if len(log) < 2 or states[-1]["status"] == -1:
