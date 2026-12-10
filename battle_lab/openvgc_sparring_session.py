@@ -83,6 +83,7 @@ class _Node:
     state: tuple
     public: dict
     actions_taken: tuple = ()
+    timeline: tuple = ()
 
 
 class StaleRevision(ValueError):
@@ -128,6 +129,37 @@ def require_same(actual, expected, context):
     differences = [name for name, a, b in zip(labels, actual, expected) if a != b]
     if differences:
         raise RuntimeError(context + ": " + ", ".join(differences))
+
+
+def own_view(state, side):
+    own = state["sides"][side]
+    return {"mons": [{k: list(m[k]) if k in ("boosts","moves","pp") else m[k]
+                      for k in ("species","item","ability","hp","max_hp","status","boosts","moves","pp")}
+                     for m in own["mons"]],
+            "active": list(own["active"][:2]), "mega_used": own["mega_used"],
+            "conds": deepcopy(own["conds"])}
+
+
+def public_timeline(trace, pool, current, side, teams, bring, initial_public, initial_map):
+    """Convert private native action-boundary snapshots to public views.
+    Never serialize a pool, raw opponent HP, private journal or RNG.
+    """
+    previous = current
+    slots = initial_map
+    previous_view = {"own": own_view(current, side), "opponent": initial_public,
+                     "field": deepcopy(current["field"])}
+    frames = []
+    for phase, snap in [*trace, ("end", pool)]:
+        state = snap.inspect(0)
+        next_map = {}
+        public = observe_view(snap, side, teams, state, bring=bring, actor_map=next_map)
+        view = {"own": own_view(state, side), "opponent": public,
+                "field": deepcopy(state["field"])}
+        events = public_actions(previous, state, slots, side)
+        if view != previous_view or events:
+            frames.append({"phase":phase, **view, "events":events})
+        previous, slots, previous_view = state, next_map, view
+    return tuple(frames)
 
 
 class Session:
@@ -221,6 +253,8 @@ class Session:
                 "visible_sheets": {"p1": [{k: deepcopy(m[k]) for k in ("species","item","ability","moves")} for m in own_mons],
                                    "p2": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves")} for m in self._teams[1-side]]},
                 "last_actions": deepcopy(list(self._nodes[self._head].actions_taken)),
+                "timeline": deepcopy(list(self._nodes[self._head].timeline)),
+                "trace_available": hasattr(self._factory, "step_traced"),
                 "parent_node": self._nodes[self._head].parent,
                 "history": [{"node": i, "turn": self._nodes[i].state[0]["turn"],
                              "pending": self._nodes[i].state[0]["pending"]}
@@ -254,10 +288,17 @@ class Session:
             # The native engine checks joint legality, including double switches/mega.
             actor_map = {}
             observe_view(pool, self._side, self._teams, current[0], bring=self._bring, actor_map=actor_map)
-            after = step(pool, joint)
+            trace = ()
+            if hasattr(pool, "step_traced"):
+                trace = pool.step_traced(0, [[list(a) for a in pair] for pair in joint])
+                after = capture(pool)
+            else:
+                after = step(pool, joint)
             public = observe_view(pool, self._side, self._teams, after[0])
             events = public_actions(current[0], after[0], actor_map, self._side)
-            self._nodes.append(_Node(self._head, joint, after, public, tuple(events)))
+            timeline = public_timeline(trace, pool, current[0], self._side, self._teams, self._bring,
+                                       self._nodes[self._head].public, actor_map) if trace else ()
+            self._nodes.append(_Node(self._head, joint, after, public, tuple(events), timeline))
             self._head = len(self._nodes) - 1
             self._revision += 1
             return self.player_request()
@@ -320,6 +361,15 @@ def smoke():
     assert any(e["kind"] == "move" for n in session._nodes[1:] for e in n.actions_taken), "no executed public moves recovered"
     assert all(set(e) == {"kind", "slot", "move", "target"} for n in session._nodes for e in n.actions_taken)
     assert any(e["kind"] == "faint" for n in session._nodes[1:] for e in n.actions_taken), "no confirmed KO recovered"
+    if end["trace_available"]:
+        assert any(n.timeline for n in session._nodes), "trace did not produce public snapshots"
+        for n in session._nodes:
+            if n.timeline:
+                last = n.timeline[-1]
+                assert last["own"] == own_view(n.state[0], 0)
+                assert last["opponent"] == n.public
+                assert last["field"] == n.state[0]["field"]
+        print("PASS: native action-boundary snapshots match final state", flush=True)
     saved = session._nodes[end["node"]].state
     assert session._restore(end["node"]) is not None
     path = session._path(end["node"])
