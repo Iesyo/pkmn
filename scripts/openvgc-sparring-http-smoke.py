@@ -77,6 +77,13 @@ def main():
         assert not state.get("error"), state
         first = state["battle"]
         assert first["node"] == 0 and first["revision"] == 0
+        evaluation = state["evaluation"]
+        assert evaluation["source"] == "Fast" and evaluation["revision"] == 0 and evaluation["node"] == 0
+        assert 0 <= evaluation["score"] <= 1 and first["assisted"] and not state.get("hint")
+        hinted = command({"op": "hint", "revision": 0})
+        assert not hinted.get("error"), hinted
+        assert hinted["hint"]["revision"] == 0 and hinted["evaluation"] == evaluation
+        assert hinted["battle"] == first
         assert len(first["visible_sheets"]["p2"]) == 6
         assert all(set(m) == allowed and m.get("nature") for m in first["visible_sheets"]["p2"])
         assert first["visible_sheets"]["p2"] == preview["preview"]["opponent"]
@@ -90,11 +97,13 @@ def main():
         state = command({"op": "advance", "revision": 0, "actions": actions})
         assert not state.get("error"), state
         assert state["battle"]["revision"] == 1
+        assert state["evaluation"]["revision"] == 1 and not state.get("hint")
         call(path + "/command", {"op": "undo", "revision": 0}, expected=409)
         state = command({"op": "undo", "revision": 1})
         assert not state.get("error"), state
         restored = state["battle"]
         assert restored["node"] == 0 and restored["revision"] == 2 and restored["assisted"]
+        assert state["evaluation"]["revision"] == 2 and abs(state["evaluation"]["score"] - evaluation["score"]) < 1e-4
         for field in ("own", "opponent", "field", "actions"):
             assert first[field] == restored[field], field
         returned = command({"op": "preview", "revision": restored["revision"]})
