@@ -1,5 +1,9 @@
 export type PlaybackMon={name:string;species:string;hp:number|null;status:string;boosts?:Record<string,number>};
 export type PlaybackBoard=Record<string,PlaybackMon>;
-export type PlaybackFrame={active:PlaybackBoard;conditions:string[];protectedSlots:string[];kind:string;label?:string;targets?:string[];actor?:string;target?:string;text:string};
-export type PlaybackTurn={start:PlaybackBoard;conditions:string[];frames:PlaybackFrame[]};
+export type PlaybackRosterMon=PlaybackMon&{side:'p1'|'p2';previewSpecies:string};
+export type PlaybackRoster=Record<string,PlaybackRosterMon>;
+export type ReplayRosterCard={species:string;hp:number|null;status:string;active:boolean};
+export type PlaybackFrame={roster:PlaybackRoster;active:PlaybackBoard;conditions:string[];protectedSlots:string[];kind:string;label?:string;targets?:string[];actor?:string;target?:string;text:string};
+export type PlaybackTurn={roster:PlaybackRoster;start:PlaybackBoard;conditions:string[];frames:PlaybackFrame[]};
 export function buildReplayPlayback(log:string):Record<number,PlaybackTurn>;
+export function projectReplayRoster(names:string[],side:'p1'|'p2',roster:PlaybackRoster|undefined,active:PlaybackBoard):ReplayRosterCard[];
