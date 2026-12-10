@@ -12,7 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
-from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json, installation
+from openvgc_audit import FORMAT, VERSION, six_blocks, read_json, write_json, installation, json_safe
 from openvgc_sparring_transport import read_command, retry_locked
 
 
@@ -79,7 +79,7 @@ def run(folder):
             return
         try:
             record = completed_record(session, request, game_id, bot.checkpoint, evaluations)
-            history.save(record)
+            history.save(json_safe(record))
             saved_node = position["node"]
             archive_id, archive_error = game_id, None
         except Exception:
