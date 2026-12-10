@@ -21,8 +21,17 @@ class PublicNaturesTest(unittest.TestCase):
         raw = ("|showteam|p1|Gardevoir||||||]\n"
                "|showteam|p1|Regieleki|||||Unknown||||||\n"
                "|showteam|p2|Garchomp|||||Jolly||||||]Garchomp|||||Adamant||||||\n"
-               "|turn|1\n|showteam|p1|Gardevoir|||||Modest||||||")
+               "|turn|1\n|showteam|p1|Regieleki|||||Modest||||||")
         self.assertEqual(public_sheet_natures(raw), {"p1": {}, "p2": {}})
+
+    def test_sheet_published_after_first_turn(self):
+        raw = ("|turn|1\n|move|p1a: Gardevoir|Protect\n|turn|2\n"
+               "|showteam|p1|Gardevoir||Gardevoirite|Trace|Protect|Modest||||||\n"
+               "|showteam|p2|Froslass||Froslassite|SnowCloak|Blizzard|Timid||||||\n"
+               "|win|Example")
+        self.assertEqual(public_sheet_natures(raw), {
+            "p1": {"gardevoir": "Modest"}, "p2": {"froslass": "Timid"},
+        })
 
     def test_public_split_only_and_conflict(self):
         raw = ("|split|p1\n|showteam|p1|Gardevoir|||||Modest||||||\n"
