@@ -87,6 +87,24 @@ class FastPolicy:
             raise RuntimeError("Model returned invalid bring-four")
         return result
 
+    def position_value(self, pool, side, bring):
+        """Value head alone; human observation, no search or rival RNG."""
+        import math
+        if self.needs_calc:
+            raise RuntimeError("Evaluation requires the verified no-calc checkpoint")
+        torch = self.torch
+        obs = self.Observation.empty(1)
+        pool.observe(side, obs.field, obs.mon_ids, obs.mon_features, obs.history)
+        inputs = tuple(torch.from_numpy(a).to(self.dev) for a in
+                       (obs.field, obs.mon_ids, obs.mon_features, obs.history))
+        inputs += (torch.tensor([bring], device=self.dev),)
+        with torch.inference_mode():
+            value = float(self.net.values(*inputs)[0].item())
+        if not math.isfinite(value):
+            raise RuntimeError("Non-finite position value")
+        return {"value": value, "score": min(1.0, max(0.0, (value + 1) / 2)),
+                "source": "Fast"}
+
     def coach(self, pool, side, bring):
         """Deterministic Fast suggestion from the human observation only.
 
@@ -178,7 +196,11 @@ def smoke(device):
     first = session.player_request()
     rng = bot.gen.get_state().clone()
     calls = bot.calls
+    evaluation = session.evaluate(bot.position_value, revision=first["revision"])
+    assert evaluation == session.evaluate(bot.position_value, revision=first["revision"])
+    assert 0 <= evaluation["score"] <= 1
     hint = session.coach(bot.coach, revision=first["revision"])
+    assert abs(hint["value"] - evaluation["value"]) < 1e-4
     assert hint == session.coach(bot.coach, revision=first["revision"])
     assert hint["revision"] == first["revision"] and 0 <= hint["score"] <= 1
     assert bot.calls == calls and bot.torch.equal(rng, bot.gen.get_state())
