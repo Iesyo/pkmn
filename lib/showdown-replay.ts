@@ -619,6 +619,20 @@ function teamOverlap(side: ReplaySide, canonicalTeam: string[]) {
   return matched.size;
 }
 
+/** Analyzer defaults: identity must be unambiguous; never guess which player gets a full paste. */
+export function replayAnalyzerPreview(document: ShowdownReplayDocument, showdownNames: string[], teamSpecies: string[]) {
+  const { sides } = parseReplay(document);
+  const configured = new Set(showdownNames.map(toId).filter(Boolean));
+  const matching = (["p1", "p2"] as const).filter(slot => configured.has(toId(sides[slot].name)));
+  const ownSide = matching.length === 1 ? matching[0] : null;
+  const rosterKey = (names: string[]) => names.map(toId).sort();
+  const expected = rosterKey(teamSpecies);
+  const observed = ownSide ? rosterKey(sides[ownSide].team) : [];
+  const rosterMatches = expected.length === 6 && new Set(expected).size === 6 && expected.every(Boolean)
+    && observed.length === 6 && expected.every((name, i) => name === observed[i]);
+  return { players: {p1: sides.p1.name, p2: sides.p2.name}, ownSide, rosterMatches };
+}
+
 function identifyOwnSlot(sides: Record<PlayerSlot, ReplaySide>, showdownNames: string[], canonicalTeam: string[]) {
   const configuredNames = new Set(showdownNames.map(toId).filter(Boolean));
   const byName = (["p1", "p2"] as const).filter((slot) => configuredNames.has(toId(sides[slot].name)));
