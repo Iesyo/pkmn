@@ -92,7 +92,7 @@ def detail_label(event):
     kind = event["kind"]
     if kind == "hit":
         percent = event["percent"]
-        damage = f"{percent:g}%" if percent else "menos de 0.1%"
+        damage = f"{percent:g}%"
         amount = event.get("amount")
         return "−" + damage + (f" ({amount} PS)" if amount is not None else "")
     return {"miss":"Falló (precisión)", "blocked":"Bloqueado por protección",
