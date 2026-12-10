@@ -66,7 +66,40 @@ def visible_slots(view):
     return slots
 
 
-def delta_log(before, after, events=()):
+def project_details(raw, actor_map, before):
+    """Strip private IDs and raw rival HP, bind to pre-action visible identities."""
+    slots = visible_slots(before)
+    result = []
+    for actor, target, move, kind, percent, amount, crit in raw:
+        source, dest = actor_map.get(actor), actor_map.get(target)
+        if source not in slots or dest not in slots or not move:
+            continue
+        if kind not in ("hit","miss","blocked","immune","substitute"):
+            continue
+        if not math.isfinite(percent) or not 0 <= percent <= 100 or amount < 0:
+            continue
+        result.append({
+            "slot":source,"target":dest,"actor_species":slots[source]["species"],
+            "target_species":slots[dest]["species"],"move":move,"kind":kind,
+            "percent":round(percent,1) if kind == "hit" else None,
+            "amount":int(amount) if kind == "hit" and dest.startswith("p1") else None,
+            "critical":bool(crit) if kind in ("hit","substitute") else False,
+        })
+    return result
+
+
+def detail_label(event):
+    kind = event["kind"]
+    if kind == "hit":
+        percent = event["percent"]
+        damage = f"{percent:g}%" if percent else "menos de 0.1%"
+        amount = event.get("amount")
+        return "−" + damage + (f" ({amount} PS)" if amount is not None else "")
+    return {"miss":"Falló (precisión)", "blocked":"Bloqueado por protección",
+            "immune":"Sin efecto", "substitute":"Golpe al sustituto"}[kind]
+
+
+def delta_log(before, after, events=(), details=()):
     old, new = visible_slots(before), visible_slots(after)
     entries = []
     def add(text, kind="effect"):
@@ -84,6 +117,17 @@ def delta_log(before, after, events=()):
             add(name + " usó " + event["move"] + ".", "move")
         elif event["kind"] == "faint" and slot in new and new[slot]["hp"] == 0:
             fainted.add(slot)
+    detailed_slots = set()
+    for detail in details:
+        source, dest = detail["slot"], detail["target"]
+        actor = detail["actor_species"] + (" (rival)" if source.startswith("p2") else "")
+        target = detail["target_species"] + (" (rival)" if dest.startswith("p2") else "")
+        kind = detail["kind"]
+        add(f"{actor} · {detail['move']} → {target}: {detail_label(detail)}."
+            + (" ¡Golpe crítico!" if detail["critical"] else ""),
+            "critical" if detail["critical"] else "damage" if kind=="hit" else kind)
+        if kind == "hit":
+            detailed_slots.add(dest)
     for slot, mon in new.items():
         prev = old.get(slot)
         name = label(slot, mon)
@@ -97,7 +141,11 @@ def delta_log(before, after, events=()):
             continue
         a,b = prev["hp"],mon["hp"]
         if a != b:
-            add(f"{name}: {a}% → {b}% PS.", "damage" if b<a else "heal")
+            # A snapshot difference is net HP, not necessarily damage from a
+            # single move (berries, recoil, weather and contact can intervene).
+            delta = b-a
+            qualifier = "Saldo de PS" if slot in detailed_slots else "Cambio de PS"
+            add(f"{name}: {qualifier} {delta:+d}% ({a}% → {b}%).", "hp" if slot in detailed_slots else "damage" if b<a else "heal")
         if b == 0 and (a > 0 or slot in fainted):
             add(name + " se debilitó.", "faint")
         if mon["status"] != prev["status"]:
@@ -129,6 +177,6 @@ def resolution_log(before, timeline, final, events):
     frames = timeline or (dict(final, events=events),)
     result = [] if timeline else [{"frame":0,"kind":"effect","text":"Resultado de la resolución (sin traza intermedia)."}]
     for i, frame in enumerate(frames):
-        result.extend(dict(entry, frame=i) for entry in delta_log(before, frame, frame.get("events", ())))
+        result.extend(dict(entry, frame=i) for entry in delta_log(before, frame, frame.get("events", ()), frame.get("details", ())))
         before = frame
     return tuple(result)
