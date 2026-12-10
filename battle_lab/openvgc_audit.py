@@ -242,8 +242,13 @@ def install_routes(app, service):
         folder = job["folder"]
         try:
             state = read_json(folder / "state.json")
+            if job.get("kind") == "sparring":
+                job["last_state"] = state
         except (OSError, ValueError):
-            state = {"phase": "queued", "message": "Iniciando motor"}
+            # During atomic replacement on Windows the reader can briefly lose
+            # access. Preserve the last acknowledged Sparring revision instead
+            # of regressing to queued and losing its battle projection.
+            state = job.get("last_state") or {"phase": "queued", "message": "Iniciando motor"}
         code = job["process"].poll()
         if code is not None:
             if job.get("cancelled"):
