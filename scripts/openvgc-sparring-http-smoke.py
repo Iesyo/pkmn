@@ -92,9 +92,19 @@ def main():
         assert restored["node"] == 0 and restored["revision"] == 2 and restored["assisted"]
         for field in ("own", "opponent", "field", "actions"):
             assert first[field] == restored[field], field
+        returned = command({"op": "preview", "revision": restored["revision"]})
+        assert returned["stage"] == "preview" and not returned.get("error") and "battle" not in returned, returned
+        assert returned["preview"] == preview["preview"]
+        restarted = command({"op": "start", "bring": [2, 3, 0, 1]})
+        assert not restarted.get("error"), restarted
+        fresh = restarted["battle"]
+        assert fresh["node"] == 0 and fresh["revision"] > restored["revision"] and fresh["assisted"]
+        assert fresh["own"]["active"] != []
+        assert all(m["hp"] == m["max_hp"] for m in fresh["own"]["mons"])
+        call(path + "/command", {"op": "preview", "revision": restored["revision"]}, expected=409)
         closed = command({"op": "close"})
         assert closed["phase"] == "completed"
-        print("PASS: HTTP preview, runtime exclusion, legal action, stale rejection, undo, close", flush=True)
+        print("PASS: HTTP preview, runtime exclusion, legal action, stale rejection, undo, return to preview, restart, close", flush=True)
     finally:
         call(path + "/cancel", {})
 
