@@ -123,7 +123,9 @@ class OpeningSearch:
         played = action_key(played)
         if not worlds or self.bot.needs_calc or not legal(req, played):
             return None
-        sheet = deepcopy(req["visible_sheets"]["p2"])
+        allowed = ("species", "item", "ability", "moves", "nature")
+        sheet = [{k: deepcopy(m[k]) for k in allowed if k in m}
+                 for m in req["visible_sheets"]["p2"]]
         key = repr(sheet)
         if key not in self._spread_cache:
             # Use only declared sets and upstream public spread prior.
@@ -183,6 +185,8 @@ class OpeningSearch:
                 padded = candidates + [candidates[0]] * (K-len(candidates))
                 search.forced = (np.array([padded], np.int32), np.zeros((1,K),np.float32))
                 _, q, _ = search.evaluate(0, np.array([0]))
+                if search.scratch.errors():
+                    return None
                 values.append(q[0,:len(candidates)].tolist())
         # Don't grade from a single compatible guess or a biased subset.
         if len(values) != len(worlds) or candidates is None:
