@@ -45,3 +45,19 @@ test("Mega sprite URLs use verified Showdown names and preserve alternate catalo
  assert.equal(exports.getSpriteCandidates("Tatsugiri-Curly-Mega").at(-1).url,root+"gen5/tatsugiri.png");
  assert.equal(exports.getSpriteUrl("Raichu-Mega-X"),root+"ani/raichu-megax.gif");
 });
+
+test("rival paste uses only declared sets and follows selected perspective",()=>{
+ const code=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ const start=code.indexOf("export function formatVisibleTeamPaste(");
+ const end=code.indexOf("function RivalPaste(",start);
+ assert.ok(start>=0&&end>start);
+ const js=ts.transpileModule(code.slice(start,end),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+ const exports={};
+ new Function("exports",js)(exports);
+ const sets=[{species:"Gardevoir",item:"Gardevoirite",ability:"Trace",moves:["Hyper Voice","Protect"],source:"sheet",nature:"Modest",evs:{hp:32}},{species:"Regieleki",item:"",ability:"",moves:["Electroweb"],source:"paste"},{species:"Incineroar",source:"inferred",moves:["Fake Out"]}];
+ assert.equal(exports.formatVisibleTeamPaste(sets),"Gardevoir @ Gardevoirite\nAbility: Trace\n- Hyper Voice\n- Protect\n\nRegieleki\n- Electroweb");
+ assert.equal(exports.formatVisibleTeamPaste([]),"");
+ assert.ok(code.indexOf("<Curve r={r} selected={turn}")<code.indexOf("<RivalPaste key={other} r={r} side={other}/>"));
+ assert.ok(code.indexOf("<RivalPaste key={other} r={r} side={other}/>")<code.indexOf(">Log del turno</summary>"));
+ assert.ok(code.includes("navigator.clipboard.writeText(paste)"));
+});
