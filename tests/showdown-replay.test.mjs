@@ -416,7 +416,7 @@ test("analyzer defaults use Trainer identity and only prefill an exact six-membe
   const { replayAnalyzerPreview } = await vite.ssrLoadModule("/lib/showdown-replay.ts");
   const document = { log };
   assert.deepEqual(replayAnalyzerPreview(document, ["IES Yo"], [...p1Team].reverse()), {
-    players: {p1: "IesYo", p2: "Opponent"}, ownSide: "p1", rosterMatches: true,
+    players: {p1: "IesYo", p2: "Opponent"}, ownSide: "p1", rosterMatches: true, publicPastes: {p1:"",p2:""},
   });
   assert.equal(replayAnalyzerPreview(document, ["Opponent"], p2Team).ownSide, "p2");
   assert.equal(replayAnalyzerPreview(document, ["Opponent"], p2Team).rosterMatches, true);
@@ -425,4 +425,20 @@ test("analyzer defaults use Trainer identity and only prefill an exact six-membe
   assert.equal(replayAnalyzerPreview(document, ["IesYo", "Opponent"], p1Team).ownSide, null);
   assert.equal(replayAnalyzerPreview(document, [], p1Team).rosterMatches, false);
   assert.equal(replayAnalyzerPreview(document, ["IesYo"], [...p1Team.slice(0, 5), p1Team[0]]).rosterMatches, false);
+});
+
+test("public analyzer paste reads declared team sheets but not private SP or IV fields", async () => {
+  const { replayPublicPastes, replayAnalyzerPreview } = await vite.ssrLoadModule("/lib/showdown-replay.ts");
+  const packed = p2Team.map(s => [s,"","LifeOrb","Pressure","Protect,HelpingHand","Timid","32,0,0,0,0,32","","0,0,0,0,0,0"].join("|")).join("]");
+  const publicLine = "|showteam|p2|" + packed;
+  const raw = log + "\n|split|p2\n" + publicLine.replaceAll("Timid","Modest") + "\n" + publicLine;
+  const result = replayPublicPastes(raw);
+  assert.equal(result.p1,"");
+  assert.equal(result.p2.split("\n\n").length,6);
+  assert.ok(result.p2.includes("Incineroar @ LifeOrb\nAbility: Pressure\nTimid Nature\n- Protect\n- HelpingHand"));
+  assert.ok(!/EVs:|IVs:|Modest|32,0/.test(result.p2));
+  assert.equal(replayAnalyzerPreview({log:raw},["IesYo"],p1Team).publicPastes.p2,result.p2);
+  assert.equal(replayPublicPastes(raw+"\n"+publicLine.replaceAll("Timid","Adamant")).p2,"");
+  assert.equal(replayPublicPastes("|showteam|p2|Incineroar|||||Timid").p2,"");
+  assert.ok(!replayPublicPastes(publicLine.replaceAll("Timid","")).p2.includes("Nature"));
 });
