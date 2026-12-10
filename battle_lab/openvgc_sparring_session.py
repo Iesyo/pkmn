@@ -89,6 +89,47 @@ class StaleRevision(ValueError):
     pass
 
 
+_warmup_lock = RLock()
+_warmed_factories = set()
+
+
+def warm_faint_counter(factory):
+    """Reserve native global faint IDs 0/1 outside live games.
+
+    v0.3.0 uses a process-global AtomicU32 starting at zero. Its turn logic
+    also uses literal zero and max(1), so the initial allocations cannot be
+    normalized away safely. Use a disposable deterministic mechanical fixture
+    before creating the first real session. No user teams or policy involved.
+    """
+    with _warmup_lock:
+        if factory in _warmed_factories:
+            return
+        fixture = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/openvgc-rewind-smoke.py"))
+        team = fixture["TEAM"]
+        pool = factory(1)
+        pair = tuple(pool.register_team(deepcopy(team), FORMAT) for _ in range(2))
+        pool.reset([0], [pair], [[[0, 1, 2, 3], [0, 1, 2, 3]]], [4242])
+        pool.set_open_sheets([0], True)
+        for i in range(100):
+            before = capture(pool)
+            if sum(m["hp"] == 0 for side in before[0]["sides"] for m in side["mons"]) >= 2:
+                _warmed_factories.add(factory)
+                print("OpenVGC: private faint counter warmup complete", flush=True)
+                return
+            if before[3] != -1:
+                break
+            joint = tuple(joint_choice(_greedy(pool, side, 4342 + 2*i)) if before[2][2][side] else (PASS, PASS) for side in (0,1))
+            step(pool, joint)
+        raise RuntimeError("OpenVGC faint counter warmup did not reach two ordinary faints")
+
+
+def require_same(actual, expected, context):
+    labels = ("inspect", "dump", "masks", "status")
+    differences = [name for name, a, b in zip(labels, actual, expected) if a != b]
+    if differences:
+        raise RuntimeError(context + ": " + ", ".join(differences))
+
+
 class Session:
     """One BO1 game; serialized mutations and immutable history tree.
 
@@ -109,6 +150,7 @@ class Session:
         if pool_factory is None:
             from vgc_engine import BattlePool
             pool_factory = BattlePool
+            warm_faint_counter(pool_factory)
         self._teams = deepcopy(teams)
         self._bring = deepcopy(bring)
         self._seed = seed
@@ -140,11 +182,9 @@ class Session:
     def _restore(self, node):
         pool = self._fresh()
         path = self._path(node)
-        if capture(pool) != self._nodes[0].state:
-            raise RuntimeError("initial state differs during restore")
+        require_same(capture(pool), self._nodes[0].state, "initial state differs during restore")
         for i in path[1:]:
-            if step(pool, self._nodes[i].joint) != self._nodes[i].state:
-                raise RuntimeError(f"history divergence at decision {i}")
+            require_same(step(pool, self._nodes[i].joint), self._nodes[i].state, f"history divergence at decision {i}")
         if observe_view(pool, self._side, self._teams, self._nodes[node].state[0]) != self._nodes[node].public:
             raise RuntimeError("public observation differs during restore")
         return pool
@@ -207,8 +247,7 @@ class Session:
             # Rebuild scratch state first, so even a panic/illegal choice is atomic.
             pool = self._restore(self._head)
             rival = joint_choice(self._policy(pool, other)) if moving[other] else (PASS, PASS)
-            if capture(pool) != current:
-                raise RuntimeError("rival policy mutated the battle")
+            require_same(capture(pool), current, "rival policy mutated the battle")
             joint = [None, None]
             joint[side], joint[other] = choice, rival
             joint = tuple(joint)
