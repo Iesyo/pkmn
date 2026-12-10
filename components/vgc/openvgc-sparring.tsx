@@ -297,7 +297,25 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
 
     {active&&job?.stage!=="preview"&&!battle&&<p className="text-sm text-slate-400">{job?.message??"Cargando modelo…"}</p>}
     {active&&job?.stage==="preview"&&job.preview&&<div className="space-y-3">
-      <div className="grid grid-cols-6 gap-1">{job.preview.opponent.map((m,i)=><div key={i} className="text-center text-[10px] text-slate-400"><Sprite species={m.species}/>{m.species}</div>)}</div>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold">Equipo rival · hoja abierta</h3>
+          <span className="text-xs text-slate-400">{rivalLabel||"Rival"}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          {job.preview.opponent.map((m,i)=><article key={i} className="min-w-0 rounded-lg border border-white/10 bg-slate-950/50 p-2 text-xs">
+            <div className="flex items-center gap-2">
+              <img src={getSpriteUrl(m.species)} alt="" className="size-12 shrink-0 object-contain [image-rendering:pixelated]"/>
+              <strong className="min-w-0 break-words text-sm text-slate-100">{m.species}</strong>
+            </div>
+            <div className="mt-1 space-y-1 border-y border-white/10 py-2 leading-tight">
+              <p className="break-words"><span className="text-slate-400">Objeto: </span><span className="text-slate-100">{m.item||"—"}</span></p>
+              <p className="break-words"><span className="text-slate-400">Habilidad: </span><span className="text-slate-100">{m.ability||"—"}</span></p>
+            </div>
+            <ul className="mt-2 space-y-1" aria-label={"Movimientos de "+m.species}>{(m.moves??[]).map((move,j)=><li key={j} className="break-words rounded border border-white/10 bg-white/5 px-1.5 py-1 text-slate-200">{move}</li>)}</ul>
+          </article>)}
+        </div>
+      </div>
       <p className="text-xs text-slate-300">Selecciona cuatro en orden: dos leads, dos reservas.</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
       <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
