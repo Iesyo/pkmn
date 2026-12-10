@@ -174,7 +174,7 @@ class Session:
     It must use the observable state in production. Greedy is smoke-only.
     A failed policy, illegal joint or replay discrepancy cannot commit a node.
     """
-    def __init__(self, teams, bring, seed, policy, *, human_side=0, pool_factory=None):
+    def __init__(self, teams, bring, seed, policy, *, human_side=0, pool_factory=None, initial_revision=0, assisted=False):
         if len(teams) != 2 or any(len(t) != 6 for t in teams):
             raise ValueError("two complete six-Pokemon teams required")
         if len(bring) != 2 or any(len(b) != 4 or len(set(b)) != 4 or
@@ -200,8 +200,8 @@ class Session:
         public = observe_view(pool, self._side, self._teams, initial[0])
         self._nodes = [_Node(None, None, initial, public, log_entries=initial_log(public_position(initial[0], self._side, public)))]
         self._head = 0
-        self._revision = 0
-        self._assisted = False
+        self._revision = initial_revision
+        self._assisted = bool(assisted)
 
     def _fresh(self):
         pool = self._factory(1)
