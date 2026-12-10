@@ -6,6 +6,8 @@ published. Exact pastes and engine state stay in the local job directory.
 import argparse
 import json
 import secrets
+import sys
+import traceback
 import time
 from pathlib import Path
 
@@ -54,10 +56,14 @@ def run(folder):
 
     try:
         publish("running", stage="loading", message="Cargando modelo Fast")
+        print("Sparring: loading Fast checkpoint", flush=True)
         bot = FastPolicy(seed=secrets.randbits(62))
+        print("Sparring: validating own team", flush=True)
         team = exact_team(request["teamPaste"])
+        print("Sparring: validating rival team", flush=True)
         rival = exact_team(request["rivalPaste"])
         teams = [team, rival]
+        print("Sparring: selecting rival bring-four", flush=True)
         rival_bring = bot.choose_bring(rival, team)
         preview = {"own": team, "opponent": public_sheet(rival)}
         # No rival bring, private spreads, RNG seed or journal in output.
@@ -105,6 +111,11 @@ def run(folder):
                 publish("running", stage="battle", battle=session.player_request(),
                         commandId=cid, error=error, checkpoint=bot.checkpoint)
     except Exception:
+        # Flush the original error before the parent can observe phase=error
+        # and terminate this process. Never include the traceback in HTTP.
+        traceback.print_exc(file=sys.stderr)
+        sys.stderr.flush()
+        sys.stdout.flush()
         publish("error", message="No se pudo iniciar o mantener la sesión OpenVGC. Revisa los equipos completos y el log local.")
         raise
 
