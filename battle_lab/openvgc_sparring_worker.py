@@ -52,6 +52,7 @@ def run(folder):
         print("Sparring: native trace loaded from", vgc_engine.__file__, flush=True)
     from openvgc_sparring_policy import FastPolicy
     from openvgc_sparring_session import Session, StaleRevision
+    from openvgc_sparring_search import OpeningSearch
 
     state_file = folder / "state.json"
     request = retry_locked(lambda: read_json(folder / "request.json"))
@@ -61,6 +62,7 @@ def run(folder):
     restarted = False
     hint = None
     evaluation = None
+    reviews = {}
 
     def publish(phase, **fields):
         retry_locked(lambda: write_json(state_file, {"phase": phase, "engine": "openVGCengine",
@@ -70,6 +72,7 @@ def run(folder):
         publish("running", stage="loading", message="Cargando modelo Fast")
         print("Sparring: loading Fast checkpoint", flush=True)
         bot = FastPolicy(seed=secrets.randbits(62))
+        reviewer = OpeningSearch(bot)
         print("Sparring: validating own team", flush=True)
         team = exact_team(request["teamPaste"])
         print("Sparring: validating rival team", flush=True)
@@ -100,6 +103,7 @@ def run(folder):
                     if op != "start":
                         raise ValueError("Selecciona primero tus cuatro Pokémon.")
                     human_bring = bring_four(command["bring"])
+                    reviews = {}
                     bring = [human_bring, rival_bring]
                     hint = None
                     evaluation = None
@@ -117,7 +121,21 @@ def run(folder):
                 elif op == "hint":
                     hint = session.coach(bot.coach, revision=command["revision"])
                 elif op == "advance":
-                    session.advance(command.get("actions"), revision=command["revision"])
+                    before = session.player_request()
+                    review = None
+                    if before["node"] == 0 and before["pending"] == "turn" and before["revision"] == command["revision"] and command.get("actions") is not None:
+                        try:
+                            print("Sparring: searching independent opening hypotheses", flush=True)
+                            review = reviewer.compare(before, team, human_bring, command["actions"])
+                            print("Sparring: opening review " + ("available" if review else "unavailable"), flush=True)
+                        except Exception:
+                            # Search is optional and must not abort the live game.
+                            traceback.print_exc(file=sys.stderr)
+                            sys.stderr.flush()
+                    after = session.advance(command.get("actions"), revision=command["revision"])
+                    if before["pending"] == "turn" and before["human_to_move"]:
+                        reviews[after["node"]] = review or {"method":"unavailable",
+                            "reason":"Posición sin reconstrucción pública validada." if before["node"] != 0 else "No se pudieron comparar todas las hipótesis de apertura."}
                     hint = None
                 elif op == "undo":
                     session.undo_turn(revision=command["revision"])
@@ -153,7 +171,12 @@ def run(folder):
                         sys.stderr.flush()
                         evaluation = {"revision": position["revision"], "node": position["node"],
                                       "source": "unavailable", "score": None}
-                publish("running", stage="battle", battle=session.player_request(),
+                position = session.player_request()
+                # Only the active ancestry; rewinds never show a discarded grade.
+                for group in position["battle_log"]:
+                    if group["node"] in reviews:
+                        group["review"] = reviews[group["node"]]
+                publish("running", stage="battle", battle=position,
                         commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint,
                         evaluation=evaluation)
     except Exception:
