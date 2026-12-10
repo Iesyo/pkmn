@@ -18,7 +18,7 @@ type Matrix={skipped?:string;rows?:string[];columns?:string[];values?:(number|nu
 type Turn={matrix?:Matrix;turn:number;side:Side;win:number;slots:(Slot|null)[];field:{mine:(string|null)[];foe:(string|null)[]};search?:{skipped?:string;n?:number;costly?:number;median_gap?:number;hinges?:{label:string;gap:number;costly:number;n:number}[];best?:string;played?:string;best_win?:number;played_win?:number;assumed?:string[]};chance?:{skipped?:string;dice?:number;choices?:number;rolls?:{move:string;who:string;kind:string;came:string;chance:number;effect:number}[]};swing?:number|null};
 type HpRow=[string,number];
 type NarratedTurn={turn:number;ours?:HpRow[];theirs?:HpRow[];hp?:Record<string,number>;names?:Record<string,string>;events?:{text?:string;kind?:string}[]};
-type Report={visible_sets?:Partial<Record<Side,VisibleSet[]>>;playback_log?:string;matrix_note?:string;review?:{band:number;n:number};narration?:{me:Side;result?:string;turns:NarratedTurn[]};replay:{players:Record<Side,string>;ots:boolean;format:string};model:{checkpoint:string;calibrated:boolean};format_name:string;species:Record<Side,string[]>;set_evidence:Record<Side,string>;guessed:boolean;bring?:Partial<Record<Side,{shown:number;assumed:string[]} | null>>;turns:Turn[];win_curve:Partial<Record<Side,[number,number][]>>;luck?:Partial<Record<Side,{net:number;turns:number}>>;fits?:Partial<Record<Side,{mon:string;spread:string;guess:string;changed:boolean}[]>>};
+type Report={nature_evidence_version?:number;visible_sets?:Partial<Record<Side,VisibleSet[]>>;playback_log?:string;matrix_note?:string;review?:{band:number;n:number};narration?:{me:Side;result?:string;turns:NarratedTurn[]};replay:{players:Record<Side,string>;ots:boolean;format:string};model:{checkpoint:string;calibrated:boolean};format_name:string;species:Record<Side,string[]>;set_evidence:Record<Side,string>;guessed:boolean;bring?:Partial<Record<Side,{shown:number;assumed:string[]} | null>>;turns:Turn[];win_curve:Partial<Record<Side,[number,number][]>>;luck?:Partial<Record<Side,{net:number;turns:number}>>;fits?:Partial<Record<Side,{mon:string;spread:string;guess:string;changed:boolean}[]>>};
 type Job={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";stage?:string;message?:string;completed?:number;total?:number;elapsedSeconds?:number;result?:{mode:string;device:string;checkpoint:string;report:Report}};
 const active=(j:Job|null)=>j?.phase==="queued"||j?.phase==="running";
 const pct=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(100*x).toFixed(1)+"%":"—";
@@ -44,6 +44,7 @@ function RivalPaste({r,side}:{r:Report;side:Side}){
   const sets=(r.visible_sets?.[side]??[]).filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim());
   const paste=formatVisibleTeamPaste(sets);
   const source=sets.some(set=>set.source==="paste")?"Paste aportado · datos visibles":"Hoja abierta de Showdown";
+  const missingNature=sets.some(set=>!set.nature);
   return <section className="border-t border-white/10 py-2 text-xs" aria-label="Paste del equipo rival">
     <h3 className="font-medium text-slate-200">Paste del equipo rival {paste&&<span className="ml-1 font-normal text-slate-400">· {sets.length}/6</span>}</h3>
     <div className="mt-2 space-y-2">
@@ -67,6 +68,7 @@ function RivalPaste({r,side}:{r:Report;side:Side}){
           </article>;
         })}
       </div>
+      {missingNature&&<p className="text-[10px] text-amber-200/90">{r.nature_evidence_version!==2?"Reporte anterior: abre Configuración del análisis y pulsa Analizar partida para recuperar las naturalezas.":"Naturaleza —: no consta una naturaleza explícita y no ambigua en los datos disponibles."}</p>}
       <p className="text-[10px] text-slate-400">Solo datos declarados; el paste no incluye SP ni valores no conservados.</p>
       {copyState==="manual"&&<><p role="status" className="text-slate-400">Selecciona el texto y cópialo manualmente.</p><Textarea readOnly value={paste} aria-label="Paste visible del rival" spellCheck={false} onFocus={e=>e.currentTarget.select()} className="h-32 resize-y border-white/10 bg-slate-950 font-mono text-[11px] leading-relaxed"/></>}</>:<p className="text-slate-400">No hay hoja abierta ni paste aportado para este equipo en el análisis. No se muestran sets inferidos.</p>}
     </div>
