@@ -59,13 +59,6 @@ const moveColors:Record<string,string>={Fire:"bg-orange-950 border-orange-500/50
 function targetMon(b:Battle,slot:number,code:number){
   return code<2?b.opponent.active[code]:b.own.mons[b.own.active[code===2?1-slot:slot]];
 }
-function describe(b:Battle,slot:number,action:Action){
-  const [a,mega]=action;
-  if(a===20)return "Pasar";
-  if(a>=16)return "Cambiar a "+(b.own.mons[a-16]?.species??"reserva");
-  const mon=b.own.mons[b.own.active[slot]],target=a%4;
-  return (mega?"Mega · ":"")+(mon?.moves[Math.floor(a/4)]??"Movimiento")+(target!==3?" → "+(targetMon(b,slot,target)?.species??"objetivo"):"");
-}
 async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
   const response=candidate.savedPasteId
     ? await fetch("/api/scouting-pastes/"+encodeURIComponent(candidate.savedPasteId),{cache:"no-store",signal:AbortSignal.timeout(10000)})
@@ -226,6 +219,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     setActions(old=>old.map((a,i)=>i>=slot?null:a));setMovePicker(null);setMegaDraft(false);
   }
   const canAdvance=!!battle&&(!battle.human_to_move||legalJoint(battle,selected[0],selected[1]));
+  const previousChoice=actions.reduce((last,a,i)=>a&&a[0]!==20&&(currentSlot<0||i<currentSlot)?i:last,-1);
   const currentMon=battle&&currentSlot>=0?battle.own.mons[battle.own.active[currentSlot]]:undefined;
   return <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/50 p-3">
     <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · BO1 · entrenamiento experimental</p></div>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void cancel()}>Cancelar sesión</Button>}</header>
@@ -259,16 +253,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
           <select aria-label="Velocidad de animación" value={speed} onChange={e=>setSpeed(Number(e.target.value))} className="rounded border border-white/10 bg-slate-950 p-1 text-xs"><option value={.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></select>
         </div>
         {battle.pending!=="over"&&battle.human_to_move&&<section className="space-y-3 rounded-xl border border-white/10 bg-slate-950/60 p-3">
-          <div className="flex flex-wrap gap-2">{selected.map((action,slot)=>{
-            const m=battle.own.mons[battle.own.active[slot]];
-            return <div key={slot} className={"flex min-w-[150px] flex-1 items-center gap-2 rounded-lg border p-2 "+(currentSlot===slot?"border-cyan-400 bg-cyan-400/10":"border-white/10")}>
-              {m&&<img src={getSpriteUrl(m.species)} alt="" className="size-10 object-contain"/>}
-              <div className="min-w-0 flex-1"><p className="text-xs font-bold">{m?.species??"Slot "+(slot+1)}</p><p className="text-xs text-slate-300">{action?describe(battle,slot,action):currentSlot===slot?"Eligiendo…":"Pendiente"}</p></div>
-              {action&&action[0]!==20&&<button type="button" disabled={blocked||!active} onClick={()=>edit(slot)} className="text-xs text-cyan-300 underline">Cambiar</button>}
-            </div>;
-          })}</div>
           {currentSlot>=0&&<div className="space-y-3">
-            <h3 className="text-sm font-bold">{battle.pending==="forced"?"¿Quién reemplazará a ":"¿Qué hará "}{currentMon?.species??"tu Pokémon"}?</h3>
+            <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">{battle.pending==="forced"?"¿Quién reemplazará a ":"¿Qué hará "}{currentMon?.species??"tu Pokémon"}?</h3>{!movePicker&&previousChoice>=0&&<Button variant="outline" size="sm" disabled={blocked||!active} onClick={()=>edit(previousChoice)}>Atrás</Button>}</div>
             {!movePicker?<>{available.some(a=>a[0]<16)&&<div className="space-y-2">
               {megaAvailable&&<label className={"inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold "+(mode?"border-violet-300 bg-violet-400/20 text-violet-100":"border-violet-400/30 text-violet-200")}><input type="checkbox" checked={mode===1} disabled={blocked||!active} onChange={e=>setMegaDraft(e.target.checked)}/>Megaevolución</label>}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[0,1,2,3].map(move=>{
@@ -291,7 +277,7 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
               })}</div>
             </div>}
           </div>}
-          {currentSlot<0&&<p className="text-center text-sm font-semibold text-emerald-300">Acciones listas. Confirma el turno o cambia una decisión.</p>}
+          {currentSlot<0&&<div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-emerald-300">Acciones listas.</p>{previousChoice>=0&&<Button variant="outline" size="sm" disabled={blocked||!active} onClick={()=>edit(previousChoice)}>Atrás</Button>}</div>}
         </section>}
         {battle.pending!=="over"&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
