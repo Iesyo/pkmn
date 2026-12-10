@@ -1,5 +1,5 @@
 """Loopback integration smoke. Run after restarting the Battle Lab service.
-Uses the already validated fixture, not real user teams or stored statistics.
+Uses a regulation-legal adaptation of the mechanical fixture, not real user teams.
 """
 import json
 from pathlib import Path
@@ -44,7 +44,11 @@ def paste_fixture():
     blocks = []
     for mon in team:
         evs = " / ".join(f"{n} {labels[k]}" for k, n in mon["evs"].items() if n)
-        blocks.append("\n".join([f"{mon['species']} @ {mon['item']}", f"Ability: {mon['ability']}",
+        # Native registration accepts Clear Amulet in the mechanical fixture,
+        # but the M-D Showdown validator correctly rejects it. HTTP tests must
+        # use a legal paste; keep the previously verified mechanical fixture intact.
+        item = "Dragon Fang" if mon["species"] == "Garchomp" else mon["item"]
+        blocks.append("\n".join([f"{mon['species']} @ {item}", f"Ability: {mon['ability']}",
                                  "Level: 50", "EVs: " + evs, mon["nature"] + " Nature",
                                  *["- " + move for move in mon["moves"]]]))
     return "\n\n".join(blocks)
