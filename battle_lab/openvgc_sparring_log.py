@@ -3,6 +3,9 @@
 No raw inspect, rival bench data, guessed causes, or hidden RNG. Frame indexes
 let the UI reveal entries in step with the existing playback.
 """
+import math
+import re
+
 STAT_NAMES = ("Atk", "Def", "SpA", "SpD", "Spe", "Acc", "Eva")
 OWN_STATUS = ("", "burn", "freeze", "paralysis", "poison", "toxic", "sleep")
 STATUS = {"burn":"quemadura", "freeze":"congelación", "paralysis":"parálisis",
@@ -37,6 +40,10 @@ def effects(view):
     return out
 
 
+def shown_hp(fraction):
+    return max(1, math.floor(100 * fraction + .5)) if fraction > 0 else 0
+
+
 def visible_slots(view):
     slots = {}
     own = view["own"]
@@ -46,14 +53,14 @@ def visible_slots(view):
         mon = own["mons"][index]
         status = mon["status"]
         slots["p1" + "ab"[i]] = {
-            "species": mon["species"], "hp": round(100 * mon["hp"] / max(1, mon["max_hp"])),
+            "species": mon["species"], "hp": shown_hp(mon["hp"] / max(1, mon["max_hp"])),
             "status": OWN_STATUS[status] if 0 <= status < len(OWN_STATUS) else "",
             "boosts": mon["boosts"],
         }
     for i, mon in enumerate(view["opponent"]["active"][:2]):
         if mon and mon.get("species"):
             slots["p2" + "ab"[i]] = {
-                "species": mon["species"], "hp": round(100 * mon["hp_fraction"]),
+                "species": mon["species"], "hp": shown_hp(mon["hp_fraction"]),
                 "status": mon.get("status") or "", "boosts": mon["boosts"],
             }
     return slots
@@ -81,7 +88,12 @@ def delta_log(before, after, events=()):
         prev = old.get(slot)
         name = label(slot, mon)
         if not prev or prev["species"] != mon["species"]:
-            add(name + " apareció en el campo.", "switch")
+            base = re.sub(r"-Mega(?:-[XYZ])?$", "", mon["species"], flags=re.I)
+            if prev and base != mon["species"] and base == prev["species"]:
+                add(label(slot, prev) + " megaevolucionó a " + mon["species"] + ".")
+            else:
+                add(name + " apareció en el campo.", "switch")
+            # Form changes can alter max HP; do not claim damage from a ratio alone.
             continue
         a,b = prev["hp"],mon["hp"]
         if a != b:
@@ -115,7 +127,7 @@ def initial_log(view):
 
 def resolution_log(before, timeline, final, events):
     frames = timeline or (dict(final, events=events),)
-    result = []
+    result = [] if timeline else [{"frame":0,"kind":"effect","text":"Resultado de la resolución (sin traza intermedia)."}]
     for i, frame in enumerate(frames):
         result.extend(dict(entry, frame=i) for entry in delta_log(before, frame, frame.get("events", ())))
         before = frame
