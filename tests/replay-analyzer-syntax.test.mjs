@@ -22,7 +22,7 @@ test("replay field effects never participate in battlefield sizing",()=>{
   assert.ok(code.includes('overflow-x-auto overflow-y-hidden whitespace-nowrap'));
   assert.ok(code.includes('pointer-events-none absolute inset-0 z-0 overflow-hidden'));
   assert.ok(code.includes('relative flex h-full min-h-0 flex-col'));
-  assert.ok(code.includes('!live&&<><ReplayFieldEffects'));
+  assert.ok(code.includes('<ReplayFieldEffects effects={replayEffects}')&&!code.includes('!live&&<><ReplayFieldEffects'));
   assert.ok(code.includes('prefers-reduced-motion: reduce'));
   assert.ok(code.includes('eventIndex>0&&!prior.has(e.id)'));
 });
@@ -169,5 +169,19 @@ test("weather, terrain and screens use shared identities and independent visual 
  assert.ok(scene.includes("ground={e.name===\"grassyterrain\"}"));
  assert.ok(scene.includes("e.scope===side&&replayEffectKey(e.name)===id"));
  assert.ok(scene.includes("<ReplaySideScreens effects={replayEffects} side={s}/>"));
- assert.ok(scene.includes('!live&&<ReplaySideScreens'));
+ assert.ok(!scene.includes('!live&&<ReplaySideScreens'));
+});
+
+test("native sparring and replay render the same geometry, effects, sprites and team rails",()=>{
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ const sparring=readFileSync(new URL("../components/vgc/openvgc-sparring.tsx",import.meta.url),"utf8");
+ assert.ok(!scene.includes("const showdown=")&&!scene.includes("gen5-back/"));
+ assert.ok(scene.includes("const replayEffects=liveEffects??frame?.effects"));
+ assert.ok(scene.includes("const replayTeams=liveTeams??("));
+ assert.ok(scene.includes('eventIndex={live?.revision??index}'));
+ assert.ok(scene.includes('<ReplayEffectBar effects={replayEffects}')&&scene.includes('<ReplaySideScreens effects={replayEffects}'));
+ assert.ok(sparring.includes("projectLiveBattleEffects(b.field,b.own.conds,b.opponent_conds)"));
+ assert.ok(sparring.includes("<ReplayTeamRail label={label} cards={cards}"));
+ assert.ok(sparring.includes("selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget"));
+ assert.ok(sparring.includes('live={view}')&&sparring.includes('allowPlayback={false}'));
 });
