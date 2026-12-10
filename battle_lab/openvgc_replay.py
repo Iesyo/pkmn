@@ -40,6 +40,68 @@ def fetch_log(url):
     return data.decode("utf-8-sig")
 
 
+_NATURES = {n.lower(): n for n in (
+    "Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile",
+    "Relaxed", "Impish", "Lax", "Timid", "Hasty", "Serious", "Jolly",
+    "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm",
+    "Gentle", "Sassy", "Careful", "Quirky",
+)}
+
+
+def _species_id(value):
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
+
+def _nature(value):
+    return _NATURES.get(str(value or "").strip().lower())
+
+
+def public_sheet_natures(raw):
+    """Read the explicit nature field from public Showdown packed showteam records."""
+    observations = {"p1": {}, "p2": {}}
+    lines = iter(raw.splitlines())
+    for line in lines:
+        if line.startswith("|split|"):
+            next(lines, None)
+            line = next(lines, "")
+        if line.startswith("|turn|"):
+            break
+        if not line.startswith("|showteam|"):
+            continue
+        parts = line.split("|", 3)
+        if len(parts) != 4 or parts[2] not in observations:
+            continue
+        team = {}
+        for packed in parts[3].split("]"):
+            fields = packed.split("|")
+            if len(fields) < 6:
+                continue
+            species = _species_id(fields[1] or fields[0])
+            if species:
+                team.setdefault(species, []).append(_nature(fields[5]))
+        for species, values in team.items():
+            observations[parts[2]].setdefault(species, set()).update(
+                values if len(values) == 1 else [None]
+            )
+    return {side: {species: next(iter(values)) for species, values in team.items()
+                   if len(values) == 1 and None not in values}
+            for side, team in observations.items()}
+
+
+def visible_team_sets(sets, source, declared_natures):
+    """Export only supplied or published facts, not model-inferred nature defaults."""
+    visible = []
+    for st in sets:
+        entry = {"species": st.get("species", ""), "ability": st.get("ability", ""),
+                 "item": st.get("item", ""), "moves": list(st.get("moves") or []),
+                 "source": source}
+        nature = declared_natures.get(_species_id(entry["species"]))
+        if nature:
+            entry["nature"] = nature
+        visible.append(entry)
+    return visible
+
+
 def analyze_replay(request, checkpoint, device, progress):
     from vgc_suite.core.replay import load_replay
     from vgc_suite.core.positions import walk
@@ -65,6 +127,8 @@ def analyze_replay(request, checkpoint, device, progress):
         raise ValueError("El replay no contiene un resultado final.")
     sides = ["p1", "p2"] if request["side"] == "both" else [request["side"]]
     own = {}
+    sheet_natures = public_sheet_natures(raw)
+    paste_natures = {}
     for side in ("p1", "p2"):
         paste = request.get("paste_" + side, "").strip()
         if not paste:
@@ -77,6 +141,7 @@ def analyze_replay(request, checkpoint, device, progress):
         blocks = re.split(r"\n\s*\n", paste.replace("\r\n", "\n"))
         if len(blocks) != 6 or not all(any(l.strip().startswith("EVs:") for l in b.splitlines()) and any(l.strip().endswith(" Nature") for l in b.splitlines()) for b in blocks):
             raise ValueError("El paste opcional debe incluir SP y naturalezas explícitos; déjalo vacío para inferirlos.")
+        paste_natures[side] = {_species_id(st["species"]): _nature(st.get("nature")) for st in sets}
         import json
         own[side] = validated_sets(json.dumps(sets), fmt)
     progress("loading", "Cargando modelo de análisis")
@@ -95,10 +160,9 @@ def analyze_replay(request, checkpoint, device, progress):
     result["species"] = log.species
     # Only actual provided or published sets, never the guessed sets used for inference.
     result["visible_sets"] = {
-        s: [{"species": st.get("species", ""), "ability": st.get("ability", ""),
-             "item": st.get("item", ""), "moves": st.get("moves", []),
-             "source": "paste" if s in own else "sheet"}
-            for st in (own.get(s) or log.sheets.get(s) or [])]
+        s: visible_team_sets(own.get(s) or log.sheets.get(s) or [],
+                             "paste" if s in own else "sheet",
+                             paste_natures[s] if s in own else sheet_natures[s])
         for s in ("p1", "p2")
     }
     result["set_evidence"] = {s: ("paste" if s in own else "sheet_with_inferred_spreads" if log.sheets.get(s) else "inferred") for s in ("p1","p2")}
