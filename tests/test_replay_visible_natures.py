@@ -1,0 +1,46 @@
+"""Regression tests for declared replay natures; no OpenVGC runtime required."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "battle_lab"))
+from openvgc_replay import public_sheet_natures, visible_team_sets
+
+
+class PublicNaturesTest(unittest.TestCase):
+    def test_champions_packed_sheet(self):
+        raw = ("|showteam|p1|Gardevoir||Gardevoirite|Synchronize|HyperVoice|Modest||||||]"
+               "Indeedee-F||RockyHelmet|PsychicSurge|FollowMe|Timid||||||\n"
+               "|showteam|p2|Dragon|garchomp|lifeorb|roughskin|earthquake|Jolly||||||\n|turn|1")
+        self.assertEqual(public_sheet_natures(raw), {
+            "p1": {"gardevoir": "Modest", "indeedeef": "Timid"},
+            "p2": {"garchomp": "Jolly"},
+        })
+
+    def test_missing_invalid_and_ambiguous(self):
+        raw = ("|showteam|p1|Gardevoir||||||]\n"
+               "|showteam|p1|Regieleki|||||Unknown||||||\n"
+               "|showteam|p2|Garchomp|||||Jolly||||||]Garchomp|||||Adamant||||||\n"
+               "|turn|1\n|showteam|p1|Gardevoir|||||Modest||||||")
+        self.assertEqual(public_sheet_natures(raw), {"p1": {}, "p2": {}})
+
+    def test_public_split_only_and_conflict(self):
+        raw = ("|split|p1\n|showteam|p1|Gardevoir|||||Modest||||||\n"
+               "|showteam|p1|Gardevoir|||||Timid||||||\n"
+               "|showteam|p2|Garchomp|||||Jolly||||||\n"
+               "|showteam|p2|Garchomp|||||Adamant||||||")
+        self.assertEqual(public_sheet_natures(raw), {"p1": {"gardevoir": "Timid"}, "p2": {}})
+
+    def test_export_never_uses_inferred_nature(self):
+        sets = [{"species": "Gardevoir", "nature": "Hardy", "moves": ["Hyper Voice"]},
+                {"species": "Regieleki", "nature": "Timid", "moves": ["Protect"]}]
+        for source in ("sheet", "paste"):
+            actual = visible_team_sets(sets, source, {"gardevoir": "Modest"})
+            self.assertEqual(actual[0]["nature"], "Modest")
+            self.assertNotIn("nature", actual[1])
+            self.assertEqual(actual[0]["source"], source)
+            self.assertNotIn("evs", actual[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
