@@ -20,13 +20,17 @@ type Battle = {
   human_to_move:boolean;actions:number[];gimmick:number[];forced_mask:number[];min_switches:number;
   own:{mons:OwnMon[];active:number[];mega_used:boolean;conds:Record<string,number>};
   opponent:{active:(RivalMon|null)[];preview:string[]};
-  field:{weather:string;terrain:string;trick_room:number};
+  field:{weather:string;weather_turns?:number;terrain:string;terrain_turns?:number;trick_room:number;gravity?:number};
+  opponent_conds?:Record<string,number>;
+  battle_log?:LogGroup[];
   history:{node:number;turn:number;pending:string}[];assisted:boolean;
   visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:PublicEvent[];parent_node?:number|null;
   trace_available?:boolean;timeline?:PublicFrame[];
 };
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
-type PublicFrame = Pick<Battle,"own"|"opponent"|"field"> & {phase:string;events:PublicEvent[]};
+type LogEntry = {frame:number;kind:string;text:string};
+type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
+type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"> & {phase:string;events:PublicEvent[]};
 type Job = {id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
@@ -44,10 +48,15 @@ function board(b:Battle):LiveBattleBoard {
     active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:Math.round(m.hp_fraction*100),status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts)};
   });
   const conditions:string[]=[];
-  if(b.field.weather&&!["None","Clear"].includes(b.field.weather))conditions.push(b.field.weather);
-  if(b.field.terrain&&!["None","Clear"].includes(b.field.terrain))conditions.push(b.field.terrain);
-  if(b.field.trick_room)conditions.push("Trick Room · "+b.field.trick_room);
-  if(b.own.conds.tailwind)conditions.push("Tailwind propio · "+b.own.conds.tailwind);
+  const timed=(label:string,turns?:number)=>label+(turns&&turns>0?" · "+turns+(turns===1?" turno":" turnos"):"");
+  const weatherNames:Record<string,string>={Sun:"Sol",Rain:"Lluvia",Sand:"Tormenta de arena",Snow:"Nieve",Hail:"Granizo",DesolateLand:"Desolate Land",PrimordialSea:"Primordial Sea",DeltaStream:"Delta Stream"};
+  if(b.field.weather&&!["None","Clear"].includes(b.field.weather))conditions.push(timed(weatherNames[b.field.weather]??b.field.weather,b.field.weather_turns));
+  if(b.field.terrain&&!["None","Clear"].includes(b.field.terrain))conditions.push(timed(b.field.terrain+" Terrain",b.field.terrain_turns));
+  if(b.field.trick_room)conditions.push(timed("Trick Room",b.field.trick_room));
+  if(b.field.gravity)conditions.push(timed("Gravity",b.field.gravity));
+  const labels:Record<string,string>={tailwind:"Tailwind",reflect:"Reflect",light_screen:"Light Screen",aurora_veil:"Aurora Veil",safeguard:"Safeguard"};
+  for(const [side,values] of [["propio",b.own.conds],["rival",b.opponent_conds??{}]] as const)
+    for(const [key,label] of Object.entries(labels))if(values[key]>0)conditions.push(timed(label+" "+side,values[key]));
   return {active,conditions,revision:b.revision};
 }
 async function request<T>(path="",data?:unknown,signal?:AbortSignal):Promise<T>{
@@ -93,6 +102,20 @@ function TeamRail({label,sheets,active,own=false}:{label:string;sheets:VisibleSe
         <div className={"absolute top-0 z-50 w-48 rounded border border-slate-600 bg-slate-950 p-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block "+(open===i?"block ":"hidden ")+(own?"left-full":"right-full")}><strong>{m.species}</strong><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</div>
       </div>;
     })}</div>
+  </div>;
+}
+function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:number}){
+  const scroll=useRef<HTMLDivElement>(null);
+  const visible=groups.map(g=>({...g,entries:g.node===node?g.entries.filter(e=>e.frame<=through):g.entries})).filter(g=>g.entries.length);
+  const count=visible.reduce((n,g)=>n+g.entries.length,0);
+  const follow=useRef(true);
+  useEffect(()=>{if(scroll.current&&follow.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[count,node]);
+  return <div ref={scroll} onScroll={()=>{const el=scroll.current;if(el)follow.current=el.scrollHeight-el.clientHeight-el.scrollTop<36;}} role="log" aria-label="Log de batalla" className="min-h-0 flex-1 overflow-y-auto rounded border border-emerald-100/10 bg-black/15 text-sm">
+    {!visible.length&&<p className="px-3 py-3 text-xs text-emerald-100/65">Aún no hay eventos registrados.</p>}
+    {visible.map(g=><section key={g.node} className="border-b border-white/10">
+      <h4 className="sticky top-0 z-10 bg-[#19372b] px-3 py-1.5 text-xs font-bold text-emerald-100">{g.node===0?"Posición inicial":g.forced?"Cambio forzado":"Turno "+g.turn}</h4>
+      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{entry.text}</p>)}</div>
+    </section>)}
   </div>;
 }
 export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams:WarRoomCorpusTeam[]}){
@@ -168,6 +191,8 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
     return()=>clearTimeout(timer);
   },[playing,frameIndex,frames,speed]);
   const animating=frames.length>0&&frameIndex<frames.length-1;
+  // Native frame ids are revision*1000+index. Reveal log entries only as the displayed frame arrives.
+  const logThrough=!battle||!display?-1:display.revision===battle.revision?Infinity:Math.floor(display.revision/1000)===battle.revision?display.revision%1000:-1;
   function skipPlayback(){setPlaying(false);if(frames.length){setFrameIndex(frames.length-1);setDisplay(frames[frames.length-1]);}}
   const visibleSets=useMemo(()=>{
     const adapt=(list:SetSheet[],source:VisibleSet["source"]):VisibleSet[]=>list.map(m=>({species:m.species,item:m.item??"",ability:m.ability??"",moves:m.moves??[],source}));
@@ -313,13 +338,13 @@ export function OpenVgcSparring({team,corpusTeams}:{team:TeamVersion;corpusTeams
         {battle.pending!=="over"&&(!battle.human_to_move||canAdvance)&&<Button className="w-full" disabled={!active||blocked||!canAdvance} onClick={()=>void command({op:"advance",revision:battle.revision,actions:battle.human_to_move?selected:null})}>{blocked?"Resolviendo…":battle.human_to_move?"Confirmar jugada":"Continuar cambio rival"}</Button>}
       </div>
       </div>
-      <aside className="flex min-h-[260px] min-w-0 flex-col justify-between rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-3 sm:p-4">
+      <aside className="flex min-h-[260px] min-w-0 flex-col gap-3 rounded-md border border-emerald-900/60 bg-gradient-to-br from-[#163329] to-[#081b14] p-3 sm:p-4 lg:relative">
         <div>
           <div className="flex items-start gap-3"><div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-emerald-700/30"><Bot className="size-9 text-emerald-100"/></div><div className="relative flex-1 rounded-lg bg-slate-100 px-3 py-3 text-sm leading-relaxed text-slate-900 shadow-sm"><strong className="block text-xs text-emerald-800">Entrenamiento · OpenVGC Fast</strong>{battle.pending==="over"?(battle.winner===0?"Victoria.":battle.winner===1?"Derrota.":"Combate terminado."):animating?"Resolviendo el turno.":battle.human_to_move?"Tu turno.":"El rival debe seleccionar un reemplazo."}</div></div>
-          <div className="mt-6 border-y border-white/10 px-1 py-2 text-xs text-emerald-100/80">{battle.node===0?"Posición inicial":"Turno "+Math.max(1,battle.turn)}{battle.assisted?" · Asistida":""}</div>
-          <p className="mt-3 text-xs text-emerald-100/55">Consejos tácticos y evaluación aún no disponibles.</p>
+          <div className="mt-3 flex items-center justify-between border-t border-white/10 px-1 pt-2"><h3 className="text-sm font-bold text-emerald-50">Log de batalla</h3>{battle.assisted&&<span className="text-[10px] text-emerald-200">Asistida</span>}</div>
         </div>
-        <div className="mt-6 space-y-3">
+        <div className="flex h-[260px] min-h-0 flex-col lg:h-0 lg:flex-1"><BattleLog groups={battle.battle_log??[]} node={battle.node} through={logThrough}/></div>
+        <div className="space-y-3">
           <details className="rounded border border-white/10 p-2 text-xs text-emerald-100/80"><summary className="cursor-pointer">Historial y reproducción</summary>
             <div className="mt-2 flex flex-wrap gap-2">
               <select aria-label="Retroceder a posición" value={battle.node} disabled={!active||blocked} className="min-w-0 rounded border border-white/10 bg-slate-950 p-1 text-xs" onChange={e=>void command({op:"rewind",node:Number(e.target.value),revision:battle.revision})}>{battle.history.map(h=><option key={h.node} value={h.node}>T{Math.max(1,h.turn)} · {h.pending==="forced"?"Cambio":"Posición"} #{h.node}</option>)}</select>
