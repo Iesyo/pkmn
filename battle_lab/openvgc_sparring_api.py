@@ -5,6 +5,7 @@ Commands are serialized by the event loop; status polling acknowledges IDs.
 """
 from pathlib import Path
 import subprocess
+import sqlite3
 import tempfile
 import uuid
 
@@ -38,14 +39,17 @@ def install_sparring_routes(app, service, snapshot, jobs):
         try:
             rows = history.list(request.teamVersionId, request.teamPaste, limit=51, offset=request.offset)
             return {"games":rows[:50], "hasMore":len(rows)>50}
-        except OSError as e:
+        except (OSError, sqlite3.Error) as e:
             raise HTTPException(503, "Historial local no disponible.") from e
 
     @app.post("/openvgc-sparring/history/{game_id}")
     async def read_history(game_id: str, request: HistoryScope):
         if len(game_id) != 32 or any(c not in "0123456789abcdef" for c in game_id):
             raise HTTPException(404, "Partida no encontrada.")
-        record = history.get(request.teamVersionId, request.teamPaste, game_id)
+        try:
+            record = history.get(request.teamVersionId, request.teamPaste, game_id)
+        except (OSError, sqlite3.Error) as e:
+            raise HTTPException(503, "Historial local no disponible.") from e
         if record is None:
             raise HTTPException(404, "Partida no encontrada en esta versión.")
         return record
