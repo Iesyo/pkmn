@@ -55,7 +55,7 @@ test("rival paste uses only declared sets and follows selected perspective",()=>
  const exports={};
  new Function("exports",js)(exports);
  const sets=[{species:"Gardevoir",item:"Gardevoirite",ability:"Trace",moves:["Hyper Voice","Protect"],source:"sheet",nature:"Modest",evs:{hp:32}},{species:"Regieleki",item:"",ability:"",moves:["Electroweb"],source:"paste"},{species:"Incineroar",source:"inferred",moves:["Fake Out"]}];
- assert.equal(exports.formatVisibleTeamPaste(sets),"Gardevoir @ Gardevoirite\nAbility: Trace\n- Hyper Voice\n- Protect\n\nRegieleki\n- Electroweb");
+ assert.equal(exports.formatVisibleTeamPaste(sets),"Gardevoir @ Gardevoirite\nAbility: Trace\nModest Nature\n- Hyper Voice\n- Protect\n\nRegieleki\n- Electroweb");
  assert.equal(exports.formatVisibleTeamPaste([]),"");
  assert.ok(code.indexOf("<Curve r={r} selected={turn}")<code.indexOf("<RivalPaste key={other} r={r} side={other}/>"));
  assert.ok(code.indexOf("<RivalPaste key={other} r={r} side={other}/>")<code.indexOf(">Log del turno</summary>"));
@@ -68,7 +68,7 @@ test("rival paste uses only declared sets and follows selected perspective",()=>
  assert.ok(code.includes('rosterSpecies={r.species}')&&code.includes('function observedHp('));
  assert.ok(code.includes('copyState==="manual"&&<>'));
  assert.ok(code.includes('title="Objeto"')&&code.includes('title="Habilidad"'));
- assert.ok(code.includes('set.nature&&')&&code.includes('set.moves??[]'));
+ assert.ok(code.includes('set.nature||"Naturaleza —"')&&code.includes('set.moves??[]'));
 
 });
 
