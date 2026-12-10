@@ -10,7 +10,7 @@ import { buildReplayPlayback, type PlaybackMon, type PlaybackBoard } from "@/lib
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet"};
 const speciesKey=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
-function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean}) {
+function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield, duration=420, selectable=false, onSelect }: {mon?:PlaybackMon;motion?:string;step:number;near:boolean;sets?:VisibleSet[];slot:string;action?:string;shield:boolean;duration?:number;selectable?:boolean;onSelect?:()=>void}) {
   const sprite=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!sprite.current||!motion||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
@@ -24,15 +24,15 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield }: {
       status:[{filter:"brightness(1)"},{filter:"brightness(1.45)"},{filter:"brightness(1)"}],
     };
     if(!effects[motion])return;
-    const animation=sprite.current.animate(effects[motion],{duration:420,easing:"ease-out"});
+    const animation=sprite.current.animate(effects[motion],{duration,easing:"ease-out"});
     return ()=>animation.cancel();
-  },[step,motion,near]);
+  },[step,motion,near,duration]);
   if(!mon)return <div className="grid h-40 place-items-center text-xs text-slate-400">—</div>;
   const hp=mon.hp;
   const matches=sets?.filter(x=>speciesKey(x.species)===speciesKey(mon.species))??[];
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
-  return <div className="group relative min-w-0 text-center">
+  return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
     <div data-replay-slot={slot} className="relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center">
       <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><Image src={getSpriteUrl(mon.species)} alt={mon.species} width={168} height={168} unoptimized className="h-[clamp(96px,18vh,176px)] w-auto object-contain [image-rendering:pixelated]"/></div>
       {action&&<div className="pointer-events-none absolute left-1/2 top-0 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 rounded-md border border-slate-500/25 bg-white/95 px-2 py-1 text-center text-xs font-bold leading-tight text-slate-800 shadow-sm" aria-label={mon.species+" · "+action}>{motion==="switch"&&<ArrowLeftRight className="size-3 shrink-0"/>}{action}</div>}
@@ -40,15 +40,15 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, shield }: {
       {boosts.length>0&&<div className="absolute right-1 top-3 flex max-w-[40%] flex-wrap justify-end gap-1">{boosts.map(([stat,value])=><span key={stat} className={"rounded border border-current/20 bg-white/90 px-1 text-[10px] font-bold "+(value<0?"text-orange-700":"text-green-700")}>{value>0?"+":""}{value} {stat}</span>)}</div>}
       {mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
     </div>
-    <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="text-xs font-bold text-slate-700">{hp==null?"—":hp+"%"}</span></div>
-    <div tabIndex={0} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")} className="absolute inset-0 outline-none">
-      <div className="pointer-events-none absolute bottom-full left-1/2 z-20 hidden w-56 -translate-x-1/2 rounded-md border border-slate-300 bg-[#f6f7f0] p-2 text-left text-xs text-slate-700 shadow-lg group-hover:block group-focus-within:block">
+    <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>
+    <div tabIndex={0} role={selectable?"button":undefined} onClick={selectable?onSelect:undefined} onKeyDown={e=>{if(selectable&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onSelect?.();}}} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")+(selectable?" · seleccionar objetivo":"")} className="absolute inset-0 outline-none">
+      <div className={"pointer-events-none absolute left-1/2 z-50 hidden w-60 -translate-x-1/2 rounded-md border border-slate-300 bg-[#f6f7f0] p-3 text-left text-xs text-slate-700 shadow-xl group-hover:block group-focus-within:block "+(near?"bottom-full":"top-full")}>
         <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {sheet.ability||"—"}</p><p>Objeto: {sheet.item||"—"}</p><div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map(m=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}
       </div>
     </div>
   </div>;
 }
-export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>};
+export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
 export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
@@ -74,7 +74,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const frame=index>0?scene.frames[index-1]:undefined;
   const active=frame?.active??scene.start;
   const previous=index>1?scene.frames[index-2]:undefined;
-  const attack=frame?.kind==="move"?frame:frame?.label==="Bloqueado"&&previous?.kind==="move"&&previous.targets?.includes(frame.actor??"")?previous:undefined;
+  const attack=live?.attack??(frame?.kind==="move"?frame:frame?.label==="Bloqueado"&&previous?.kind==="move"&&previous.targets?.includes(frame.actor??"")?previous:undefined);
   const arrows=(attack?.targets??[]).flatMap(target=>{
     const from=geometry.slots[attack?.actor??""],to=geometry.slots[target];
     if(!from||!to)return [];
@@ -87,7 +87,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     const head=Math.min(18,(length-2*inset)*.45),halfWidth=head*.58;
     const x2=tipX-ux*head,y2=tipY-uy*head;
     const points=tipX+","+tipY+" "+(x2-uy*halfWidth)+","+(y2+ux*halfWidth)+" "+(x2+uy*halfWidth)+","+(y2-ux*halfWidth);
-    const color=attack?.actor?.slice(0,2)===target.slice(0,2)?"#1556a0":"#9b263c";
+    const color=live?(attack?.actor?.startsWith(side)?"#1556a0":"#9b263c"):(attack?.actor?.slice(0,2)===target.slice(0,2)?"#1556a0":"#9b263c");
     return [{target,x1,y1,x2,y2,points,color}];
   });
   const other=side==="p1"?"p2":"p1";
@@ -96,7 +96,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   function row(s:Side,near:boolean){
     return <div className={"relative mx-auto w-[63%] max-w-[620px] "+(near?"mr-[23%]":"ml-[23%]")}>
       <div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>
-      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined} shield={frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near}/>;})}</div>
+      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} shield={frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
     </div>;
   }
   function jump(n:number){setPlaying(false);setStep(n);}
@@ -113,7 +113,8 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
         </g>)}
       </svg>}
       {allowPlayback&&<div className="absolute bottom-2 right-2 z-10 max-w-[45%] rounded-md border border-[#c8d2c2] bg-[#f3f6ef]/95 text-[11px] shadow-sm"><button type="button" onClick={()=>setShowOrder(v=>!v)} className="flex w-full items-center gap-2 px-2 py-1 font-semibold">{showOrder?"▾":"▸"} Orden real <span className="ml-auto">{order.length}</span></button>{showOrder&&<div className="max-h-32 overflow-y-auto border-t border-[#c8d2c2] px-2 py-1">{order.map((f,i)=><p key={i} className="py-0.5">{i+1}. {f.text}{f.target&&f.active[f.target]?" → "+f.active[f.target].species:""}</p>)}</div>}</div>}
-      <div aria-live="polite" className="sr-only">{frame?.text??("T"+turn+" · Antes")}</div>
+      <div aria-live="polite" className="sr-only">{live?.caption??frame?.text??("T"+turn+" · Antes")}</div>
+      {live?.caption&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{live.caption}</div>}
       {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
     </div>
     {!live&&<div className="flex flex-wrap items-center justify-center gap-1 pt-2 text-xs" aria-label="Controles de reproducción">
