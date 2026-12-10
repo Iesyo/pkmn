@@ -60,6 +60,26 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(paste_key("A\r\nB"),paste_key("A\nB"))
         self.assertNotEqual(paste_key("A\nB"),paste_key("B\nA"))
 
+    def test_team_history_groups_versions_drafts_and_legacy(self):
+        own = [{"species":"Gardevoir"}]
+        rival = [{"species":"Heatran"}]
+        for item in (dict(record("a","v1"), team_id="group", is_draft=False),
+                     dict(record("b","v2","Edited"), team_id="group", is_draft=True),
+                     dict(record("c","v1","Draft")),
+                     dict(record("d","v2","Saved")),
+                     dict(record("e","v1"), team_id="other", is_draft=False),
+                     record("f","unrelated")):
+            self.db.save(dict(item, visible_sheets={"p1":own,"p2":rival}))
+        scope = ["v1","v2"]
+        saved = [{"id":"v1","paste":"Gardevoir"},{"id":"v2","paste":"Saved"}]
+        rows = self.db.team_history("group",scope,saved)
+        self.assertEqual({r["id"] for r in rows},{"a","b","c","d"})
+        self.assertEqual({r["id"]:r["is_draft"] for r in rows},{"a":False,"b":True,"c":True,"d":False})
+        self.assertTrue(all(r["own_species"]==["Gardevoir"] and r["rival_species"]==["Heatran"] for r in rows))
+        self.assertEqual(self.db.team_history("group",scope,saved,game_id="c")["id"],"c")
+        self.assertIsNone(self.db.team_history("group",scope,saved,game_id="e"))
+        self.assertEqual(len(self.db.team_history("group",scope,saved,limit=1)),1)
+
     def test_completion_metadata_and_no_secret_seed(self):
         class Session:
             def export_public_replay(self, evaluations):
