@@ -89,11 +89,12 @@ class HistoryStore:
         for (payload,) in rows:
             r = json.loads(payload)
             draft = r.get("is_draft")
-            if draft is None:
+            inferred = draft is None
+            if inferred:
                 draft = known.get(r["team_version_id"]) != paste_key(r["own_paste"])
             sheets = r.get("visible_sheets", {})
             result.append({**{k:r[k] for k in ("id","played_at","rival_label","result","turns","assisted")},
-                           "team_version_label":r.get("team_version_label",""), "is_draft":draft,
+                           "team_version_label":r.get("team_version_label",""), "is_draft":draft, "draft_inferred":inferred,
                            "own_species":[m["species"] for m in sheets.get("p1", [])],
                            "rival_species":[m["species"] for m in sheets.get("p2", [])]})
         return result
