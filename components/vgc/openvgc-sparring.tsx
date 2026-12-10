@@ -101,13 +101,14 @@ export function OpenVgcSparring({team}:{team:TeamVersion}){
         setJob(next);
         if(next.phase==="error")setError(next.message??"Error de OpenVGC.");
         if(next.commandId)setPending(p=>p===next.commandId?"":p);
+        if(next.phase!=="queued"&&next.phase!=="running")setPending("");
         if(next.phase==="queued"||next.phase==="running")timer=setTimeout(poll,180);
       }catch(e){if(!controller.signal.aborted){setError(e instanceof Error?e.message:String(e));timer=setTimeout(poll,1500);}}
     }
     void poll();return()=>{controller.abort();clearTimeout(timer);};
   },[id]);
   useEffect(()=>{setActions([null,null]);},[battle?.revision]);
-  const active=job?.phase==="queued"||job?.phase==="running";
+  const active=Boolean(id&&!job)||job?.phase==="queued"||job?.phase==="running";
   const blocked=busy||Boolean(pending)||Boolean(job?.pendingCommandId);
   async function launch(){
     if(lock.current)return;lock.current=true;setBusy(true);setError("");
@@ -129,7 +130,7 @@ export function OpenVgcSparring({team}:{team:TeamVersion}){
     catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{lock.current=false;setBusy(false);}
   }
-  function select(slot:number,a:number,mega=0){setActions(old=>old.map((x,i)=>i===slot?[a,mega]:x));}
+  function select(slot:number,a:number,mega=0){setActions(old=>old.map((x,i):Action|null=>i===slot?[a,mega]:x));}
   const canAdvance=!!battle&&(!battle.human_to_move||(actions.every(Boolean)&&!(
     actions[0]&&actions[1]&&actions[0][0]>=16&&actions[0][0]<20&&actions[0][0]===actions[1][0]
   )&&!(actions[0]?.[1]&&actions[1]?.[1])));
