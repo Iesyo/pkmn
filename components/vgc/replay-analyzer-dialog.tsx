@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { buildReplayPlayback, projectReplayRoster } from "@/lib/replay-playback.mjs";
 import { PositionEvaluationBar, ReplayTurnScene, ReplaySprite, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { Brain, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,18 +32,41 @@ export function formatVisibleTeamPaste(sets:VisibleSet[]){
     ...(set.moves??[]).filter(move=>move?.trim()).map(move=>"- "+move.trim()),
   ].join("\n")).join("\n\n");
 }
-function RivalPaste({r,side}:{r:Report;side:Side}){
+function RivalPaste({r,side,turn}:{r:Report;side:Side;turn:number}){
   const [copyState,setCopyState]=useState<"idle"|"copied"|"manual">("idle");
-  const sets=(r.visible_sets?.[side]??[]).filter(set=>set.source==="sheet"||set.source==="paste");
+  const sets=(r.visible_sets?.[side]??[]).filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim());
+  const playback=useMemo(()=>buildReplayPlayback(r.playback_log??""),[r.playback_log]);
+  const start=playback[turn];
+  const roster=projectReplayRoster(sets.map(set=>set.species),side,start?.roster,start?.start??{});
   const paste=formatVisibleTeamPaste(sets);
   const source=sets.some(set=>set.source==="paste")?"Paste aportado · datos visibles":"Hoja abierta de Showdown";
   return <details className="border-t border-white/10 py-2 text-xs">
     <summary className="cursor-pointer font-medium text-slate-200">Paste del equipo rival {paste&&<span className="ml-1 font-normal text-slate-400">· {sets.filter(set=>set.species?.trim()).length}/6</span>}</summary>
     <div className="mt-2 space-y-2">
       {paste?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-400">{source} · {r.replay.players[side]}</span><Button type="button" size="sm" variant="outline" className="h-7" onClick={async()=>{try{await navigator.clipboard.writeText(paste);setCopyState("copied");}catch{setCopyState("manual");}}}>{copyState==="copied"?"Copiado":"Copiar paste"}</Button></div>
-      <p className="text-[10px] text-slate-400">Solo datos declarados. No incluye SP, naturalezas ni otros valores no conservados; no es un paste completo para simulación.</p>
-      <Textarea readOnly value={paste} aria-label="Paste visible del rival" spellCheck={false} onFocus={e=>e.currentTarget.select()} className="h-52 resize-y border-white/10 bg-slate-950 font-mono text-[11px] leading-relaxed"/>
-      {copyState==="manual"&&<p role="status" className="text-slate-400">Selecciona el texto y cópialo manualmente.</p>}</>:<p className="text-slate-400">No hay hoja abierta ni paste aportado para este equipo en el análisis. No se muestran sets inferidos.</p>}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,100px),1fr))] gap-1.5" aria-label="Sets declarados del rival">
+        {sets.map((set,i)=>{
+          const mon=roster[i], hp=mon?.hp??null, isActive=mon?.active===true;
+          return <article key={set.species+":"+i} className={"min-w-0 overflow-hidden rounded border p-1.5 text-[10px] leading-[1.35] "+(isActive?"border-emerald-500/30 bg-emerald-950/45":hp===0?"border-slate-600/40 bg-slate-900/60":"border-slate-600/45 bg-[#19272f]")}>
+            <div className="flex flex-col items-center gap-0.5 pb-1 text-center">
+              <ReplaySprite key={mon?.species??set.species} species={mon?.species??set.species} width={40} height={40} className={"size-10 object-contain "+(hp===0?"grayscale opacity-40":"")}/>
+              <strong className="w-full break-words text-[11px] text-slate-100">{set.species}</strong>
+              <span title="PS observados al inicio del turno" className={"font-mono tabular-nums "+(hp===0?"text-rose-300":hp!=null?"text-emerald-300":"text-slate-400")}>{hp===null?"—":hp===0?"KO":hp+"%"}</span>
+            </div>
+            <div className="space-y-0.5 border-t border-white/10 py-1">
+              <p className="break-words text-amber-200" title="Objeto">{set.item||"—"}</p>
+              <p className="break-words text-cyan-200" title="Habilidad">{set.ability||"—"}</p>
+              {set.nature&&<p className="break-words text-slate-300" title="Naturaleza">{set.nature}</p>}
+            </div>
+            <div className="space-y-0.5 border-t border-white/10 pt-1 text-slate-100">
+              {(set.moves??[]).filter(move=>move?.trim()).map((move,j)=><p key={j} className="break-words">{move}</p>)}
+              {!set.moves?.some(move=>move?.trim())&&<p className="text-slate-400">—</p>}
+            </div>
+          </article>;
+        })}
+      </div>
+      <p className="text-[10px] text-slate-400">PS al inicio del turno. Solo datos declarados; el paste no incluye SP ni valores no conservados.</p>
+      {copyState==="manual"&&<><p role="status" className="text-slate-400">Selecciona el texto y cópialo manualmente.</p><Textarea readOnly value={paste} aria-label="Paste visible del rival" spellCheck={false} onFocus={e=>e.currentTarget.select()} className="h-32 resize-y border-white/10 bg-slate-950 font-mono text-[11px] leading-relaxed"/></>}</>:<p className="text-slate-400">No hay hoja abierta ni paste aportado para este equipo en el análisis. No se muestran sets inferidos.</p>}
     </div>
   </details>;
 }
@@ -183,7 +207,7 @@ function ReplayReport({job}:{job:Job}){
       </main>
       <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
         <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
-        <RivalPaste key={other} r={r} side={other}/>
+        <RivalPaste key={other} r={r} side={other} turn={turn}/>
         {!hidden&&<>
           <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Log del turno</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto text-slate-400">{events.map((e,j)=><p key={j}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}</div></details>
           <div className="space-y-2"><strong className="text-sm">{r.replay.players[side]}</strong>
