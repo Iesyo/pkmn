@@ -31,28 +31,6 @@ function Meter({title,value}:{title:string;value:number|undefined}){return <div>
 function replayTurns(r:Report){
   return [...new Set([...r.turns.map(t=>t.turn),...(r.narration?.turns??[]).map(t=>t.turn)])].filter(t=>t>0).sort((a,b)=>a-b);
 }
-function TurnHp({r,turn}:{r:Report;turn:number}){
-  const snapshot=r.narration?.turns.find(t=>t.turn===turn);
-  const me=r.narration?.me;
-  if(!snapshot||!me)return <section className={box}><h3 className="font-bold text-white">PS al finalizar el turno</h3><p className="mt-1 text-xs text-slate-400">No hay una lectura de PS para este turno.</p></section>;
-  const sides:[Side,HpRow[]][]=[["p1",me==="p1"?snapshot.ours??[]:snapshot.theirs??[]],["p2",me==="p2"?snapshot.ours??[]:snapshot.theirs??[]]];
-  return <section className={box+" space-y-3"}>
-    <div><h3 className="font-bold text-white">PS al finalizar el turno {turn}</h3><p className="mt-1 text-xs text-slate-400">Últimos PS observados en el log de Showdown. Incluye Pokémon revelados, en reserva o debilitados; no asigna PS a los que aún no han aparecido.</p></div>
-    <div className="grid gap-3 md:grid-cols-2">{sides.map(([side,rows])=><div key={side} className="space-y-1.5">
-      <h4 className={"text-xs font-bold "+(side==="p1"?"text-emerald-300":"text-rose-300")}>{r.replay.players[side]??side}</h4>
-      {rows.filter((row):row is HpRow=>Array.isArray(row)&&typeof row[0]==="string"&&typeof row[1]==="number"&&Number.isFinite(row[1])&&row[1]>=0&&row[1]<=100).map(([name,hp],i)=>{
-        const bar=hp>50?"bg-emerald-400":hp>20?"bg-amber-400":"bg-rose-400";
-        return <div key={name+":"+i} className={"flex min-h-10 items-center gap-2 rounded-lg border px-2 py-1 "+(side==="p1"?"border-emerald-300/10 bg-emerald-400/[0.06]":"border-rose-300/10 bg-rose-400/[0.06]")}>
-          <Image src={getSpriteUrl(name)} alt="" width={30} height={30} unoptimized className={"size-8 shrink-0 object-contain "+(hp===0?"opacity-40 grayscale":"")}/>
-          <span title={name} className={"min-w-0 flex-1 truncate text-xs font-semibold "+(hp===0?"text-slate-500":"text-slate-200")}>{name}</span>
-          <div className="h-2 w-[28%] shrink-0 overflow-hidden rounded-full bg-white/10" role="meter" aria-label={name+" PS"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={hp}><div className={"h-full rounded-full "+bar} style={{width:hp+"%"}}/></div>
-          <span className="w-14 shrink-0 text-right font-mono text-xs tabular-nums text-slate-200">{hp===0?"0% · KO":hp+"%"}</span>
-        </div>;
-      })}
-      {!rows.length&&<p className="text-xs text-slate-500">Sin PS observados.</p>}
-    </div>)}</div>
-  </section>
-}
 type Grade={label:string;cls:string;short:string};
 function grade(t:Turn|undefined,band=.05):Grade{
   const neutral={label:"Sin evaluación Search",cls:"border-slate-500/30 bg-slate-500/10 text-slate-300",short:"—"};
@@ -193,7 +171,6 @@ function ReplayReport({job}:{job:Job}){
           </div>
           <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Otras opciones</summary><div className="mt-2 space-y-2">{focus?.slots.map((s,j)=>s&&<div key={j} className="space-y-1"><strong>{s.mon}</strong>{s.top.map(([a,p])=><Meter key={a} title={a} value={p}/>)}{s.after&&<p className="text-slate-400">Condicionado a {s.after.mon}: {s.after.act}</p>}</div>)}</div></details>
           {result.mode==="search"&&focus&&<section><h3 className="text-sm font-bold">Respuestas del rival</h3><LookAhead key={side+":"+turn} t={focus} note={r.matrix_note}/></section>}
-          <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer">PS al finalizar</summary><TurnHp r={r} turn={turn}/></details>
           {result.mode==="search"&&<details className="border-b border-white/10 py-2 text-xs"><summary className="cursor-pointer">RNG y matriz completa</summary>{focus?.chance&&!focus.chance.skipped?<div className="py-2"><p>RNG: {pp(focus.chance.dice)} · Decisiones: {pp(focus.chance.choices)}</p>{focus.chance.rolls?.map((x,j)=><p key={j}>{x.who} · {x.move} · {x.came} · {pp(x.effect)}</p>)}</div>:<p className="py-2 text-slate-400">Sin estimación disponible.</p>}{focus&&<MatrixView key={side+":"+turn} t={focus} note={r.matrix_note}/>}</details>}
         </>}
       </aside>
