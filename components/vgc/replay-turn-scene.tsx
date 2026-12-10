@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteUrl } from "@/lib/pokemon-data";
-import { buildReplayPlayback, projectReplayRoster, type ReplayRosterCard, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { buildReplayPlayback, projectReplayRoster, type ReplayRosterCard, type PlaybackEffect, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";nature?:string;hp?:number;max_hp?:number;pp?:number[]};
@@ -76,6 +76,21 @@ export function PositionEvaluationBar({score,className="",label="Valor estimado 
   </div>;
 }
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;outcomes?:Record<string,{text:string;tone:"damage"|"critical"|"heal"|"neutral"}[]>;shields?:string[];attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
+const effectLabels:Record<string,string>={sunnyday:"Sol",raindance:"Lluvia",sandstorm:"Arena",snow:"Nieve",hail:"Granizo",trickroom:"Trick Room",reflect:"Reflect",lightscreen:"Light Screen",auroraveil:"Aurora Veil",tailwind:"Tailwind",electricterrain:"Campo eléctrico",grassyterrain:"Campo de hierba",mistyterrain:"Campo de niebla",psychicterrain:"Campo psíquico",gravity:"Gravedad"};
+function ReplayEffectBar({effects,conditions,side}:{effects:PlaybackEffect[];conditions:string[];side:Side}){
+  const key=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const fallback=conditions.filter(name=>!effects.some(e=>key(e.name)===key(name)));
+  if(!effects.length&&!fallback.length)return null;
+  return <div className="relative z-10 flex flex-wrap items-center gap-1 pb-1 text-xs" aria-label="Efectos activos del campo">
+    {effects.map(e=>{
+      const scoped=e.scope==="p1"||e.scope==="p2",own=e.scope===side;
+      const name=effectLabels[key(e.name)]??e.name;
+      const remaining=e.remainingMax==null?null:e.remainingMin===e.remainingMax?String(e.remainingMax):e.remainingMin+"–"+e.remainingMax;
+      return <span key={e.scope+":"+e.name} title={remaining==null?"Duración no confirmada; activo según el replay":"Turnos restantes estimados, incluido el turno actual; rango si puede haber extensión"} className={"inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-semibold "+(scoped?(own?"border-emerald-600/40 bg-emerald-50 text-emerald-900":"border-rose-600/40 bg-rose-50 text-rose-900"):"border-[#a5b49a] bg-[#f4f6ef] text-slate-800")}>{scoped&&(own?"Tú · ":"Rival · ")}{name}{remaining!=null&&<b className="rounded bg-slate-800/10 px-1 font-mono tabular-nums">{remaining}t</b>}</span>;
+    })}
+    {fallback.map(name=><span key={name} className="rounded border border-[#a5b49a] bg-[#f4f6ef] px-1.5 py-0.5 font-semibold">{effectLabels[key(name)]??name}</span>)}
+  </div>;
+}
 function ReplayTeamRail({label,cards}:{label:string;cards:ReplayRosterCard[]}){
   return <section aria-label={label+" · PS del equipo"} className="rounded-md bg-[#b8c6ac]/65 p-1.5 text-slate-800">
     <p className="mb-1 truncate text-center text-[10px] font-bold" title={label}>{label}</p>
@@ -134,6 +149,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   });
   const other=side==="p1"?"p2":"p1";
   const conditions=frame?.conditions??scene.conditions;
+  const replayEffects=frame?.effects??data[turn]?.effects??[];
   const showdown=!!live&&!!liveTeams;
   const replayRoster=frame?.roster??data[turn]?.roster;
   const replayTeams=!live&&rosterSpecies?{
@@ -148,13 +164,14 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   function row(s:Side,near:boolean){
     return <div className={showdown?("relative w-[68%] ml-[16%]"):("relative mx-auto w-[63%] max-w-[620px] "+(live?(near?"mr-[23%]":"ml-[23%]"):(near?"-left-[4%]":"left-[4%]")))}>
       {!showdown&&<div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>}
-      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} outcomes={live?.outcomes?.[slot]} shield={live?.shields?.includes(slot)??frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} showdown={showdown} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
+      <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} outcomes={live?.outcomes?.[slot]??(frame?.slotOutcomes?.[slot]??(frame?.actor===slot?frame.outcomes:undefined))?.filter(o=>frame?.actor!==slot||o.text!==frame.label)} shield={live?.shields?.includes(slot)??frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} showdown={showdown} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
     </div>;
   }
   function jump(n:number){setPlaying(false);setStep(n);}
   return <div className="space-y-1">
     <div ref={fieldRef} className={showdown?"relative isolate min-h-[clamp(340px,53vh,510px)] overflow-visible rounded-sm border border-white/25 px-1 py-2 text-slate-800":"relative min-h-[clamp(390px,55vh,590px)] overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800"} style={{backgroundColor:showdown?fieldTint:undefined,backgroundImage:showdown?(trickRoom?"linear-gradient(90deg,#ffffff65 2px,transparent 2px),linear-gradient(0deg,#ffffff65 2px,transparent 2px),linear-gradient(170deg,#ffffff60,transparent 55%,#32594435)":"radial-gradient(ellipse at 70% 12%,#ffffff70,transparent 52%),linear-gradient(170deg,#386e5830,transparent 50%,#ffffff50)"):live?"linear-gradient(160deg,#b9d5bd,#e7edc9 65%,#a5c6a0)":"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:showdown?(trickRoom?"36px 36px,36px 36px,cover":"cover"):live?"cover":"13px 13px"}}>
-      <div className={showdown?"absolute left-[17%] top-2 z-10 flex max-w-[40%] flex-wrap items-start gap-0.5":"absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1"}>{showdown&&<div className="w-full"><span className="inline-block rounded border border-slate-700/30 bg-white/60 px-2 py-0.5 text-sm font-bold">Turno {turn}</span></div>}{conditions.map(x=><span key={x} className={"rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 font-semibold "+(showdown?"text-[10px]":"text-xs")}>{x}</span>)}</div>
+      {!live&&<ReplayEffectBar effects={replayEffects} conditions={conditions} side={side}/>}
+      {live&&<div className={showdown?"absolute left-[17%] top-2 z-10 flex max-w-[40%] flex-wrap items-start gap-0.5":"absolute left-2 top-2 z-10 flex max-w-[42%] flex-col items-start gap-1"}>{showdown&&<div className="w-full"><span className="inline-block rounded border border-slate-700/30 bg-white/60 px-2 py-0.5 text-sm font-bold">Turno {turn}</span></div>}{conditions.map(x=><span key={x} className={"rounded-sm border border-[#c8d2c2] bg-[#f4f6ef]/95 px-1.5 py-0.5 font-semibold "+(showdown?"text-[10px]":"text-xs")}>{x}</span>)}</div>}
       {showdown&&<><div className="absolute bottom-12 left-0 z-[5] w-[15%]">{liveTeams?.own}</div><div className="absolute bottom-12 right-0 z-[5] w-[15%]">{liveTeams?.rival}</div></>}
       {replayTeams&&inlineRoster&&<><div className="absolute bottom-12 left-[1%] z-[5] w-[13%]">{replayTeams.own}</div><div className="absolute bottom-12 right-[1%] z-[5] w-[13%]">{replayTeams.rival}</div></>}
       <div className={showdown?"flex min-h-[clamp(322px,51vh,490px)] flex-col justify-between gap-3 pb-10 pt-10":"flex min-h-[clamp(360px,51vh,560px)] flex-col justify-between gap-5 pb-7 pt-4"}>{row(other,false)}{row(side,true)}</div>
