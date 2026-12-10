@@ -1325,7 +1325,7 @@ export function WarRoom({ groups, initialTeam, onOpenBuilder }: { groups: TeamGr
         </div>
       ) : null}
 
-      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} corpusTeams={resources?.corpus.teams ?? []} /></div> : null}
+      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} group={groups.find(g=>g.versions.some(v=>v.id===workingTeam.id))??groups.find(g=>g.id===workingTeam.teamId)} snapshot={resources?.snapshot??null} corpusTeams={resources?.corpus.teams ?? []} /></div> : null}
       {legacyReady && resources && workingTeam && mode === "sparring" ? <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-xs text-slate-400">Sparring clásico (Showdown)</summary><WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /></details> : null}
     </div>
   );
