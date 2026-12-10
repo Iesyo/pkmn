@@ -76,7 +76,8 @@ export function PositionEvaluationBar({score,className="",label="Valor estimado 
   </div>;
 }
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;outcomes?:Record<string,{text:string;tone:"damage"|"critical"|"heal"|"neutral"}[]>;shields?:string[];attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode}}){
+type ReplayTurnControls = {previous:ReactNode;indicator:ReactNode;next:ReactNode};
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
@@ -96,7 +97,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),(step>0&&scene?.frames[step-1]?.kind==="move"?1150:750)/speed);
     return ()=>window.clearTimeout(id);
   },[allowPlayback,playing,step,count,speed,scene]);
-  if(!scene)return <div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>;
+  if(!scene)return <div className="space-y-2"><div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>{turnControls&&<div className="flex flex-wrap items-center justify-center gap-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}</div>;
   const index=allowPlayback?Math.min(step,count):0;
   const frame=index>0?scene.frames[index-1]:undefined;
   const active=frame?.active??scene.start;
@@ -125,7 +126,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const fieldTint=/psychic/i.test(terrain)?"#d8a8cf":/electric/i.test(terrain)?"#e6db91":/misty/i.test(terrain)?"#d9bfdc":/grassy/i.test(terrain)?"#a5c89b":"#a5c7a5";
   const order=scene.frames.filter(f=>f.kind==="move"||f.kind==="switch");
   function row(s:Side,near:boolean){
-    return <div className={showdown?("relative w-[68%] ml-[16%]"):("relative mx-auto w-[63%] max-w-[620px] "+(near?"mr-[23%]":"ml-[23%]"))}>
+    return <div className={showdown?("relative w-[68%] ml-[16%]"):("relative mx-auto w-[63%] max-w-[620px] "+(live?(near?"mr-[23%]":"ml-[23%]"):(near?"-left-[4%]":"left-[4%]")))}>
       {!showdown&&<div className="absolute inset-x-0 bottom-6 h-[36%] rounded-[100%] bg-[#b8c6ac]/80"/>}
       <div className="relative grid grid-cols-2 gap-1">{["a","b"].map(letter=>{const slot=s+letter;return <ActiveSprite key={slot} slot={slot} mon={active[slot]} sets={visibleSets?.[s]} motion={live?.motions?.[slot]??(frame?.actor===slot?frame.kind:undefined)} action={live?.actions?.[slot]??(frame?.actor===slot?(frame.label??(frame.kind==="damage"?"Daño":frame.kind==="heal"?"Curación":frame.kind==="faint"?"KO":frame.text.split(" · ").slice(1).join(" · ")||frame.text)):attack?.actor===slot?attack.label:undefined)} outcomes={live?.outcomes?.[slot]} shield={live?.shields?.includes(slot)??frame?.protectedSlots?.includes(slot)??false} step={live?.revision??index} near={near} showdown={showdown} duration={live?.animationMs??420} selectable={live?.selectableSlots?.includes(slot)} onSelect={()=>live?.onSelectSlot?.(slot)}/>;})}</div>
     </div>;
@@ -149,7 +150,9 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       {live?.caption&&<div className="absolute inset-x-3 bottom-2 z-10 rounded-md bg-slate-900/85 px-3 py-2 text-sm font-semibold text-white">{live.caption}</div>}
       {frame&&!frame.actor&&<div className="absolute top-2 left-1/2 z-10 max-w-[48%] -translate-x-1/2 rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium">{frame.text}</div>}
     </div>
-    {!live&&<div className="flex flex-wrap items-center justify-center gap-1 pt-2 text-xs" aria-label="Controles de reproducción">
+    {!live&&<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-2 text-xs" aria-label="Controles del replay">
+      {turnControls?.previous}
+      <div className="flex flex-wrap items-center justify-center gap-1" aria-label="Controles de reproducción">
       <Button type="button" variant="outline" size="sm" disabled={index===0} onClick={()=>jump(0)}>Antes</Button>
       <Button type="button" variant="ghost" size="sm" aria-label="Evento anterior" title="Evento anterior" disabled={!allowPlayback||index===0} onClick={()=>jump(Math.max(0,index-1))}><StepBack className="size-4"/></Button>
       <Button type="button" size="sm" aria-label={playing?"Pausar":"Reproducir"} disabled={!allowPlayback||count===0} onClick={()=>{if(index>=count)setStep(0);setPlaying(p=>!p);}}>{playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
@@ -157,6 +160,9 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       <Button type="button" variant="outline" size="sm" disabled={!allowPlayback||index===count} onClick={()=>jump(count)}>Después</Button>
       <Button type="button" variant="ghost" size="sm" onClick={()=>setSpeed(s=>s===1?2:1)} aria-label="Cambiar velocidad">{speed}×</Button>
       <span className="font-mono text-slate-400">{index}/{count}</span>
+      {turnControls?.indicator}
+      </div>
+      {turnControls?.next}
     </div>}
   </div>;
 }
