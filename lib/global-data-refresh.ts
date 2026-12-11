@@ -108,7 +108,7 @@ export async function refreshAllDataSources() {
     await step("VGCPastes", async () => {
       const data = await requestJson("/api/vgcpastes-scouting");
       corpusFormats=Array.isArray(data.formats) ? data.formats.filter((id:unknown):id is string=>typeof id==="string") : [];
-      if (data.failed?.length) throw new Error("No se actualizaron: " + data.failed.join(", "));
+      if (data.failed?.length) throw new Error("No se actualizaron: " + data.failed.map((label:string)=>data.failureDetails?.[label] ?? label).join("; "));
       return data.updated + " formatos revisados";
     });
     if (corpusFormats.length) await step("Meta Corpus", async () => {
