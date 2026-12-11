@@ -596,7 +596,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
             <button type="button" title="Speed Tiers" aria-label="Speed Tiers" aria-pressed={sidePanel === "speed"} onClick={() => setSidePanel("speed")} className={cn("rounded-md p-1.5", sidePanel === "speed" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500")}><Gauge className="size-3.5" /></button>
             <button type="button" title="Type Coverage" aria-label="Type Coverage" aria-pressed={sidePanel === "coverage"} onClick={() => setSidePanel("coverage")} className={cn("rounded-md p-1.5", sidePanel === "coverage" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500")}><Shield className="size-3.5" /></button>
           </div>
-          <MetaSpeedTiers draft={calculatorLeft} speed={calculatorEffectiveStats.left?.spe ?? null} trickRoom={Boolean(calculatorField.trickRoom)} format={format} enabled={sidePanel === "speed"} />
+          <MetaSpeedTiers speed={calculatorEffectiveStats.left?.spe ?? null} trickRoom={Boolean(calculatorField.trickRoom)} format={format} enabled={sidePanel === "speed"} />
           {sidePanel === "coverage" ? <BuilderCoverage pokemon={pokemon} teraEnabled={mechanics.includes("tera")} /> : null}
         </div>
         <div className="min-w-0 space-y-4">
