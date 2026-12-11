@@ -73,3 +73,22 @@ export async function GET(request: Request) {
     return errorResponse("No pudimos cargar VGCPastes ahora. Inténtalo nuevamente.", 502);
   }
 }
+
+export async function POST() {
+  try {
+    const discovery = await discoverVgcPastesFormats({ force: true });
+    const failed: string[] = [];
+    let updated = 0;
+    for (const format of discovery.formats) {
+      try {
+        const source = await loadVgcPastesFormat(format.id, { force: !discovery.probed.includes(format.id) });
+        if (!source.teams.length) throw new Error("Formato vacío");
+        updated += 1;
+      } catch { failed.push(format.label); }
+    }
+    return Response.json({ updated, failed }, { headers: { "cache-control": "no-store" } });
+  } catch (error) {
+    console.error("Global VGCPastes refresh", error);
+    return errorResponse("No pudimos actualizar VGCPastes.", 502);
+  }
+}
