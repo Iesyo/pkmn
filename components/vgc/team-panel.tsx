@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Check, Clipboard, Database, Gauge, Layers3, Trophy } from "lucide-react";
+import { Activity, Check, Clipboard, Gauge, Layers3, Trophy } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -93,7 +93,7 @@ export function TeamPanel({
               <h2 className="text-xl font-black tracking-[-0.03em] text-white">{version.name}</h2>
               <Badge variant="outline" className={style.badge}>v{formatVersion(version)}</Badge>
               <Badge variant="outline" className="border-white/8 bg-white/3 text-slate-500">{version.format ?? DEFAULT_BATTLE_FORMAT}</Badge>
-              {version.demo ? <Badge variant="outline" className="border-white/10 bg-white/4 text-slate-500">Muestra</Badge> : <Badge variant="outline" className="border-emerald-300/15 bg-emerald-300/7 text-emerald-300"><Database className="mr-1 size-3" />SQLite</Badge>}
+              {version.demo ? <Badge variant="outline" className="border-white/10 bg-white/4 text-slate-500">Muestra</Badge> : null}
             </div>
             <p className="mt-1 text-xs text-slate-500">Versión inmutable · {version.pokemon.length} sets competitivos</p>
           </div>
