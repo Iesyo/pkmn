@@ -208,3 +208,15 @@ export async function readMetaCatalog(formatId:string) {
   const teams=rows.results.map(entry=>({...JSON.parse(entry.metadata_json) as VgcPastesTeam,featured:entry.featured===null?undefined:Boolean(entry.featured),featuredCategory:entry.featured_category??undefined}));
   return {format:{id:formatId,label:row.label,gid:row.sheet_gid},teams,featuredAvailable:Boolean(row.featured_available),fetchedAt:row.catalog_fetched_at};
 }
+
+// Read-only, bounded diagnostic of failed public inputs. Never download or
+// mutate a paste while inspecting an error.
+export async function metaCorpusParseErrors() {
+  const db=await getDatabase();
+  const rows=await db.prepare(`SELECT t.regulation_id,t.paste_hash,t.parser_version,t.error,t.parsed_at,
+    (SELECT MIN(u.url) FROM meta_paste_urls u WHERE u.paste_hash=t.paste_hash) AS url,
+    p.raw FROM meta_teams t JOIN meta_pastes p ON p.hash=t.paste_hash
+    WHERE t.status='error' ORDER BY t.regulation_id,t.paste_hash LIMIT 20`).all();
+  const count=await db.prepare("SELECT COUNT(*) AS total FROM meta_teams WHERE status='error'").first<{total:number}>();
+  return {total:count?.total??0,errors:rows.results};
+}
