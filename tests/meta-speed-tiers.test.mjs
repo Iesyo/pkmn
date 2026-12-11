@@ -56,7 +56,7 @@ test("builder edits do not trigger corpus requests and cache persists incrementa
   assert.match(route, /if \(previous != null\) entries\[url\] = previous/);
   assert.match(route, /INSERT INTO app_settings/);
   assert.match(route, /state\.index\.expiresAt <= now/);
-  assert.match(builder, /<MetaSpeedTiers draft=\{calculatorLeft\} speed=\{calculatorEffectiveStats.left\?\.spe \?\? null\} trickRoom=\{Boolean\(calculatorField.trickRoom\)\}/);
+  assert.match(builder, /<MetaSpeedTiers speed=\{calculatorEffectiveStats.left\?\.spe \?\? null\} trickRoom=\{Boolean\(calculatorField.trickRoom\)\}/);
   assert.match(builder, /<BuilderCoverage pokemon=\{pokemon\}/);
 });
 
@@ -111,4 +111,14 @@ test("the item-aware index cannot reuse v1 item-blind observations", async () =>
   assert.match(route, /value.index\?\.version !== META_SPEED_INDEX_VERSION/);
   assert.match(client, /data.version !== META_SPEED_INDEX_VERSION/);
   assert.match(client, /cachedSpeed\?\.version === META_SPEED_INDEX_VERSION/);
+});
+
+test("Speed Tiers removes the redundant selected Pokémon summary but retains the comparison row", async () => {
+  const ui = await readFile(new URL("../components/vgc/meta-speed-tiers.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(ui, /Speed de la calculadora|Naturaleza sin declarar|resolveBattleSpeciesName|parseEvs/);
+  assert.match(ui, /<span>Tu Pokémon<\/span><span>\{speed\}<\/span>/);
+  assert.match(ui, /compareSpeed\(d, speed, trickRoom\)/);
+  assert.match(ui, /Antes en TR/);
+  assert.match(ui, /Choice Scarf incluido/);
+  assert.match(ui, /speed === null/);
 });
