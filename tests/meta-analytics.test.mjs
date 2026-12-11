@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { overviewQueries,detailQueries,publicationCountQuery,publicationPageQuery } from "../lib/meta-analytics-queries.mjs";
+import { overviewQueries,detailQueries,publicationCountQuery,publicationPageQuery,filteredDetailQueries,filteredPublicationCountQuery,filteredPublicationPageQuery } from "../lib/meta-analytics-queries.mjs";
 import { META_PARSER_VERSION } from "../lib/meta-corpus-parser.mjs";
 
 const format="champions-m-d";
@@ -112,9 +112,44 @@ test("publication pages use the same cohort and base identity as presence, inclu
 test("Meta Analytics embeds the existing Scouting team browser with a local publication scope",async()=>{
   const [view,browser,scouting,server]=await Promise.all(["components/vgc/meta-analytics-view.tsx","components/vgc/vgcpastes-scouting-browser.tsx","components/vgc/scouting-view.tsx","db/meta-analytics.ts"].map(path=>readFile(new URL("../"+path,import.meta.url),"utf8")));
   assert.doesNotMatch(view,/Combinaciones publicadas/);
-  assert.match(view,/analyticsScope=\{\{regulation,cohort,species,name:selected.name\}\}/);
+  assert.match(view,/analyticsScope=\{\{regulation,cohort,species,name:selected.name,filters:filterKey\}\}/);
   assert.match(browser,/\/api\/meta-analytics\/teams\?/);
   assert.match(browser,/if\(analyticsRegulation\)return;/);
   assert.match(scouting,/<MetaAnalyticsView onImportTeam=\{onTournamentTeamImport\}/);
-  assert.match(server,/publicationPageQuery\)\.bind\(id,cohort,speciesId,pageSize,\(page-1\)\*pageSize\)/);
+  assert.match(server,/publicationPageQuery\)\.bind\(\.\.\.binds,pageSize,\(page-1\)\*pageSize\)/);
+});
+
+
+test("conditional statistics and publication pages share AND filters on the same observed set",async()=>{
+  const db=await fixture();
+  try{
+    const args=(filters,cohort="all")=>({"?1":format,"?2":cohort,"?3":"garchomp","?4":META_PARSER_VERSION,"?5":JSON.stringify(filters.map(([kind,value])=>({kind,value})))});
+    const results=(filters,cohort)=>filteredDetailQueries.map(sql=>db.prepare(sql).all(args(filters,cohort)));
+    const ids=(filters,cohort)=>db.prepare(filteredPublicationPageQuery).all({...args(filters,cohort),"?6":12,"?7":0}).map(x=>x.source_id);
+    const count=(filters,cohort)=>db.prepare(filteredPublicationCountQuery).get(args(filters,cohort)).total;
+    const cases=[
+      [[["form","garchomp"]],["b","c","d"]],
+      [[["form","garchompmega"]],["a"]],
+      [[["partner","rillaboom"]],["a","b","c","d"]],
+      [[["items","clear amulet"]],["a","b"]],
+      [[["moves","protect"],["items","clear amulet"]],["a","b"]],
+      [[["moves","protect"],["moves","earthquake"]],["a","b"]],
+      [[["spread","SP:2:32:0:0:0:32"],["natures","jolly"]],["a","b"]],
+      [[["items","clear amulet"],["abilities","sand force"]],[]],
+      [[["items",""]],[]],
+      [[["form","garchompmega"],["items","clear amulet"]],[]],
+    ];
+    for(const [filters,expected] of cases){
+      assert.deepEqual(ids(filters),expected);
+      assert.equal(count(filters),expected.length);
+      assert.equal(results(filters)[0][0].publications,expected.length);
+    }
+    assert.deepEqual(ids([["items","clear amulet"]],"featured"),["a"]);
+    const data=results([["items","clear amulet"]]);
+    assert.equal(data[0][0].sets,2);
+    assert.equal(data[3].find(x=>x.kind==="items"&&x.name==="Clear Amulet").count,2);
+    assert.equal(data[4][0].count,2);
+    assert.equal(results([["form","garchompmega"]])[0][0].sets,0);
+    assert.equal(results([["form","garchompmega"]])[1][0].id,"garchompmega");
+  }finally{db.close();}
 });
