@@ -65,6 +65,7 @@ type DamageCalculatorProps = {
   dex: ShowdownSnapshot;
   mechanics: BattleMechanic[];
   session?: DamageCalculatorSession;
+  defaultSession?: DamageCalculatorSession;
   rivalSession?: DamageCalculatorRivalSession | null;
   onSessionChange?: (session: DamageCalculatorSession) => void;
   effectiveStats?: EffectiveStatsPair;
@@ -577,10 +578,10 @@ function OutcomeList({ title, attacker, defender, outcomes }: { title: string; a
   );
 }
 
-export function DamageCalculatorView({ source, format, dex, mechanics, session: savedSession, rivalSession, onSessionChange, effectiveStats: providedEffectiveStats }: DamageCalculatorProps) {
+export function DamageCalculatorView({ source, format, dex, mechanics, session: savedSession, defaultSession, rivalSession, onSessionChange, effectiveStats: providedEffectiveStats }: DamageCalculatorProps) {
   const [localSession, setLocalSession] = useState<DamageCalculatorSession>(() => createCalculatorSession(source));
   const [autoLoadOpponentMetaOnMount] = useState(() => !savedSession?.right.set.species && !rivalSession?.right.set.species);
-  const baseSession = savedSession ?? localSession;
+  const baseSession = savedSession ?? defaultSession ?? localSession;
   const session = rivalSession ? { ...baseSession, ...rivalSession } : baseSession;
   const { left, right, field } = session;
 
