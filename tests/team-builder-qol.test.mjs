@@ -115,3 +115,12 @@ test("optimizer has no redundant draft validation or A/B comparison footer", asy
   assert.match(optimizer, /onApplySet=\{applySetSuggestion\}/);
   assert.match(optimizer, /onApplyMember=\{\(member\) => void applyMember\(member\)\}/);
 });
+
+test("calculator edits resolve the canonical species ID before updating the team", async () => {
+  const source = await readFile(builderSourceUrl, "utf8");
+  const pokemonData = await readFile(new URL("../lib/pokemon-data.ts", import.meta.url), "utf8");
+  assert.match(source, /import\s*\{[^}]*\btoId\b[^}]*\}\s*from\s*"@\/lib\/pokemon-data"/);
+  assert.match(pokemonData, /export function toId\(/);
+  assert.match(source, /if \(toId\(selected\.species\) !== toId\(next\.species\)\) resetOptimizer\(selected\.id\);\s*else setOptimizerEpoch\(current => current \+ 1\);/);
+  assert.match(source, /setPokemon\(\(current\) => current\.map\(\(set, index\) => index === selectedSlot \? \{ \.\.\.nextSession\.left\.set, id: set\.id, slot: set\.slot \} : set\)\)/);
+});
