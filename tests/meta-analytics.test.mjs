@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { overviewQueries,detailQueries } from "../lib/meta-analytics-queries.mjs";
+import { overviewQueries,detailQueries,publicationCountQuery,publicationPageQuery } from "../lib/meta-analytics-queries.mjs";
 import { META_PARSER_VERSION } from "../lib/meta-corpus-parser.mjs";
 
 const format="champions-m-d";
@@ -90,4 +90,31 @@ test("revision invalidation is scoped to affected regulations",async()=>{
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM meta_analytics_cache c JOIN meta_regulations r ON r.id=c.regulation_id WHERE c.revision=r.analytics_revision").get().n,0);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM meta_pastes").get().n,2);
   }finally{db.close();}
+});
+
+
+test("publication pages use the same cohort and base identity as presence, including roster-only entries",async()=>{
+  const db=await fixture();
+  try{
+    const count=(cohort,species)=>db.prepare(publicationCountQuery).get({"?1":format,"?2":cohort,"?3":species}).total;
+    const page=(cohort,species,offset)=>db.prepare(publicationPageQuery).all({"?1":format,"?2":cohort,"?3":species,"?4":2,"?5":offset});
+    assert.equal(count("all","garchomp"),4);
+    assert.deepEqual(page("all","garchomp",0).map(x=>x.source_id),["a","b"]);
+    assert.deepEqual(page("all","garchomp",2).map(x=>x.source_id),["c","d"]);
+    assert.equal(page("all","garchomp",2)[0].paste_url,null);
+    assert.deepEqual(page("featured","garchomp",0).map(x=>x.source_id),["a","d"]);
+    assert.equal(count("events","garchomp"),3);
+    assert.equal(count("all","missing"),0);
+    assert.equal(count("all","garchompmega"),0);
+  }finally{db.close();}
+});
+
+test("Meta Analytics embeds the existing Scouting team browser with a local publication scope",async()=>{
+  const [view,browser,scouting,server]=await Promise.all(["components/vgc/meta-analytics-view.tsx","components/vgc/vgcpastes-scouting-browser.tsx","components/vgc/scouting-view.tsx","db/meta-analytics.ts"].map(path=>readFile(new URL("../"+path,import.meta.url),"utf8")));
+  assert.doesNotMatch(view,/Combinaciones publicadas/);
+  assert.match(view,/analyticsScope=\{\{regulation,cohort,species,name:selected.name\}\}/);
+  assert.match(browser,/\/api\/meta-analytics\/teams\?/);
+  assert.match(browser,/if\(analyticsRegulation\)return;/);
+  assert.match(scouting,/<MetaAnalyticsView onImportTeam=\{onTournamentTeamImport\}/);
+  assert.match(server,/publicationPageQuery\)\.bind\(id,cohort,speciesId,pageSize,\(page-1\)\*pageSize\)/);
 });
