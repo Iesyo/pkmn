@@ -183,7 +183,7 @@ export function buildReplayTurnControls(available:number[],turn:number,onSelect:
   };
 }
 type NativeReplayControls={index:number;count:number;playing:boolean;speed:number;jump:(index:number)=>void;toggle:()=>void;toggleSpeed:()=>void};
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies,autoPlay=false,nativePlayback}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>;autoPlay?:boolean;nativePlayback?:NativeReplayControls}){
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies,autoPlay=false,nativePlayback,decisionOverlay}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>;autoPlay?:boolean;nativePlayback?:NativeReplayControls;decisionOverlay?:ReactNode}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
@@ -208,7 +208,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),(step>0&&scene?.frames[step-1]?.kind==="move"?1150:750)/speed);
     return ()=>window.clearTimeout(id);
   },[allowPlayback,playing,step,count,speed,scene]);
-  if(!scene)return <div className="space-y-2"><div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>{turnControls&&<div className="flex flex-wrap items-center justify-center gap-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}</div>;
+  if(!scene)return <div className="space-y-2"><div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>{decisionOverlay}{turnControls&&<div className="flex flex-wrap items-center justify-center gap-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}</div>;
   const index=allowPlayback?Math.min(step,count):0;
   const frame=index>0?scene.frames[index-1]:undefined;
   const active=frame?.active??scene.start;
@@ -238,6 +238,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     rival:<ReplayTeamRail label={players[other]} cards={projectReplayRoster(rosterSpecies[other]??[],other,replayRoster,active)}/>,
   }:undefined);
   const inlineRoster=geometry.width>=760;
+  const compactDecisions=!!decisionOverlay&&geometry.width<760;
   const order=scene.frames.filter(f=>f.kind==="move"||f.kind==="switch");
   function row(s:Side,near:boolean){
     return <div className={"relative mx-auto w-[63%] max-w-[620px] "+(near?"-left-[4%]":"left-[4%]")}>
@@ -251,13 +252,14 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const showPlayback=!live||!!nativePlayback;
   const playbackButtonClass="size-8 shrink-0 border-slate-500/20 bg-white/30 p-0 text-slate-700 hover:bg-white/90 hover:text-slate-900 disabled:opacity-30";
   return <div className="min-w-0 space-y-1">
-    <div ref={fieldRef} className="relative isolate h-[clamp(460px,60vh,650px)] w-full min-w-0 overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px"}}>
+    <div ref={fieldRef} className="relative isolate h-[clamp(460px,60vh,650px)] w-full min-w-0 overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px",height:compactDecisions?"clamp(612px, calc(60vh + 152px), 802px)":undefined}}>
       <ReplayFieldEffects effects={replayEffects} conditions={conditions} previousEffects={live?priorLiveEffects:previous?.effects??data[turn]?.effects??[]} previousConditions={live?[]:previous?.conditions??scene.conditions} side={side} eventIndex={live?.revision??index}/>
       <ReplayEffectBar effects={replayEffects} conditions={conditions} side={side} live={!!live}/>
+      {decisionOverlay&&<div className={"absolute left-2 top-10 z-[9] overflow-y-auto rounded-md [scrollbar-width:thin] "+(compactDecisions?"right-2 max-h-[142px]":"w-[28%] max-w-[320px] max-h-[48%]")}>{decisionOverlay}</div>}
       {live&&!nativePlayback&&<div className="absolute left-2 top-10 z-10 rounded border border-slate-700/30 bg-white/60 px-2 py-0.5 text-sm font-bold">Turno {turn}</div>}
 
       {replayTeams&&inlineRoster&&<><div className="absolute bottom-12 left-[1%] z-[5] w-[13%]">{replayTeams.own}</div><div className="absolute bottom-12 right-[1%] z-[5] w-[13%]">{replayTeams.rival}</div></>}
-      <div className="relative flex h-full min-h-0 flex-col justify-between gap-2 pb-12 pt-10">{row(other,false)}{row(side,true)}</div>
+      <div className={"relative flex h-full min-h-0 flex-col justify-between gap-2 pb-12 "+(compactDecisions?"pt-[192px]":"pt-10")}>{row(other,false)}{row(side,true)}</div>
       {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
         {arrows.map(a=><g key={a.target}>
           <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="#ffffff" strokeWidth={9} strokeLinecap="round"/>
@@ -269,7 +271,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       {showPlayback&&<div className="absolute bottom-2 left-1/2 z-[11] flex max-w-[calc(100%-12px)] -translate-x-1/2 items-center justify-center gap-0.5 rounded-lg border border-slate-500/20 bg-white/45 p-1 text-slate-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white/85 focus-within:bg-white/85" aria-label="Reproducción del turno">
         <Button type="button" variant="outline" size="icon" className={playbackButtonClass} title="Inicio del turno" aria-label="Inicio del turno" disabled={(!allowPlayback&&!nativePlayback)||controls.index===0} onClick={()=>controls.jump(0)}><SkipBack className="size-4"/></Button>
         <Button type="button" variant="ghost" size="icon" className={playbackButtonClass} aria-label="Evento anterior" title="Evento anterior" disabled={(!allowPlayback&&!nativePlayback)||controls.index===0} onClick={()=>controls.jump(Math.max(0,controls.index-1))}><StepBack className="size-4"/></Button>
-        <Button type="button" size="icon" className={playbackButtonClass+" bg-cyan-300/70 hover:bg-cyan-300"} aria-label={controls.playing?"Pausar":"Reproducir"} title={controls.playing?"Pausar":"Reproducir"} disabled={(!allowPlayback&&!nativePlayback)||controls.count===0} onClick={controls.toggle}>{controls.playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
+        <Button type="button" variant="outline" size="icon" className="size-8 shrink-0 border-[#889b7e]/60 bg-[#a9bb97]/85 p-0 text-[#34452f] hover:bg-[#b9c9aa] hover:text-[#263824] disabled:opacity-30" aria-label={controls.playing?"Pausar":"Reproducir"} title={controls.playing?"Pausar":"Reproducir"} disabled={(!allowPlayback&&!nativePlayback)||controls.count===0} onClick={controls.toggle}>{controls.playing?<Pause className="size-4"/>:<Play className="size-4"/>}</Button>
         <Button type="button" variant="ghost" size="icon" className={playbackButtonClass} aria-label="Evento siguiente" title="Evento siguiente" disabled={(!allowPlayback&&!nativePlayback)||controls.index>=controls.count} onClick={()=>controls.jump(Math.min(controls.count,controls.index+1))}><StepForward className="size-4"/></Button>
         <Button type="button" variant="outline" size="icon" className={playbackButtonClass} title="Fin del turno" aria-label="Fin del turno" disabled={(!allowPlayback&&!nativePlayback)||controls.index===controls.count} onClick={()=>controls.jump(controls.count)}><SkipForward className="size-4"/></Button>
         <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-xs text-slate-700 hover:bg-white/80 hover:text-slate-900" onClick={controls.toggleSpeed} title="Cambiar velocidad" aria-label="Cambiar velocidad">{controls.speed}×</Button>
@@ -277,7 +279,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       {allowPlayback&&<div className={"absolute right-2 z-10 max-w-[45%] rounded-md border border-[#c8d2c2] bg-[#f3f6ef]/95 text-[11px] shadow-sm "+(!live&&geometry.width<680?"bottom-14":"bottom-2")}><button type="button" onClick={()=>setShowOrder(v=>!v)} className="flex w-full items-center gap-2 px-2 py-1 font-semibold">{showOrder?"▾":"▸"} Orden real <span className="ml-auto">{order.length}</span></button>{showOrder&&<div className="max-h-32 overflow-y-auto border-t border-[#c8d2c2] px-2 py-1">{order.map((f,i)=><p key={i} className="py-0.5">{i+1}. {f.text}{f.target&&f.active[f.target]?" → "+f.active[f.target].species:""}</p>)}</div>}</div>}
       <div aria-live="polite" className="sr-only">{live?.caption??frame?.text??("T"+turn+" · Antes")}</div>
       {live?.caption&&<div className={"absolute z-10 rounded-md px-3 py-2 text-sm font-semibold "+(nativePlayback?"left-1/2 top-10 max-w-[70%] -translate-x-1/2 truncate border border-slate-300 bg-white/95 text-slate-800":"inset-x-3 bottom-2 bg-slate-900/85 text-white")} title={live.caption}>{live.caption}</div>}
-      {frame&&!frame.actor&&<div className={"absolute left-1/2 z-10 max-w-[48%] -translate-x-1/2 truncate rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium "+(live?"top-2":"top-10")} title={frame.text}>{frame.text}</div>}
+      {frame&&!frame.actor&&<div className={"absolute left-1/2 z-10 max-w-[42%] -translate-x-1/2 truncate rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium "+(live?"top-2":compactDecisions?"top-[184px]":"top-10")} title={frame.text}>{frame.text}</div>}
     </div>
     {replayTeams&&!inlineRoster&&<div className="grid grid-cols-2 gap-2">{replayTeams.own}{replayTeams.rival}</div>}
     {showPlayback&&turnControls&&<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}

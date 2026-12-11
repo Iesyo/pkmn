@@ -181,6 +181,12 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const position=focus?.win, other:Side=side==="p1"?"p2":"p1";
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
+  const decisionOverlay=!hidden&&search&&!search.skipped?<section aria-label="Comparación de jugadas" className="space-y-1 text-slate-100">
+    {[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-[#8a9885]/70 bg-[#28352e]/90"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-[#a9bb97]/80 bg-[#40573e]/95"}].map(item=><div key={item.label} className={"rounded-md border px-2 py-1.5 text-xs shadow-sm "+item.cls}>
+      <div className="mb-1 flex items-baseline justify-between gap-2"><strong>{item.label}</strong><strong className="font-mono tabular-nums">{pct(item.value)}</strong></div>
+      <div className="min-w-0 break-words"><ActionLine action={item.action}/></div>
+    </div>)}
+  </section>:undefined;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
   const turnControls=buildReplayTurnControls(available,turn,chooseTurn);
   const resultLabel=(s:Side)=>r.narration?.result===r.replay.players[s]?"WIN":r.narration?.result===r.replay.players[s==="p1"?"p2":"p1"]?"LOSS":"";
@@ -193,10 +199,10 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
         <div className="flex flex-wrap items-center justify-end gap-2"><div className="flex flex-wrap gap-1">{(["p1","p2"] as Side[]).filter(s=>r.turns.some(t=>t.side===s)).map(s=><Button key={s} size="sm" variant={side===s?"default":"outline"} onClick={()=>chooseSide(s)}>{r.replay.players[s]}</Button>)}<Button size="sm" variant={practice?"default":"outline"} onClick={()=>{setAutoPlayTurn(null);setPractice(v=>!v);setRevealed(false);}}>Practicar</Button></div></div>
         <div className="flex gap-2">
           {position!=null&&Number.isFinite(position)&&<PositionEvaluationBar score={position} className="mb-12 hidden sm:block" label="Valor estimado al inicio; rival = complemento"/>}
-          <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species}/>:<div><Battlefield r={r} t={focus} side={side}/><div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
+          <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species} decisionOverlay={decisionOverlay}/>:<div><Battlefield r={r} t={focus} side={side}/>{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
         </div>
-        {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:focus?<div className="space-y-1">
-          {search&&!search.skipped?<>{[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-white/20 bg-white/[0.04]"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-emerald-300/20 bg-emerald-400/10"}].map((item,j)=><div key={j} className={"flex flex-wrap items-center gap-3 rounded-sm border px-3 py-2 text-xs "+item.cls}><strong className="min-w-24">{item.label}</strong><span className="min-w-0 flex-1 break-words"><ActionLine action={item.action}/></span><strong className="font-mono">{pct(item.value)}</strong></div>)}</>:focus.slots.filter((s):s is Slot=>!!s).map((s,j)=><div key={j} className="flex flex-wrap gap-2 rounded border border-white/10 p-2 text-xs"><strong>{s.mon}</strong><span>{s.played??"No observado"}</span><span className="ml-auto text-cyan-200">IA: {s.top[0]?.[0]??"—"} · {pct(s.top[0]?.[1])}</span></div>)}
+        {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:focus&&!decisionOverlay?<div className="space-y-1">
+          {focus.slots.filter((s):s is Slot=>!!s).map((s,j)=><div key={j} className="flex flex-wrap gap-2 rounded border border-white/10 p-2 text-xs"><strong>{s.mon}</strong><span>{s.played??"No observado"}</span><span className="ml-auto text-cyan-200">IA: {s.top[0]?.[0]??"—"} · {pct(s.top[0]?.[1])}</span></div>)}
         </div>:null}
 
       </main>

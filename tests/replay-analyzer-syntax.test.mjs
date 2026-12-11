@@ -204,3 +204,20 @@ test("saved sparring reuses both replay controls and navigates actual turns",()=
  assert.ok(scene.includes("showPlayback&&turnControls")&&scene.includes("onClick={controls.toggle}"));
  assert.ok(!spar.slice(spar.indexOf("export function OpenVgcSparring(")).includes("nativePlayback="));
 });
+
+
+test("joint decision comparison lives inside the replay field and never reveals practice answers",()=>{
+ const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ assert.ok(dialog.includes("const decisionOverlay=!hidden&&search&&!search.skipped?"));
+ assert.equal((dialog.match(/label:"Tu jugada"/g)??[]).length,1);
+ assert.equal((dialog.match(/label:"Mejor alternativa"/g)??[]).length,1);
+ assert.ok(dialog.includes("decisionOverlay={decisionOverlay}")&&dialog.includes("focus&&!decisionOverlay?"));
+ assert.ok(dialog.includes("<ActionLine action={item.action}/>")&&dialog.includes("{pct(item.value)}"));
+ const field=scene.slice(scene.indexOf("<div ref={fieldRef}"),scene.indexOf("{replayTeams&&!inlineRoster"));
+ assert.ok(field.indexOf("<ReplayEffectBar")<field.indexOf("{decisionOverlay&&"));
+ assert.ok(field.includes("absolute left-2 top-10")&&field.includes("w-[28%]")&&field.includes("max-h-[142px]"));
+ assert.ok(field.includes("compactDecisions?")&&field.includes("pt-[192px]"));
+ assert.ok(field.includes("bg-[#a9bb97]/85")&&!field.includes("bg-cyan-300/70"));
+ assert.ok(field.includes('onClick={controls.toggle}')&&field.includes('controls.playing?<Pause'));
+});
