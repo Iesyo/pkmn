@@ -365,11 +365,12 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   const baseCalculatorSession = calculatorSessions[calculatorSessionKey] ?? defaultCalculatorSession;
   const calculatorSession = useMemo(() => sharedRival ? { ...baseCalculatorSession, ...sharedRival } : baseCalculatorSession, [baseCalculatorSession, sharedRival]);
   const { left: calculatorLeft, right: calculatorRight, field: calculatorField } = calculatorSession;
+  const calculatorStatsEnabled = draftReady && Boolean(dex) && (builderMode === "edit" || sidePanel === "speed");
   const calculatorEffectiveStats = useMemo(
-    () => draftReady && dex && (builderMode === "edit" || sidePanel === "speed")
+    () => calculatorStatsEnabled
       ? calculateEffectiveStats(format, calculatorLeft, calculatorRight, calculatorField)
       : { left: null, right: null },
-    [draftReady, dex, builderMode, sidePanel, format, calculatorLeft, calculatorRight, calculatorField],
+    [calculatorStatsEnabled, format, calculatorLeft, calculatorRight, calculatorField],
   );
   const storedVersions = groups.filter((team) => !team.versions[0]?.demo).flatMap((team) => team.versions);
   const paste = useMemo(() => serializeShowdownPaste(pokemon, mechanics), [pokemon, mechanics]);
@@ -621,6 +622,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
                     dex={dex}
                     mechanics={mechanics}
                     session={calculatorSessions[calculatorSessionKey]}
+                    defaultSession={defaultCalculatorSession}
                     rivalSession={sharedRival}
                     effectiveStats={calculatorEffectiveStats}
                     onSessionChange={(nextSession) => {
