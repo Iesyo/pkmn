@@ -51,7 +51,7 @@ async function readPaste(url: string): Promise<SpeedObservation[]> {
   return observationsFromPaste(raw);
 }
 
-async function advance(force: boolean): Promise<MetaSpeedIndex> {
+async function advance(force: boolean, reuseSource = false): Promise<MetaSpeedIndex> {
   const season = currentWarRoomSeason();
   if (!season || !warRoomReadiness(season).catalogReady) throw new Error("No hay regulación Champions vigente validada.");
   const now = Date.now();
@@ -60,7 +60,7 @@ async function advance(force: boolean): Promise<MetaSpeedIndex> {
   let state = cached;
   if (!state || force || state.index.expiresAt <= now) {
     try {
-      const source = await loadVgcPastesFormat(season.formatId, { force });
+      const source = await loadVgcPastesFormat(season.formatId, { force: force && !reuseSource });
       const urls = [...new Set(source.teams.filter(t => t.hasEvs && t.pokepasteUrl).map(t => t.pokepasteUrl))];
       const entries: Cache["entries"] = {};
       for (const url of urls) {
@@ -101,10 +101,10 @@ async function advance(force: boolean): Promise<MetaSpeedIndex> {
   return index;
 }
 
-async function respond(force: boolean) {
+async function respond(force: boolean, reuseSource = false) {
   try {
     if (!inFlight) {
-      inFlight = advance(force);
+      inFlight = advance(force, reuseSource);
       void inFlight.then(() => { inFlight = null; }, () => { inFlight = null; });
     }
     return Response.json(await inFlight, { headers: { "cache-control": "no-store" } });
@@ -115,4 +115,6 @@ async function respond(force: boolean) {
 }
 
 export async function GET() { return respond(false); }
-export async function POST() { return respond(true); }
+export async function POST(request: Request) {
+  return respond(true, new URL(request.url).searchParams.get("reuseSource") === "1");
+}
