@@ -102,7 +102,7 @@ test("Choice Scarf is counted once per observed rival and rounds odd speeds down
 });
 
 test("the item-aware index cannot reuse v1 item-blind observations", async () => {
-  assert.equal(META_SPEED_INDEX_VERSION, 2);
+  assert.equal(META_SPEED_INDEX_VERSION, 3);
   const [route,client] = await Promise.all([
     readFile(new URL("../app/api/meta-speed-tiers/route.ts", import.meta.url),"utf8"),
     readFile(new URL("../lib/global-data-refresh.ts", import.meta.url),"utf8"),
@@ -121,4 +121,13 @@ test("Speed Tiers removes the redundant selected Pokémon summary but retains th
   assert.match(ui, /Antes en TR/);
   assert.match(ui, /Choice Scarf incluido/);
   assert.match(ui, /speed === null/);
+});
+
+
+test("explicit Mega labels yield one base projection and one distinct Mega projection",()=>{
+  const blocks=["Charizard-Mega-Y @ Charizardite Y\nEVs: 32 Spe\nTimid Nature\n- Protect",...Array.from({length:5},()=>"Incineroar\n- Protect")];
+  const samples=observationsFromPaste(blocks.join("\n\n"));
+  assert.deepEqual(samples.map(x=>x.species),["Charizard","Charizard-Mega-Y"]);
+  assert.equal(samples[0].speed,championsSpeed("Charizard",32,"Timid"));
+  assert.equal(samples[1].speed,championsSpeed("Charizard-Mega-Y",32,"Timid"));
 });
