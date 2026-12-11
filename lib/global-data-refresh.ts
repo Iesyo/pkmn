@@ -1,13 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { loadShowdownSnapshot, ShowdownRefreshUnchangedError } from "./showdown-data";
+import { loadShowdownSnapshot, ShowdownRefreshUnchangedError, type ShowdownSnapshot } from "./showdown-data";
 import { CHAMPIONS_REGULATION } from "./champions-regulation.mjs";
 import { META_SPEED_INDEX_VERSION, type MetaSpeedIndex } from "./meta-speed-tiers";
 
 type SourceResult = { source: string; ok: boolean; detail: string };
-type RefreshState = { busy: boolean; stage: string; epoch: number; results: SourceResult[] };
-const initial: RefreshState = { busy: false, stage: "", epoch: 0, results: [] };
+type CatalogStatus = { phase: "loading" | "ready" | "error"; detail: string };
+type TournamentStatus = { detail: string; stale: boolean };
+type RefreshState = { busy: boolean; stage: string; epoch: number; results: SourceResult[]; catalog: CatalogStatus; tournaments: TournamentStatus | null };
+const initial: RefreshState = { busy: false, stage: "", epoch: 0, results: [], catalog: { phase: "loading", detail: "" }, tournaments: null };
 let state = initial;
 const listeners = new Set<() => void>();
 function publish(next: RefreshState) {
@@ -20,6 +22,36 @@ function subscribe(listener: () => void) {
 }
 export function useGlobalDataRefresh() {
   return useSyncExternalStore(subscribe, () => state, () => initial);
+}
+
+// A single catalogue read per refresh epoch, shared by the header, Builder
+// and War Room. Failed reads can be retried without replacing the draft.
+let catalogRequest: { epoch: number; promise: Promise<ShowdownSnapshot> } | null = null;
+export function loadGlobalShowdownSnapshot(): Promise<ShowdownSnapshot> {
+  const epoch = state.epoch;
+  if (catalogRequest?.epoch === epoch) return catalogRequest.promise;
+  publish({ ...state, catalog: { phase: "loading", detail: state.catalog.detail } });
+  const request = {
+    epoch,
+    promise: loadShowdownSnapshot().then(snapshot => {
+      if (catalogRequest === request && state.epoch === epoch) publish({ ...state, catalog: { phase: "ready", detail: snapshot.metadata.captured } });
+      return snapshot;
+    }).catch(error => {
+      if (catalogRequest === request) {
+        catalogRequest = null;
+        if (state.epoch === epoch) publish({ ...state, catalog: { phase: "error", detail: error instanceof Error ? error.message : "No se pudo cargar la Pokédex" } });
+      }
+      throw error;
+    }),
+  };
+  catalogRequest = request;
+  return request.promise;
+}
+
+export function reportTournamentStatus(detail: string, stale: boolean, epoch: number) {
+  if (state.epoch !== epoch) return;
+  if (state.tournaments?.detail === detail && state.tournaments.stale === stale) return;
+  publish({ ...state, tournaments: { detail, stale } });
 }
 
 let cachedSpeed: MetaSpeedIndex | null = null;
@@ -64,6 +96,8 @@ export async function refreshAllDataSources() {
     await step("Showdown", async () => {
       try {
         const snapshot = await loadShowdownSnapshot({ fresh: true });
+        catalogRequest = { epoch: state.epoch + 1, promise: Promise.resolve(snapshot) };
+        publish({ ...state, catalog: { phase: "ready", detail: snapshot.metadata.captured } });
         return snapshot.metadata.captured;
       } catch (error) {
         if (error instanceof ShowdownRefreshUnchangedError) return error.message;
@@ -97,6 +131,6 @@ export async function refreshAllDataSources() {
       return next.usable + " pastes útiles";
     });
   } finally {
-    publish({ busy: false, stage: "", epoch: state.epoch + 1, results: [...results] });
+    publish({ ...state, busy: false, stage: "", epoch: state.epoch + 1, results: [...results], tournaments: null });
   }
 }
