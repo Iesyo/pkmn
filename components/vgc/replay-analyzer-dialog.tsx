@@ -6,6 +6,7 @@ import { Brain, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { projectReplayPreview } from "@/lib/replay-playback.mjs";
 import { Textarea } from "@/components/ui/textarea";
 import { serializeShowdownPaste } from "@/lib/team-builder";
 import itemIconIndex from "@/lib/pokemon-item-icon-index.json";
@@ -167,18 +168,48 @@ function LookAhead({t,note}:{t:Turn;note?:string}){
   </div>;
 }
 
+function ReplayOpeningPreview({r,side,practice,onStart,canStart}:{r:Report;side:Side;practice:boolean;onStart:()=>void;canStart:boolean}){
+  const other:Side=side==="p1"?"p2":"p1";
+  const team=(s:Side)=>{
+    const data=projectReplayPreview(r.playback_log,r.species[s]??[],s);
+    const first=r.turns.find(t=>t.turn===1&&t.side===s);
+    const reported=first?.field.mine??r.turns.find(t=>t.turn===1&&t.side!==s)?.field.foe??[];
+    const reportedLeads=!data.hasEvidence?reported.filter((n):n is string=>!!n):[];
+    const leads=data.leads.length?data.leads:reportedLeads;
+    const groups=practice?[{label:"Leads",names:leads,dim:false},{label:"Team Preview",names:(r.species[s]??[]).filter(n=>!leads.includes(n)),dim:false}]:[
+      {label:reportedLeads.length?"Leads reportados":"Leads",names:leads,dim:false},
+      {label:data.unassigned.length?"Observados (rol incierto)":"Back observado",names:data.unassigned.length?data.unassigned:data.back,dim:false},
+      {label:data.leftOut?"No traídos":"No vistos",names:data.hasEvidence?data.unseen:(r.species[s]??[]).filter(n=>!leads.includes(n)),dim:true},
+    ];
+    return <section className="min-w-0" aria-label={r.replay.players[s]+" · selección inicial"}>
+      <p className="mb-3 text-center text-xs font-semibold text-[#52684c]">{r.replay.players[s]}</p>
+      <div className={"grid gap-2 "+(practice?"grid-cols-2":"grid-cols-3")}>{groups.map(group=><div key={group.label} className="min-w-0 text-center">
+        <p className={"mb-2 text-xs font-semibold "+(group.dim?"text-slate-500":"text-[#52684c]")}>{group.label}</p>
+        <div className="flex flex-wrap items-center justify-center gap-1">{group.names.length?group.names.map((name,i)=><div key={name+":"+i} title={name} className={group.dim?"opacity-40":""}><ReplaySprite species={name} width={112} height={112} className="h-[clamp(44px,10vh,110px)] w-auto max-w-full object-contain [image-rendering:pixelated]"/><p className="max-w-28 break-words text-[10px] font-medium">{name}</p></div>):<span className="text-xs text-slate-500">—</span>}</div>
+      </div>)}</div>
+    </section>;
+  };
+  const own=projectReplayPreview(r.playback_log,r.species[side]??[],side);
+  return <div className="relative flex min-h-[clamp(460px,60vh,650px)] flex-col justify-between gap-5 rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-3 py-4 text-slate-800" aria-label="Vista previa del análisis">
+    {team(other)}{team(side)}
+    {!practice&&<div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#34452f]"><strong>Tu selección</strong><span>Lead: {own.leads.join(" + ")||"No confirmado"}</span><span>Back: {own.back.join(" + ")||"No observado"}</span></div>}
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] text-slate-600">{practice?"Las reservas observadas se ocultan durante la práctica.":"Selección reconstruida del replay; no visto no significa necesariamente no traído."}</p><Button type="button" size="sm" disabled={!canStart} className="border border-[#889b7e] bg-[#a9bb97] text-[#34452f] hover:bg-[#b9c9aa]" onClick={onStart}>Comenzar análisis</Button></div>
+  </div>;
+}
+
 function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const result=job.result!,r=result.report;
-  const available=replayTurns(r);
-  const [turn,setTurn]=useState(available[0]??1);
+  const available=[0,...replayTurns(r)];
+  const [turn,setTurn]=useState(0);
+  const opening=turn===0;
   const [autoPlayTurn,setAutoPlayTurn]=useState<number|null>(null);
   const [side,setSide]=useState<Side>(()=>ownSide&&r.turns.some(t=>t.side===ownSide)?ownSide:r.turns[0]?.side??"p1");
   const [practice,setPractice]=useState(false),[revealed,setRevealed]=useState(false);
   const focus=r.turns.find(t=>t.turn===turn&&t.side===side);
   const hidden=practice&&!revealed;
-  const chooseTurn=(n:number)=>{if(n===turn||!available.includes(n))return;setAutoPlayTurn(practice?null:n);setTurn(n);setRevealed(false);};
+  const chooseTurn=(n:number)=>{if(n===turn||!available.includes(n))return;setAutoPlayTurn(practice||n===0?null:n);setTurn(n);setRevealed(false);};
   const chooseSide=(s:Side)=>{if(s===side)return;setAutoPlayTurn(null);setSide(s);setRevealed(false);};
-  const position=focus?.win, other:Side=side==="p1"?"p2":"p1";
+  const position=opening?(practice?undefined:r.turns.find(t=>t.turn===1&&t.side===side)?.win):focus?.win, other:Side=side==="p1"?"p2":"p1";
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
   const individualSlots=focus?.slots.filter((s):s is Slot=>!!s)??[];
@@ -206,21 +237,21 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
       <main className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center justify-end gap-2"><div className="flex flex-wrap gap-1">{(["p1","p2"] as Side[]).filter(s=>r.turns.some(t=>t.side===s)).map(s=><Button key={s} size="sm" variant={side===s?"default":"outline"} onClick={()=>chooseSide(s)}>{r.replay.players[s]}</Button>)}<Button size="sm" variant={practice?"default":"outline"} onClick={()=>{setAutoPlayTurn(null);setPractice(v=>!v);setRevealed(false);}}>Practicar</Button></div></div>
         <div className="flex gap-2">
-          {position!=null&&Number.isFinite(position)&&<PositionEvaluationBar score={position} className="mb-12 hidden sm:block" label="Valor estimado al inicio; rival = complemento"/>}
-          <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species} decisionOverlay={decisionOverlay}/>:<div><Battlefield r={r} t={focus} side={side}/>{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
+          {position!=null&&Number.isFinite(position)&&<PositionEvaluationBar score={position} className="mb-12 hidden sm:block" label={opening?"Valor estimado al inicio del turno 1; no evaluación de selección":"Valor estimado al inicio; rival = complemento"}/>}
+          <div className="min-w-0 flex-1">{opening?<div><ReplayOpeningPreview r={r} side={side} practice={practice} canStart={available.length>1} onStart={()=>chooseTurn(available[1])}/><div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div></div>:r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species} decisionOverlay={decisionOverlay}/>:<div><Battlefield r={r} t={focus} side={side}/>{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
         </div>
-        {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:null}
+        {!opening&&hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:null}
 
       </main>
       <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
-        <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
+        {!opening&&<Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>}
         <RivalPaste key={other} r={r} side={other}/>
-        {!hidden&&<>
+        {!opening&&!hidden&&<>
           <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Log del turno</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto text-slate-400">{events.map((e,j)=><p key={j}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}</div></details>
         </>}
       </aside>
     </div>
-    <details className="border-t border-white/10 pt-2 text-xs text-slate-400"><summary className="cursor-pointer">Datos del análisis</summary><div className="mt-2 grid gap-2 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}>{r.replay.players[s]} · {evidence[r.set_evidence[s]]??"Sets desconocidos"}</div>)}</div><p>{r.format_name} · {result.checkpoint} · {result.device} · {result.mode} · {job.elapsedSeconds??"—"} s</p><p>Valores estimados, no resultados garantizados. Sets y acciones pueden ser inferidos.</p>{!hidden&&<div className="mt-3 space-y-3 text-slate-100" aria-label="Análisis del turno seleccionado"><p className="text-xs text-slate-400">Turno {turn} · {r.replay.players[side]}</p>
+    <details className="border-t border-white/10 pt-2 text-xs text-slate-400"><summary className="cursor-pointer">Datos del análisis</summary><div className="mt-2 grid gap-2 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}>{r.replay.players[s]} · {evidence[r.set_evidence[s]]??"Sets desconocidos"}</div>)}</div><p>{r.format_name} · {result.checkpoint} · {result.device} · {result.mode} · {job.elapsedSeconds??"—"} s</p><p>Valores estimados, no resultados garantizados. Sets y acciones pueden ser inferidos.</p>{!opening&&!hidden&&<div className="mt-3 space-y-3 text-slate-100" aria-label="Análisis del turno seleccionado"><p className="text-xs text-slate-400">Turno {turn} · {r.replay.players[side]}</p>
           <div className="space-y-2"><strong className="text-sm">{r.replay.players[side]}</strong>
             {result.mode==="search"&&<div className="flex items-center justify-between gap-1 text-xs"><span className={"rounded px-1.5 py-1 "+g.cls}>{g.label}</span><span>{pp(search?.median_gap)}</span></div>}
             {search&&!search.skipped?<div className="rounded-sm border border-emerald-300/20 bg-emerald-400/10 p-3"><div className="flex justify-between text-sm font-bold text-emerald-200"><span>Alternativa</span><span>{pp(search.median_gap)}</span></div><p className="mt-2 text-xs"><ActionLine action={search.best}/></p>{!!search.assumed?.length&&<p className="mt-1 text-[10px] text-amber-200">Acciones supuestas</p>}</div>:<p className="text-xs text-slate-400">{search?.skipped??"Fast · preferencias de la política"}</p>}
