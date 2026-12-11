@@ -211,7 +211,9 @@ test("wires regulation-scoped refresh through the server and D1", async () => {
   assert.ok(route.includes('status: "unchanged"'));
   assert.ok(route.includes("status: 409"));
   assert.ok(client.includes("ShowdownRefreshUnchangedError"));
-  assert.ok(builder.includes("caught instanceof ShowdownRefreshUnchangedError"));
+  const globalRefresh = await readFile(new URL("../lib/global-data-refresh.ts", import.meta.url), "utf8");
+  assert.ok(globalRefresh.includes("error instanceof ShowdownRefreshUnchangedError"));
+  assert.ok(builder.includes("[format, dataEpoch]"));
   assert.ok(script.includes('from "../lib/showdown-snapshot-builder.mjs"'));
   assert.ok(script.includes("assertChampionsRegulationSnapshot(snapshot)"));
   assert.ok(checkoutScript.includes("CHAMPIONS_SHOWDOWN_COMMIT"));
