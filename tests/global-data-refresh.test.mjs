@@ -54,3 +54,23 @@ test("refresh is a single global control and consumers update without page reloa
   assert.match(opponent, /!refreshOnly &&/);
   assert.match(route, /force: force && !reuseSource/);
 });
+
+
+test("infrastructure indicators are global while local warnings remain", async () => {
+  const read = path => readFile(new URL("../"+path, import.meta.url),"utf8");
+  const [dashboard,team,builder,war,tournament,refresh] = await Promise.all([
+    "app/vgc-dashboard.tsx","components/vgc/team-panel.tsx","components/vgc/team-builder.tsx",
+    "components/vgc/war-room.tsx","components/vgc/tournament-scouting-browser.tsx","lib/global-data-refresh.ts"
+  ].map(read));
+  assert.match(dashboard, /aria-label="Estado global de las bases"/);
+  assert.match(dashboard, /SQLite listo/);
+  assert.doesNotMatch(team, />SQLite<\//);
+  assert.doesNotMatch(builder, /Showdown · \$\{dex.metadata.captured\}/);
+  assert.doesNotMatch(war, /Showdown \{resources.snapshot.metadata.captured\}/);
+  for (const source of [dashboard,builder,war]) assert.match(source, /loadGlobalShowdownSnapshot\(\)/);
+  assert.match(refresh, /catalogRequest\?\.epoch === epoch/);
+  assert.match(tournament, /reportTournamentStatus\(/);
+  assert.match(tournament, /importError/);
+  assert.match(builder, /validationErrors/);
+  assert.match(war, /resourceError/);
+});
