@@ -414,6 +414,14 @@ export function VgcDashboard() {
     window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
   }
 
+  const basesError = connection === "error" || globalRefresh.catalog.phase === "error";
+  const basesLoading = !basesError && (connection === "checking" || globalRefresh.catalog.phase === "loading");
+  const basesDate = globalRefresh.catalog.phase === "ready" ? globalRefresh.catalog.detail : "";
+  const basesDetail = [
+    connection === "ready" ? "SQLite listo" : connection === "error" ? "Persistencia no disponible" : "Conectando a SQLite",
+    globalRefresh.catalog.phase === "ready" ? "Showdown · " + basesDate : globalRefresh.catalog.phase === "error" ? "Showdown: " + globalRefresh.catalog.detail : "Cargando Pokédex",
+  ].join(" · ");
+
   return (
     <Tabs value={activeView} onValueChange={changeActiveView} className="vgc-app min-h-screen">
       <header className="sticky top-0 z-40 border-b border-white/7 bg-[#070b14]/88 backdrop-blur-2xl">
@@ -432,19 +440,18 @@ export function VgcDashboard() {
           </TabsList>
 
           <div className="flex shrink-0 items-center gap-2">
+            <Badge variant="outline" role="status" aria-live="polite" aria-label={"Estado global de las bases: " + basesDetail} title={basesDetail} className={basesError ? "gap-1.5 whitespace-nowrap border-rose-300/15 bg-rose-300/7 text-rose-200" : basesLoading ? "gap-1.5 whitespace-nowrap border-white/10 text-slate-400" : "gap-1.5 whitespace-nowrap border-emerald-300/15 bg-emerald-300/7 text-emerald-300"}>{basesError ? <AlertTriangle className="size-3" /> : basesLoading ? <RefreshCw className="size-3 animate-spin" /> : <Database className="size-3" />}<span>{basesDate || (basesError ? "Sin bases" : "Cargando")}</span></Badge>
             <Button type="button" variant="outline" size="sm" title="Actualizar todas las bases" aria-label="Actualizar todas las bases" disabled={globalRefresh.busy} onClick={() => void refreshAllDataSources()} className="h-8 gap-1.5 rounded-full border-cyan-300/20 bg-cyan-300/5 px-2 text-[10px] text-cyan-200"><RefreshCw className={globalRefresh.busy ? "size-3.5 animate-spin" : "size-3.5"} /><span className="hidden 2xl:inline">{globalRefresh.busy ? globalRefresh.stage : "Actualizar bases"}</span></Button>
             <div className="hidden items-center gap-2 2xl:flex">
             <ShowdownNamesDialog names={showdownNames} onSaved={setShowdownNames} />
             </div>
           </div>
         </div>
-        <div role="status" aria-live="polite" aria-label="Estado global de las bases" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 border-t border-white/5 px-4 py-1.5 text-[10px] text-slate-400">
-            <Badge variant="outline" className={connection === "ready" ? "gap-1.5 border-emerald-300/15 bg-emerald-300/7 text-emerald-300" : connection === "error" ? "gap-1.5 border-rose-300/15 bg-rose-300/7 text-rose-200" : "gap-1.5 border-cyan-300/15 bg-cyan-300/7 text-cyan-200"}>{connection === "checking" ? <RefreshCw className="size-3 animate-spin" /> : connection === "ready" ? <Database className="size-3" /> : <AlertTriangle className="size-3" />}{connection === "checking" ? "Conectando" : connection === "ready" ? "SQLite listo" : "Persistencia no disponible"}</Badge>
-          <Badge variant="outline" title={globalRefresh.catalog.detail || "Cargando Pokédex"} className={globalRefresh.catalog.phase === "ready" ? "gap-1.5 border-emerald-300/15 bg-emerald-300/7 text-emerald-300" : globalRefresh.catalog.phase === "error" ? "gap-1.5 border-rose-300/15 bg-rose-300/7 text-rose-200" : "gap-1.5 border-white/10 text-slate-400"}>{globalRefresh.catalog.phase === "loading" ? <RefreshCw className="size-3 animate-spin" /> : globalRefresh.catalog.phase === "error" ? <AlertTriangle className="size-3" /> : <Database className="size-3" />}Showdown {globalRefresh.catalog.phase === "ready" ? globalRefresh.catalog.detail : globalRefresh.catalog.phase === "error" ? "no disponible" : "cargando"}</Badge>
+        {globalRefresh.tournaments || globalRefresh.busy || globalRefresh.results.length ? <div role="status" aria-live="polite" aria-label="Detalle de actualización de bases" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 border-t border-white/5 px-4 py-1.5 text-[10px] text-slate-400">
           {globalRefresh.tournaments ? <Badge variant="outline" title={globalRefresh.tournaments.detail} className={globalRefresh.tournaments.stale ? "border-amber-300/20 bg-amber-300/8 text-amber-200" : "border-white/10 text-slate-400"}>Torneos · {globalRefresh.tournaments.stale ? "Caché de respaldo" : "Disponible"}</Badge> : null}
           {globalRefresh.busy ? <span className="text-cyan-200">Actualizando {globalRefresh.stage}…</span> : globalRefresh.results.length ? <span>{globalRefresh.results.every(result => result.ok) ? "Bases revisadas" : "Actualización parcial"}</span> : null}
           {globalRefresh.results.filter(result => result.source !== "Showdown" || !result.ok).map(result => <span key={result.source} title={result.detail} className={result.ok ? "text-emerald-300" : "text-amber-300"}>{result.ok ? "✓" : "!"} {result.source}{!result.ok ? ": " + result.detail : ""}</span>)}
-        </div>
+        </div> : null}
       </header>
 
       <main className="relative mx-auto w-full max-w-none px-3 py-6 sm:px-4 lg:px-5 lg:py-8">
