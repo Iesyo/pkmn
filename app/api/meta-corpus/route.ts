@@ -1,0 +1,35 @@
+import { advanceMetaCorpus, metaCatalogFetchedAt, metaCorpusStatus, recordMetaCatalog } from "@/db/meta-corpus";
+import { discoverVgcPastesFormats, loadVgcPastesFormat, VGCPASTES_SOURCE_CACHE_TTL_MS } from "@/lib/vgcpastes-scouting-server";
+import { DEFAULT_VGCPASTES_FORMAT_ID, getVgcPastesFormat } from "@/lib/vgcpastes-scouting";
+
+export const dynamic="force-dynamic";
+let busy=false;
+const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
+export async function GET() {
+  try { return json(await metaCorpusStatus()); }
+  catch (error) { console.error("Meta corpus status",error); return json({error:"No se pudo consultar el corpus. Comprueba las migraciones."},503); }
+}
+// Phase one: explicit, bounded ingest. A later phase integrates this with the
+// global refresh and historical backfill UI; no network traffic on GET.
+export async function POST(request:Request) {
+  if (busy) return json({error:"Hay una sincronización del corpus en curso."},409);
+  let payload:{format?:unknown;refreshCatalog?:unknown};
+  try { payload=await request.json(); if (!payload || typeof payload!=="object" || Array.isArray(payload)) throw Error(); }
+  catch { return json({error:"Solicitud inválida."},400); }
+  const requested=payload.format??"latest";
+  if (typeof requested!=="string" || (requested!=="latest" && !getVgcPastesFormat(requested))) return json({error:"Regulación no reconocida."},400);
+  busy=true;
+  try {
+    const id=requested==="latest" ? (await discoverVgcPastesFormats()).formats[0]?.id??DEFAULT_VGCPASTES_FORMAT_ID : requested;
+    const last=await metaCatalogFetchedAt(id);
+    const expired=!last || !Number.isFinite(Date.parse(last)) || Date.now()-Date.parse(last)>=VGCPASTES_SOURCE_CACHE_TTL_MS;
+    if (payload.refreshCatalog===true || expired) {
+      const source=await loadVgcPastesFormat(id,{force:payload.refreshCatalog===true});
+      await recordMetaCatalog(source);
+    }
+    return json(await advanceMetaCorpus(id));
+  } catch(error) {
+    console.error("Meta corpus ingest",error);
+    return json({error:error instanceof Error ? error.message : "No se pudo sincronizar el corpus."},502);
+  } finally { busy=false; }
+}
