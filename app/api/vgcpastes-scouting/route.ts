@@ -10,6 +10,8 @@ import {
 } from "@/lib/vgcpastes-scouting-search";
 import { cachedVgcPastesFormats, discoverVgcPastesFormats, loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
 
+import { metaCatalogFetchedAt, recordMetaCatalog } from "@/db/meta-corpus";
+
 export const dynamic = "force-dynamic";
 
 function errorResponse(error: string, status: number) {
@@ -79,14 +81,17 @@ export async function POST() {
     const discovery = await discoverVgcPastesFormats({ force: true });
     const failed: string[] = [];
     let updated = 0;
+    const formats:string[]=[];
     for (const format of discovery.formats) {
       try {
         const source = await loadVgcPastesFormat(format.id, { force: !discovery.probed.includes(format.id) });
         if (!source.teams.length) throw new Error("Formato vacío");
+        if (await metaCatalogFetchedAt(format.id)!==source.fetchedAt) await recordMetaCatalog(source);
+        formats.push(format.id);
         updated += 1;
       } catch { failed.push(format.label); }
     }
-    return Response.json({ updated, failed }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ updated, failed, formats }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     console.error("Global VGCPastes refresh", error);
     return errorResponse("No pudimos actualizar VGCPastes.", 502);
