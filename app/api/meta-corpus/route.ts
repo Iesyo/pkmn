@@ -1,12 +1,12 @@
-import { advanceMetaCorpus, metaCatalogFetchedAt, metaCorpusStatus, recordMetaCatalog } from "@/db/meta-corpus";
+import { advanceMetaCorpus, metaCatalogFetchedAt, metaCorpusStatus, metaCorpusParseErrors, recordMetaCatalog } from "@/db/meta-corpus";
 import { discoverVgcPastesFormats, loadVgcPastesFormat, VGCPASTES_SOURCE_CACHE_TTL_MS } from "@/lib/vgcpastes-scouting-server";
 import { DEFAULT_VGCPASTES_FORMAT_ID, getVgcPastesFormat } from "@/lib/vgcpastes-scouting";
 
 export const dynamic="force-dynamic";
 let busy=false;
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
-export async function GET() {
-  try { return json(await metaCorpusStatus()); }
+export async function GET(request:Request) {
+  try { return json(new URL(request.url).searchParams.get("errors")==="1" ? await metaCorpusParseErrors() : await metaCorpusStatus()); }
   catch (error) { console.error("Meta corpus status",error); return json({error:"No se pudo consultar el corpus. Comprueba las migraciones."},503); }
 }
 // Bounded ingest used by the global refresh and explicit maintenance calls.
