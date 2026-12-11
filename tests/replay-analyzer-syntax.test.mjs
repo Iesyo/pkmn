@@ -18,7 +18,7 @@ for (const name of ["components/vgc/replay-analyzer-dialog.tsx", "components/vgc
 test("replay field effects never participate in battlefield sizing",()=>{
   const code=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
   assert.ok(code.includes("h-[clamp(460px,60vh,650px)] w-full min-w-0"));
-  assert.ok(code.includes('absolute inset-x-2 top-2 z-10 flex h-7 min-w-0'));
+  assert.ok(code.includes('absolute inset-x-2 top-2 z-10'));
   assert.ok(code.includes('overflow-x-auto overflow-y-hidden whitespace-nowrap'));
   assert.ok(code.includes('pointer-events-none absolute inset-0 z-0 overflow-hidden'));
   assert.ok(code.includes('relative flex h-full min-h-0 flex-col'));
@@ -215,9 +215,9 @@ test("joint decision comparison lives inside the replay field and never reveals 
  assert.ok(dialog.includes("decisionOverlay={decisionOverlay}")&&dialog.includes("focus&&!decisionOverlay?"));
  assert.ok(dialog.includes("<ActionLine action={item.action} compact/>")&&dialog.includes("{pct(item.value)}"));
  const field=scene.slice(scene.indexOf("<div ref={fieldRef}"),scene.indexOf("{replayTeams&&!inlineRoster"));
- assert.ok(field.indexOf("<ReplayEffectBar")<field.indexOf("{decisionOverlay&&"));
- assert.ok(field.includes("absolute left-2 top-10")&&field.includes("w-[24%]")&&field.includes("max-h-[122px]"));
- assert.ok(field.includes("compactDecisions?")&&field.includes("pt-[172px]"));
+ assert.ok(field.indexOf("{decisionOverlay}")<field.indexOf("<ReplayEffectBar"));
+ assert.ok(field.includes('aria-label="Cabecera del análisis"')&&field.includes('live={!!live} inHeader'));
+ assert.ok(field.includes("relative flex min-h-0 flex-1 flex-col")&&field.includes("narrowDecisionHeader?"));
  assert.ok(field.includes("bg-[#a9bb97]/85")&&!field.includes("bg-cyan-300/70"));
  assert.ok(field.includes('onClick={controls.toggle}')&&field.includes('controls.playing?<Pause'));
 });
@@ -227,8 +227,11 @@ test("replay decision overlay uses a compact translucent palette without changin
  const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
  assert.ok(dialog.includes("bg-white/45")&&dialog.includes("bg-[#c8d9ba]/55"));
- assert.ok(dialog.includes("space-y-0.5 text-slate-800")&&dialog.includes("px-1.5 py-0.5 text-[11px] leading-[14px]"));
+ assert.ok(dialog.includes("grid grid-cols-2 gap-1 text-slate-800")&&dialog.includes("px-1.5 py-0.5 text-[11px] leading-[14px]"));
  assert.ok(dialog.includes("compact=false")&&dialog.includes("<ActionLine action={item.action} compact/>")&&dialog.includes("<ActionLine action={action}/>"));
- assert.ok(scene.includes("w-[24%] max-w-[270px]")&&scene.includes("right-2 max-h-[122px]"));
- assert.ok(scene.includes("pt-[172px]")&&scene.includes("top-[164px]"));
+ assert.ok(dialog.includes("flex min-w-0 flex-wrap items-baseline")&&dialog.includes("flex-1 basis-[160px] break-words"));
+ assert.ok(dialog.includes("ml-auto shrink-0 whitespace-nowrap font-mono tabular-nums"));
+ assert.ok(scene.includes('inHeader?"relative flex-1":"absolute inset-x-2 top-2 z-10"'));
+ assert.ok(scene.includes("!decisionOverlay&&frame&&!frame.actor"));
+ assert.ok(!scene.includes("max-w-[270px]")&&!scene.includes("pt-[172px]"));
 });
