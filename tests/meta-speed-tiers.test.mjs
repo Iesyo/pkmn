@@ -70,6 +70,8 @@ test("the calculator and meta sidebar share the same effective stats and slot co
   assert.match(builder, /sharedRival \? \{ \.\.\.baseCalculatorSession, \.\.\.sharedRival \}/);
   assert.match(builder, /calculateEffectiveStats\(format, calculatorLeft, calculatorRight, calculatorField\)/);
   assert.match(builder, /effectiveStats=\{calculatorEffectiveStats\}/);
+  assert.match(builder, /defaultSession=\{defaultCalculatorSession\}/);
+  assert.match(calculator, /savedSession \?\? defaultSession \?\? localSession/);
   assert.match(calculator, /providedEffectiveStats \?\? calculateEffectiveStats/);
   assert.match(calculator, /const leftSpeed = effectiveStats.left\?\.spe \?\? null/);
   assert.match(ui, /compareSpeed\(d, speed, trickRoom\)/);
