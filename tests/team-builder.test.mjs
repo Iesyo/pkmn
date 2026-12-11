@@ -128,3 +128,43 @@ test("starts a wide calculator-only Team Builder in Champions with current summa
   assert.match(slotCard, /pokemon\.moves\.map\(\(move, moveIndex\) =>/);
   assert.match(slotCard, /mt-1\.5 space-y-0\.5 pb-2/);
 });
+
+test("Champions SP markers include only the favored nature and relevant HP benchmarks", async () => {
+  const { getStatPointMarkers } = await vite.ssrLoadModule("/lib/team-builder.ts");
+  const stats = { hp: 60, atk: 100, def: 80, spa: 130, spd: 80, spe: 100 };
+  const marks = (item = "", ability = "", fire = false, substitute = false, nature = "Modest", format = "champions") =>
+    getStatPointMarkers(stats, 50, nature, format, item, ability, fire, substitute);
+  const points = (result, stat) => (result[stat] ?? []).map(m => m.value);
+  assert.deepEqual(Object.keys(marks()), ["SpA"]);
+  assert.deepEqual(points(marks(), "SpA"), [10,20,30]);
+  assert.deepEqual(points(marks("Life Orb"), "HP"), [4,14,24]);
+  assert.deepEqual(points(marks("Leftovers"), "HP"), [9,25]);
+  assert.deepEqual(points(marks("Sitrus Berry"), "HP"), [1,5,9,13,17,21,25,29]);
+  assert.deepEqual(points(marks("Flame Orb"), "HP"), [8,24]);
+  assert.deepEqual(points(marks("Flame Orb", "Heatproof"), "HP"), [24]);
+  assert.deepEqual(points(marks("Flame Orb", "Water Veil"), "HP"), []);
+  assert.deepEqual(points(marks("Flame Orb", "", true), "HP"), []);
+  assert.deepEqual(points(marks("Life Orb", "Magic Guard"), "HP"), []);
+  assert.deepEqual(points(marks("Focus Sash"), "HP"), []);
+  assert.deepEqual(marks("Focus Sash", "", false, false, "Serious"), {});
+  assert.deepEqual(marks("Life Orb", "", false, false, "Modest", "gen9"), {});
+  const combined = marks("Life Orb", "", false, true);
+  assert.equal(combined.HP.find(m => m.value === 4).reasons.length, 2);
+  assert.ok(combined.HP.every(m => m.statValue === 135+m.value));
+  assert.ok(!points(marks("", "", false, true), "HP").includes(1));
+  assert.ok(points(marks("", "", false, true), "HP").includes(0));
+});
+
+test("stat point markers do not change slider allocation and use active Mega stats and ability", async () => {
+  const [editor,slider,calc] = await Promise.all([
+    readFile(new URL("../components/vgc/pokemon-stat-editor.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/ui/slider.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/vgc/damage-calculator.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(editor, /markers=\{sliderMarkers\[stat\]\}/);
+  assert.match(editor, /\[hp, atk, def, spa, spd, spe, pokemon.level, pokemon.nature, format, pokemon.item, battleAbility, fireType, hasSubstitute\]/);
+  assert.match(editor, /onValueChange=\{\(next\) => setAllocation\(stat, next\[0\] \?\? 0\)\}/);
+  assert.match(slider, /data-slot="slider-marker"/);
+  assert.match(calc, /baseStats=\{battleSpecies\?\.baseStats \?\? null\}/);
+  assert.match(calc, /battleAbility=\{displayedAbility\}/);
+});
