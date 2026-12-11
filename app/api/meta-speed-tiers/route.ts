@@ -1,4 +1,5 @@
 import { getDatabase } from "@/db/raw";
+import { readSharedMetaPaste } from "@/db/meta-corpus";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
 import { currentWarRoomSeason, warRoomReadiness } from "@/lib/war-room-current.mjs";
@@ -6,7 +7,6 @@ import { buildSpeedDistributions, observationsFromPaste, META_SPEED_TTL, META_SP
 
 export const dynamic = "force-dynamic";
 const BATCH = 12;
-const MAX_BYTES = 64 * 1024;
 const MAX_STATE_BYTES = 1_900_000;
 type Cache = {
   index: MetaSpeedIndex;
@@ -38,17 +38,7 @@ async function saveCache(cache: Cache) {
 }
 
 async function readPaste(url: string): Promise<SpeedObservation[]> {
-  // Only canonical URLs supplied by the existing VGCPastes parser.
-  if (!/^https:\/\/pokepast\.es\/[a-z0-9]+$/i.test(url)) throw new Error("URL de paste no válida");
-  const response = await fetch(url + "/raw", {
-    headers: { accept: "text/plain" }, redirect: "manual", signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error("Paste no disponible");
-  const length = Number(response.headers.get("content-length"));
-  if (length > MAX_BYTES) throw new Error("Paste demasiado grande");
-  const raw = await response.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_BYTES) throw new Error("Paste demasiado grande");
-  return observationsFromPaste(raw);
+  return observationsFromPaste(await readSharedMetaPaste(url));
 }
 
 async function advance(force: boolean, reuseSource = false): Promise<MetaSpeedIndex> {
