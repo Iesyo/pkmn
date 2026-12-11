@@ -18,9 +18,10 @@ export async function POST(request:Request) {
   catch { return json({error:"Solicitud inválida."},400); }
   const requested=payload.format??"latest";
   if (typeof requested!=="string" || (requested!=="latest" && !getVgcPastesFormat(requested))) return json({error:"Regulación no reconocida."},400);
+  if (busy) return json({error:"Hay una sincronización del corpus en curso."},409);
   busy=true;
   try {
-    const id=requested==="latest" ? (await discoverVgcPastesFormats()).formats[0]?.id??DEFAULT_VGCPASTES_FORMAT_ID : requested;
+    const id=requested==="latest" ? ((await discoverVgcPastesFormats()).formats[0]?.id??DEFAULT_VGCPASTES_FORMAT_ID) : getVgcPastesFormat(requested)!.id;
     const last=await metaCatalogFetchedAt(id);
     const expired=!last || !Number.isFinite(Date.parse(last)) || Date.now()-Date.parse(last)>=VGCPASTES_SOURCE_CACHE_TTL_MS;
     if (payload.refreshCatalog===true || expired) {
