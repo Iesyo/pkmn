@@ -14,6 +14,8 @@ export interface TournamentScoutingTeam {
   record: string;
   pokemon: string[];
   pokepasteUrl: string;
+  sheetPaste?: string;
+  sourceUrl?: string;
 }
 
 export interface TournamentScoutingEvent {
@@ -139,6 +141,7 @@ export function buildTournamentScoutingResponse(
     throw new Error("El snapshot de torneos no tiene el formato esperado");
   }
 
+  const sheets = recordValue(root.sheets) ?? {};
   const uniqueTeams = new Map<string, TournamentScoutingTeam & { tournamentName: string }>();
   for (const compositionValue of root.compositions) {
     const composition = recordValue(compositionValue);
@@ -150,19 +153,28 @@ export function buildTournamentScoutingResponse(
         const team = recordValue(teamValue);
         if (!team) continue;
         const pokepasteUrl = normalizePokepasteUrl(team.pokepasteUrl);
+        const sheetId = typeof team.sheetId === "string" && /^[a-z0-9]{1,80}$/i.test(team.sheetId) ? team.sheetId : "";
+        const sheet = sheetId && typeof sheets[sheetId] === "string" ? (sheets[sheetId] as string).trim() : "";
+        const sheetPaste = sheet && new TextEncoder().encode(sheet).length <= 64*1024 && sheet.split(/\n\s*\n/).length === 6 ? sheet : "";
+        let sourceUrl = "";
+        try { const url=new URL(String(team.sourceUrl ?? "")); if(url.protocol==="https:" && !url.username && !url.password) sourceUrl=url.toString().slice(0,500); } catch {}
         const tournamentName = cleanText(team.tournamentName, "");
         const pokemon = Array.isArray(team.pokemonNames)
           ? team.pokemonNames.map(normalizePokemonName).filter(Boolean).slice(0, 6)
           : [];
-        if (!pokepasteUrl || !tournamentName || pokemon.length !== 6 || uniqueTeams.has(pokepasteUrl)) continue;
-
-        uniqueTeams.set(pokepasteUrl, {
-          id: `team-${pokepasteUrl.split("/").at(-1)}`,
+        if ((!pokepasteUrl && !sheetPaste) || !tournamentName || pokemon.length !== 6) continue;
+        const playerName=cleanText(team.name, "Jugador sin nombre");
+        const identity=pokepasteUrl || JSON.stringify([tournamentName,playerName,sheetId]);
+        if(uniqueTeams.has(identity)) continue;
+        uniqueTeams.set(identity, {
+          id: pokepasteUrl ? `team-${pokepasteUrl.split("/").at(-1)}` : `sheet-${stableHash(identity)}-${sheetId}`,
           playerName: cleanText(team.name, "Jugador sin nombre"),
           placement: numericPlacement(team.placement),
           record: cleanText(team.record, ""),
           pokemon,
-          pokepasteUrl,
+          pokepasteUrl: pokepasteUrl ?? "",
+          ...(sheetPaste ? {sheetPaste} : {}),
+          ...(sourceUrl ? {sourceUrl} : {}),
           tournamentName,
         });
       }
@@ -261,7 +273,8 @@ export function isTournamentScoutingResponse(value: unknown): value is Tournamen
             && team.pokemon.length === 6
             && team.pokemon.every((species) => typeof species === "string" && species.length > 0 && species.length <= 64)
             && typeof team.pokepasteUrl === "string"
-            && normalizePokepasteUrl(team.pokepasteUrl) === team.pokepasteUrl;
+            && (team.pokepasteUrl === "" ? typeof team.sheetPaste === "string" && team.sheetPaste.length > 0 : normalizePokepasteUrl(team.pokepasteUrl) === team.pokepasteUrl)
+            && (team.sheetPaste === undefined || (typeof team.sheetPaste === "string" && new TextEncoder().encode(team.sheetPaste).length <= 64*1024 && team.sheetPaste.split(/\n\s*\n/).length === 6));
         });
     }),
   );
