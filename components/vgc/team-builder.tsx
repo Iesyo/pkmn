@@ -26,7 +26,8 @@ import { TypeBadge } from "./type-badge";
 import { PokemonLibraryDialog } from "./pokemon-library-dialog";
 import type { DamageCalculatorRivalSession, DamageCalculatorSession } from "./damage-calculator";
 import { pokemonLockState, togglePokemonFullLock, type WarRoomOptimizationLocks } from "@/lib/war-room";
-import { Lock, Unlock, Pencil, Sparkles } from "lucide-react";
+import { Lock, Unlock, Pencil, Sparkles, Gauge } from "lucide-react";
+import { MetaSpeedTiers } from "./meta-speed-tiers";
 
 const TeamBuilderOptimizer = lazy(async () => {
   const optimizer = await import("./team-builder-optimizer");
@@ -307,6 +308,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   const [pokemon, setPokemon] = useState<PokemonSet[]>(initialImportState?.pokemon ?? (initialVersion ? cloneForBuilder(initialVersion.pokemon) : Array.from({ length: 6 }, (_, index) => emptyPokemon(index + 1))));
   const [selectedSlot, setSelectedSlot] = useState(0);
   const [builderMode, setBuilderMode] = useState<"edit" | "optimize">("edit");
+  const [sidePanel, setSidePanel] = useState<"speed" | "coverage">("speed");
   const [optimizerStarted, setOptimizerStarted] = useState(false);
   const [optimizerEpoch, setOptimizerEpoch] = useState(0);
   const [optimizationLocks, setOptimizationLocks] = useState<WarRoomOptimizationLocks>({});
@@ -585,7 +587,14 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
-        <BuilderCoverage pokemon={pokemon} teraEnabled={mechanics.includes("tera")} />
+        <div className="min-w-0 space-y-2 xl:sticky xl:top-24">
+          <div role="group" aria-label="Panel lateral" className="flex justify-end gap-1">
+            <button type="button" title="Speed Tiers" aria-label="Speed Tiers" aria-pressed={sidePanel === "speed"} onClick={() => setSidePanel("speed")} className={cn("rounded-md p-1.5", sidePanel === "speed" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500")}><Gauge className="size-3.5" /></button>
+            <button type="button" title="Type Coverage" aria-label="Type Coverage" aria-pressed={sidePanel === "coverage"} onClick={() => setSidePanel("coverage")} className={cn("rounded-md p-1.5", sidePanel === "coverage" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500")}><Shield className="size-3.5" /></button>
+          </div>
+          <MetaSpeedTiers selected={selected} format={format} enabled={sidePanel === "speed"} />
+          {sidePanel === "coverage" ? <BuilderCoverage pokemon={pokemon} teraEnabled={mechanics.includes("tera")} /> : null}
+        </div>
         <div className="min-w-0 space-y-4">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">{pokemon.map((set, index) => <SlotCard key={set.id} pokemon={set} selected={index === selectedSlot} onClick={() => setSelectedSlot(index)} onClear={() => clearSlot(index)} lockState={pokemonLockState(optimizationLocks[set.id])} onToggleLock={() => toggleFullLock(set)} />)}</div>
           {builderMode === "edit" ? <div className="overflow-hidden rounded-[26px] border border-white/8 bg-[#0b1220]/92 shadow-[0_28px_90px_rgba(0,0,0,0.30)]">
