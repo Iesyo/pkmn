@@ -181,11 +181,18 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const position=focus?.win, other:Side=side==="p1"?"p2":"p1";
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
+  const individualSlots=focus?.slots.filter((s):s is Slot=>!!s)??[];
   const decisionOverlay=!hidden&&search&&!search.skipped?<section aria-label="Comparación de jugadas" className="grid grid-cols-2 gap-1 text-slate-800">
     {[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-slate-500/20 bg-white/45"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-[#7c9271]/30 bg-[#c8d9ba]/55"}].map(item=><div key={item.label} className={"flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0 rounded border px-1.5 py-0.5 text-[11px] leading-[14px] "+item.cls}>
       <strong className="shrink-0 whitespace-nowrap">{item.label}</strong>
       <span className="min-w-0 flex-1 basis-[160px] break-words"><ActionLine action={item.action} compact/></span>
       <strong className="ml-auto shrink-0 whitespace-nowrap font-mono tabular-nums">{pct(item.value)}</strong>
+    </div>)}
+  </section>:!hidden&&individualSlots.length>0?<section aria-label="Recomendaciones individuales de la IA" className="grid grid-cols-2 gap-1 text-slate-800">
+    {individualSlots.map((slot,j)=><div key={j} className={"flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0 rounded border border-slate-500/20 bg-white/45 px-1.5 py-0.5 text-[11px] leading-[14px] "+(individualSlots.length===1?"col-span-2":"")}>
+      <strong className="shrink-0">{slot.mon}</strong>
+      <span className="min-w-0 flex-1 break-words text-slate-700">{slot.played??"No observado"}</span>
+      <span className="ml-auto min-w-0 break-words rounded bg-[#c8d9ba]/55 px-1 font-medium text-[#34452f]" title="Preferencia de la política de la IA, no probabilidad de victoria">IA: {slot.top[0]?.[0]??"—"} · <strong className="whitespace-nowrap font-mono tabular-nums">{pct(slot.top[0]?.[1])}</strong></span>
     </div>)}
   </section>:undefined;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
@@ -202,9 +209,7 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
           {position!=null&&Number.isFinite(position)&&<PositionEvaluationBar score={position} className="mb-12 hidden sm:block" label="Valor estimado al inicio; rival = complemento"/>}
           <div className="min-w-0 flex-1">{r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species} decisionOverlay={decisionOverlay}/>:<div><Battlefield r={r} t={focus} side={side}/>{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
         </div>
-        {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:focus&&!decisionOverlay?<div className="space-y-1">
-          {focus.slots.filter((s):s is Slot=>!!s).map((s,j)=><div key={j} className="flex flex-wrap gap-2 rounded border border-white/10 p-2 text-xs"><strong>{s.mon}</strong><span>{s.played??"No observado"}</span><span className="ml-auto text-cyan-200">IA: {s.top[0]?.[0]??"—"} · {pct(s.top[0]?.[1])}</span></div>)}
-        </div>:null}
+        {hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:null}
 
       </main>
       <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
