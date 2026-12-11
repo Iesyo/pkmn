@@ -248,6 +248,7 @@ export const replayAnalysisChunks = sqliteTable("replay_analysis_chunks", {
 export const metaRegulations = sqliteTable("meta_regulations", {
   id:text("id").primaryKey().notNull(), label:text("label").notNull(), sheetGid:text("sheet_gid").notNull().default(""),
   catalogFetchedAt:text("catalog_fetched_at"), featuredAvailable:integer("featured_available").notNull().default(0),
+  analyticsRevision:integer("analytics_revision").notNull().default(0),
 });
 export const metaPastes = sqliteTable("meta_pastes", {
   hash:text("hash").primaryKey().notNull(), raw:text("raw").notNull(), fetchedAt:text("fetched_at").notNull(),
@@ -305,3 +306,9 @@ export const metaSetMoves = sqliteTable("meta_set_moves",{
   foreignKey({columns:[table.regulationId,table.pasteHash,table.slot],foreignColumns:[metaSets.regulationId,metaSets.pasteHash,metaSets.slot]}).onDelete("cascade"),
   index("meta_moves_id_idx").on(table.regulationId,table.moveId),
 ]);
+
+// Materialized analytics responses are disposable; source data is unchanged.
+export const metaAnalyticsCache=sqliteTable("meta_analytics_cache",{
+  regulationId:text("regulation_id").notNull().references(()=>metaRegulations.id,{onDelete:"cascade"}),cohort:text("cohort",{enum:["all","featured","events"]}).notNull(),speciesId:text("species_id").notNull(),
+  revision:integer("revision").notNull(),algorithm:integer("algorithm").notNull(),payload:text("payload").notNull(),builtAt:text("built_at").notNull(),
+},table=>[primaryKey({columns:[table.regulationId,table.cohort,table.speciesId]})]);
