@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAllDataSources, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeftRight, BookOpen, Database, Flame, Hammer, Library, RefreshCw, ScanSearch, Swords } from "lucide-react";
 
@@ -118,6 +119,7 @@ function reorderTeamGroups(
 }
 
 export function VgcDashboard() {
+  const globalRefresh = useGlobalDataRefresh();
   const [storedGroups, setStoredGroups] = useState<TeamGroup[]>([]);
   const [teamFolders, setTeamFolders] = useState<TeamFolder[]>([]);
   const [folderOrderSaving, setFolderOrderSaving] = useState(false);
@@ -427,11 +429,18 @@ export function VgcDashboard() {
             <TabsTrigger value="war-room" className="gap-2 rounded-full px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-4"><Swords className="size-3.5" /><span className="hidden sm:inline">War Room</span></TabsTrigger>
           </TabsList>
 
-          <div className="hidden items-center gap-2 2xl:flex">
+          <div className="flex shrink-0 items-center gap-2">
+            <Button type="button" variant="outline" size="sm" title="Actualizar todas las bases" aria-label="Actualizar todas las bases" disabled={globalRefresh.busy} onClick={() => void refreshAllDataSources()} className="h-8 gap-1.5 rounded-full border-cyan-300/20 bg-cyan-300/5 px-2 text-[10px] text-cyan-200"><RefreshCw className={globalRefresh.busy ? "size-3.5 animate-spin" : "size-3.5"} /><span className="hidden 2xl:inline">{globalRefresh.busy ? globalRefresh.stage : "Actualizar bases"}</span></Button>
+            <div className="hidden items-center gap-2 2xl:flex">
             <ShowdownNamesDialog names={showdownNames} onSaved={setShowdownNames} />
             <Badge variant="outline" className={connection === "ready" ? "gap-1.5 border-emerald-300/15 bg-emerald-300/7 text-emerald-300" : connection === "error" ? "gap-1.5 border-rose-300/15 bg-rose-300/7 text-rose-200" : "gap-1.5 border-cyan-300/15 bg-cyan-300/7 text-cyan-200"}>{connection === "checking" ? <RefreshCw className="size-3 animate-spin" /> : connection === "ready" ? <Database className="size-3" /> : <AlertTriangle className="size-3" />}{connection === "checking" ? "Conectando" : connection === "ready" ? "SQLite listo" : "Persistencia no disponible"}</Badge>
+            </div>
           </div>
         </div>
+        {globalRefresh.busy || globalRefresh.results.length ? <div role="status" aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 border-t border-white/5 px-4 py-1.5 text-[10px] text-slate-400">
+          {globalRefresh.busy ? <span className="text-cyan-200">Actualizando {globalRefresh.stage}…</span> : <span>{globalRefresh.results.every(result => result.ok) ? "Bases revisadas" : "Actualización parcial"}</span>}
+          {globalRefresh.results.map(result => <span key={result.source} title={result.detail} className={result.ok ? "text-emerald-300" : "text-amber-300"}>{result.ok ? "✓" : "!"} {result.source}{!result.ok ? ": " + result.detail : ""}</span>)}
+        </div> : null}
       </header>
 
       <main className="relative mx-auto w-full max-w-none px-3 py-6 sm:px-4 lg:px-5 lg:py-8">
