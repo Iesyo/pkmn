@@ -2,7 +2,7 @@ import { getDatabase } from "@/db/raw";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { loadVgcPastesFormat } from "@/lib/vgcpastes-scouting-server";
 import { currentWarRoomSeason, warRoomReadiness } from "@/lib/war-room-current.mjs";
-import { buildSpeedDistributions, observationsFromPaste, META_SPEED_TTL, type MetaSpeedIndex, type SpeedObservation } from "@/lib/meta-speed-tiers";
+import { buildSpeedDistributions, observationsFromPaste, META_SPEED_TTL, META_SPEED_INDEX_VERSION, type MetaSpeedIndex, type SpeedObservation } from "@/lib/meta-speed-tiers";
 
 export const dynamic = "force-dynamic";
 const BATCH = 12;
@@ -13,7 +13,7 @@ type Cache = {
   urls: string[];
   entries: Record<string, SpeedObservation[] | null>;
 };
-const KEY = "meta_speed_v1_" + CHAMPIONS_REGULATION;
+const KEY = `meta_speed_v${META_SPEED_INDEX_VERSION}_${CHAMPIONS_REGULATION}`;
 let inFlight: Promise<MetaSpeedIndex> | null = null;
 let memory: Cache | null = null;
 
@@ -23,7 +23,7 @@ async function readCache(): Promise<Cache | null> {
   const row = await db.prepare("SELECT value FROM app_settings WHERE key = ?").bind(KEY).first<{ value: string }>();
   if (!row?.value) return null;
   const value = JSON.parse(row.value) as Cache;
-  if (value.index?.regulation !== CHAMPIONS_REGULATION || !Array.isArray(value.urls) || !value.entries) return null;
+  if (value.index?.version !== META_SPEED_INDEX_VERSION || value.index.regulation !== CHAMPIONS_REGULATION || !Array.isArray(value.urls) || !value.entries) return null;
   return memory = value;
 }
 
@@ -70,7 +70,7 @@ async function advance(force: boolean): Promise<MetaSpeedIndex> {
       }
       state = {
         urls, entries,
-        index: { regulation: season.regulation, fetchedAt: source.fetchedAt, expiresAt: now + META_SPEED_TTL,
+        index: { version: META_SPEED_INDEX_VERSION, regulation: season.regulation, fetchedAt: source.fetchedAt, expiresAt: now + META_SPEED_TTL,
           eligible: urls.length, processed: 0, failed: 0, usable: 0, distributions: [], warning: "" },
       };
     } catch (error) {
