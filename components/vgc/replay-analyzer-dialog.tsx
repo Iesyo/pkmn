@@ -181,10 +181,11 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const position=focus?.win, other:Side=side==="p1"?"p2":"p1";
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
-  const decisionOverlay=!hidden&&search&&!search.skipped?<section aria-label="Comparación de jugadas" className="space-y-0.5 text-slate-800">
-    {[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-slate-500/20 bg-white/45"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-[#7c9271]/30 bg-[#c8d9ba]/55"}].map(item=><div key={item.label} className={"rounded border px-1.5 py-0.5 text-[11px] leading-[14px] "+item.cls}>
-      <div className="flex items-baseline justify-between gap-1"><strong>{item.label}</strong><strong className="shrink-0 font-mono tabular-nums">{pct(item.value)}</strong></div>
-      <div className="min-w-0 break-words"><ActionLine action={item.action} compact/></div>
+  const decisionOverlay=!hidden&&search&&!search.skipped?<section aria-label="Comparación de jugadas" className="grid grid-cols-2 gap-1 text-slate-800">
+    {[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-slate-500/20 bg-white/45"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-[#7c9271]/30 bg-[#c8d9ba]/55"}].map(item=><div key={item.label} className={"flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0 rounded border px-1.5 py-0.5 text-[11px] leading-[14px] "+item.cls}>
+      <strong className="shrink-0 whitespace-nowrap">{item.label}</strong>
+      <span className="min-w-0 flex-1 basis-[160px] break-words"><ActionLine action={item.action} compact/></span>
+      <strong className="ml-auto shrink-0 whitespace-nowrap font-mono tabular-nums">{pct(item.value)}</strong>
     </div>)}
   </section>:undefined;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
