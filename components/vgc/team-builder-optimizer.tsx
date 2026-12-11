@@ -1,5 +1,7 @@
 "use client";
 
+import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { CheckCircle2, ExternalLink, Loader2, Lock, Plus, Sparkles, Unlock, X } from "lucide-react";
@@ -431,6 +433,7 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
   }, []);
   const [resourceError, setResourceError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const { epoch: dataEpoch } = useGlobalDataRefresh();
   const [optimizationHistory, setOptimizationHistory] = useState<OptimizationChangeHistory>({});
   const [memberApplyState, setMemberApplyState] = useState<MemberApplyState>(EMPTY_MEMBER_APPLY_STATE);
   const memberApplyRequest = useRef(0);
@@ -450,6 +453,17 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
     };
   }, [workingTeam.pokemon, optimizationLocks, enabled, snapshot, season?.regulation]);
 
+
+  // Refresh evidence without clearing applied edits or their undo history.
+  useEffect(() => {
+    if (!dataEpoch) return;
+    memberApplyRequest.current += 1;
+    metaRequest.current += 1;
+    pasteEvidenceRequest.current += 1;
+    setMemberApplyState(EMPTY_MEMBER_APPLY_STATE);
+    setMetaState(EMPTY_META_STATE);
+    setPasteEvidenceState(EMPTY_PASTE_EVIDENCE_STATE);
+  }, [dataEpoch]);
 
   const workingTeamKey = useMemo(() => workingTeam ? pasteEvidenceTeamKey(workingTeam) : "", [workingTeam]);
   const activePasteEvidence = useMemo(
@@ -482,7 +496,7 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
     };
     void load();
     return () => { active = false; };
-  }, [reloadKey, season, catalogReady, enabled, workingTeam.format]);
+  }, [reloadKey, season, catalogReady, enabled, workingTeam.format, dataEpoch]);
   const optimization = useMemo(() => enabled && workingTeam && resources
     ? optimizeTeam(
       workingTeam.pokemon,
