@@ -49,13 +49,29 @@ test("builder edits do not trigger corpus requests and cache persists incrementa
     readFile(new URL("../components/vgc/team-builder.tsx", import.meta.url),"utf8"),
   ]);
   assert.match(ui, /\}, \[enabled, format, refresh\]\);/);
-  assert.match(ui, /\[species, points, nature\]/);
+  assert.doesNotMatch(ui, /setTailwind|setTrickRoom|setBoost|setScarf|setMega|championsSpeed\(/);
   assert.match(ui, /\[index, speed, trickRoom\]/);
   assert.match(route, /t\.hasEvs && t\.pokepasteUrl/);
   assert.match(route, /pending\.slice\(0, BATCH\)/);
   assert.match(route, /if \(previous != null\) entries\[url\] = previous/);
   assert.match(route, /INSERT INTO app_settings/);
   assert.match(route, /state\.index\.expiresAt <= now/);
-  assert.match(builder, /<MetaSpeedTiers selected=\{selected\}/);
+  assert.match(builder, /<MetaSpeedTiers draft=\{calculatorLeft\} speed=\{calculatorEffectiveStats.left\?\.spe \?\? null\} trickRoom=\{Boolean\(calculatorField.trickRoom\)\}/);
   assert.match(builder, /<BuilderCoverage pokemon=\{pokemon\}/);
+});
+
+test("the calculator and meta sidebar share the same effective stats and slot context", async () => {
+  const [builder, calculator, ui] = await Promise.all([
+    readFile(new URL("../components/vgc/team-builder.tsx", import.meta.url),"utf8"),
+    readFile(new URL("../components/vgc/damage-calculator.tsx", import.meta.url),"utf8"),
+    readFile(new URL("../components/vgc/meta-speed-tiers.tsx", import.meta.url),"utf8"),
+  ]);
+  assert.match(builder, /calculatorSessions\[calculatorSessionKey\] \?\? defaultCalculatorSession/);
+  assert.match(builder, /sharedRival \? \{ \.\.\.baseCalculatorSession, \.\.\.sharedRival \}/);
+  assert.match(builder, /calculateEffectiveStats\(format, calculatorLeft, calculatorRight, calculatorField\)/);
+  assert.match(builder, /effectiveStats=\{calculatorEffectiveStats\}/);
+  assert.match(calculator, /providedEffectiveStats \?\? calculateEffectiveStats/);
+  assert.match(calculator, /const leftSpeed = effectiveStats.left\?\.spe \?\? null/);
+  assert.match(ui, /compareSpeed\(d, speed, trickRoom\)/);
+  assert.doesNotMatch(ui, /type="checkbox"|Nivel de velocidad/);
 });
