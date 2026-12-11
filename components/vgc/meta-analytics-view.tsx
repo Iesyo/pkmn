@@ -12,6 +12,7 @@ const selectStyle="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text
 const number=(n:number|null|undefined)=>(n??0).toLocaleString("es-MX");
 const pct=(n:number,d:number)=>d>0?(100*n/d).toFixed(1)+"%":"—";
 const stats=["hp","atk","def","spa","spd","spe"] as const;
+const TOP_FREQUENCY_LIMIT=10;
 const statLabels=["HP","Atk","Def","SpA","SpD","Spe"];
 async function getData<T>(params:URLSearchParams,signal:AbortSignal):Promise<T>{
   const response=await fetch("/api/meta-analytics?"+params,{cache:"no-store",signal});
@@ -120,8 +121,8 @@ export function MetaAnalyticsView(){
         {detailError?<p role="alert" className="text-xs text-amber-200">{detailError}</p>:null}
         {detail&&coverage?<><div className="grid gap-3 md:grid-cols-2">
           <Frequencies title="Formas publicadas" rows={detail.forms} denominator={coverage.publications}/>
-          <Frequencies title="Compañeros frecuentes" rows={detail.partners} denominator={coverage.publications}/>
-          {([["moves","Movimientos (4 únicos)"],["items","Objetos"],["abilities","Habilidades"],["natures","Naturalezas"],["tera","Teratipos"]] as const).filter(([key])=>key!=="tera"||coverage.tera>0).map(([key,title])=><Frequencies key={key} title={title} rows={detail.fields.filter(x=>x.kind===key)} denominator={coverage[key]} total={coverage.sets}/>)}
+          <Frequencies title="Compañeros frecuentes · Top 10" rows={detail.partners.slice(0,TOP_FREQUENCY_LIMIT)} denominator={coverage.publications}/>
+          {([["moves","Movimientos (4 únicos) · Top 10"],["items","Objetos · Top 10"],["abilities","Habilidades"],["natures","Naturalezas"],["tera","Teratipos"]] as const).filter(([key])=>key!=="tera"||coverage.tera>0).map(([key,title])=><Frequencies key={key} title={title} rows={detail.fields.filter(x=>x.kind===key).slice(0,key==="moves"||key==="items"?TOP_FREQUENCY_LIMIT:undefined)} denominator={coverage[key]} total={coverage.sets}/>)}
           <Spreads rows={detail.spreads} denominator={coverage.points} total={coverage.sets}/>
         </div>
         <section className={card}><div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-bold text-slate-100">Combinaciones publicadas</h3><span className="text-[10px] text-slate-500">{number(coverage.complete_sets)}/{number(coverage.sets)} observ.</span></div>
