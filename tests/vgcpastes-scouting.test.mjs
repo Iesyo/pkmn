@@ -474,3 +474,20 @@ test("unconfirmed named tabs do not emit exception stacks or corrupt the current
     server.clearVgcPastesScoutingCache();
   }
 });
+
+
+test("recovers a known Champions sheet through its title but rejects a wrong regulation",async()=>{
+  const {loadVgcPastesFormat,clearVgcPastesScoutingCache}=await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
+  clearVgcPastesScoutingCache();
+  const requests=[];
+  const result=await loadVgcPastesFormat("champions-m-a",{force:true,now:Date.now(),fetcher:async input=>{
+    const url=new URL(String(input));requests.push(url);
+    if(url.searchParams.get("sheet")==="Champions M-A")return new Response(vgcpastesCsv(2).replaceAll("MC00","MA00"));
+    return new Response("",{status:404});
+  }});
+  assert.equal(result.teams.length,2);
+  assert.ok(result.teams.every(t=>t.id.startsWith("MA")));
+  assert.ok(requests.some(url=>url.searchParams.get("sheet")==="Champions M-A"));
+  clearVgcPastesScoutingCache();
+  await assert.rejects(()=>loadVgcPastesFormat("champions-m-a",{force:true,now:Date.now(),fetcher:async()=>new Response(vgcpastesCsv(2))}),/Team ID/);
+});
