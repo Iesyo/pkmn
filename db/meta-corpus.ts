@@ -8,6 +8,12 @@ type Pending = { url: string; paste_hash: string | null; attempts: number };
 const MAX_PASTE_BYTES = 64 * 1024;
 const BATCH_SIZE = 12;
 const CATALOG_CHUNK = 8;
+const PAUSE_KEY="meta_corpus_pause_until";
+class PasteRateLimitError extends Error {}
+async function corpusPausedUntil(db:D1Database) {
+  const row=await db.prepare("SELECT value FROM app_settings WHERE key=?").bind(PAUSE_KEY).first<{value:string}>();
+  return row?.value && row.value>new Date().toISOString() ? row.value : null;
+}
 
 export async function recordMetaCatalog(source: Catalog) {
   if (!source.teams.length) throw new Error("No se puede registrar un catálogo vacío.");
@@ -53,6 +59,7 @@ export async function metaCatalogFetchedAt(formatId: string) {
 async function downloadPaste(url: string) {
   if (!/^https:\/\/pokepast\.es\/[a-z0-9]+$/i.test(url)) throw new Error("URL de PokéPaste inválida.");
   const response = await fetch(url+"/raw",{headers:{accept:"text/plain"},redirect:"manual",signal:AbortSignal.timeout(10_000)});
+  if (response.status===429) throw new PasteRateLimitError("PokéPaste HTTP 429; pausa de descarga.");
   if (!response.ok) throw new Error("PokéPaste HTTP "+response.status);
   const length=Number(response.headers.get("content-length"));
   if (length>MAX_PASTE_BYTES) throw new Error("Paste demasiado grande.");
@@ -106,9 +113,14 @@ async function archivePaste(entry: Pending) {
   const existing=await db.prepare("SELECT p.hash,p.raw FROM meta_paste_urls u JOIN meta_pastes p ON p.hash=u.paste_hash WHERE u.url=?")
     .bind(entry.url).first<{hash:string;raw:string}>();
   if (existing) return existing;
+  if (await corpusPausedUntil(db)) return null;
   let raw:string;
   try { raw=await downloadPaste(entry.url); }
   catch (error) {
+    if (error instanceof PasteRateLimitError) {
+      await db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP")
+        .bind(PAUSE_KEY,new Date(Date.now()+60*60_000).toISOString()).run();
+    }
     const delay=Math.min(12*60,15*Math.pow(2,Math.min(entry.attempts,6)))*60_000;
     await db.prepare("UPDATE meta_paste_urls SET attempts=attempts+1,retry_after=?,last_error=? WHERE url=? AND paste_hash IS NULL")
       .bind(new Date(Date.now()+delay).toISOString(),String(error instanceof Error ? error.message : error).slice(0,500),entry.url).run();
@@ -162,6 +174,7 @@ export async function advanceMetaCorpus(regulationId:string) {
   // Small batches with one writer; successful content is durable even if
   // normalization or the caller's connection fails.
   for (let i=0;i<pending.results.length;i+=3) {
+    if (await corpusPausedUntil(db)) break;
     const archived=await Promise.all(pending.results.slice(i,i+3).map(readOrArchivePaste));
     const unique=new Map(archived.filter((x):x is {hash:string;raw:string}=>Boolean(x)).map(x=>[x.hash,x.raw]));
     for (const [hash,raw] of unique) await normalizeArchivedPaste(regulationId,hash,raw);
@@ -181,7 +194,7 @@ export async function metaCorpusStatus() {
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='error') AS parse_errors,
     (SELECT COUNT(*) FROM meta_sets s JOIN meta_teams t ON t.regulation_id=s.regulation_id AND t.paste_hash=s.paste_hash WHERE s.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS observed_sets
     FROM meta_regulations r ORDER BY r.id DESC`).bind(new Date().toISOString(),META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION).all();
-  return {regulations:result.results};
+  return {regulations:result.results,pausedUntil:await corpusPausedUntil(db)};
 }
 
 // A fresh completed catalogue survives process restarts. Historical rows
