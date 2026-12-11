@@ -7,7 +7,7 @@ import { createServer } from "vite";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const vite = await createServer({ appType: "custom", configFile: false, root, resolve: { alias: { "@": root } }, server: { middlewareMode: true } });
 after(async () => { await vite.close(); });
-const { observedStatPoints, championsSpeed, observationsFromPaste, buildSpeedDistributions, compareSpeed, META_SPEED_TTL } = await vite.ssrLoadModule("/lib/meta-speed-tiers.ts");
+const { observedStatPoints, championsSpeed, observationsFromPaste, buildSpeedDistributions, compareSpeed, META_SPEED_TTL, META_SPEED_INDEX_VERSION, observedItemSpeed } = await vite.ssrLoadModule("/lib/meta-speed-tiers.ts");
 
 test("only explicit legal Champions allocations contribute observed speed", () => {
   assert.equal(observedStatPoints("32 HP / 32 Atk / 2 Def"), 0);
@@ -76,4 +76,39 @@ test("the calculator and meta sidebar share the same effective stats and slot co
   assert.match(calculator, /const leftSpeed = effectiveStats.left\?\.spe \?\? null/);
   assert.match(ui, /compareSpeed\(d, speed, trickRoom\)/);
   assert.doesNotMatch(ui, /type="checkbox"|Nivel de velocidad/);
+});
+
+test("Choice Scarf is counted once per observed rival and rounds odd speeds down", () => {
+  assert.equal(observedItemSpeed(131, "Choice Scarf"), 196);
+  assert.equal(observedItemSpeed(130, "choice scarf"), 195);
+  assert.equal(observedItemSpeed(131, "Focus Sash"), 131);
+  assert.equal(observedItemSpeed(131, ""), 131);
+  const blocks = [
+    "Garchomp @ Choice Scarf\nEVs: 32 HP / 32 Atk / 2 Def\nAdamant Nature\n- Protect",
+    "Garchomp @ Focus Sash\nEVs: 32 HP / 32 Atk / 2 Def\nAdamant Nature\n- Protect",
+    ...Array.from({length:4}, () => "Incineroar\n- Protect"),
+  ];
+  const raw = championsSpeed("Garchomp", 0, "Adamant");
+  const samples = observationsFromPaste(blocks.join("\n\n"));
+  assert.equal(samples.length, 2);
+  assert.equal(samples[0].speed, Math.floor(raw * 3 / 2));
+  assert.equal(samples[1].speed, raw);
+  const [d] = buildSpeedDistributions(samples);
+  assert.equal(d.total, 2);
+  assert.equal(d.scarfCount, 1);
+  assert.deepEqual(compareSpeed(d, raw+1), { wins:1,ties:0,losses:1 });
+  assert.deepEqual(compareSpeed(d, samples[0].speed), { wins:1,ties:1,losses:0 });
+  assert.deepEqual(compareSpeed(d, raw+1, true), { wins:1,ties:0,losses:1 });
+});
+
+test("the item-aware index cannot reuse v1 item-blind observations", async () => {
+  assert.equal(META_SPEED_INDEX_VERSION, 2);
+  const [route,ui] = await Promise.all([
+    readFile(new URL("../app/api/meta-speed-tiers/route.ts", import.meta.url),"utf8"),
+    readFile(new URL("../components/vgc/meta-speed-tiers.tsx", import.meta.url),"utf8"),
+  ]);
+  assert.ok(route.includes('meta_speed_v${META_SPEED_INDEX_VERSION}_${CHAMPIONS_REGULATION}'));
+  assert.match(route, /value.index\?\.version !== META_SPEED_INDEX_VERSION/);
+  assert.match(ui, /data.version !== META_SPEED_INDEX_VERSION/);
+  assert.match(ui, /cached\?\.version === META_SPEED_INDEX_VERSION/);
 });
