@@ -62,7 +62,13 @@ test("infrastructure indicators are global while local warnings remain", async (
     "app/vgc-dashboard.tsx","components/vgc/team-panel.tsx","components/vgc/team-builder.tsx",
     "components/vgc/war-room.tsx","components/vgc/tournament-scouting-browser.tsx","lib/global-data-refresh.ts"
   ].map(read));
-  assert.match(dashboard, /aria-label="Estado global de las bases"/);
+  assert.match(dashboard, /aria-label=\{"Estado global de las bases: " \+ basesDetail\}/);
+  assert.equal((dashboard.match(/aria-label=\{"Estado global de las bases: " \+ basesDetail\}/g) ?? []).length, 1);
+  assert.ok(dashboard.indexOf('aria-label={"Estado global de las bases: " + basesDetail}') < dashboard.indexOf('title="Actualizar todas las bases"'));
+  assert.match(dashboard, /const basesError = connection === "error" \|\| globalRefresh.catalog.phase === "error"/);
+  assert.match(dashboard, /const basesDate = globalRefresh.catalog.phase === "ready" \? globalRefresh.catalog.detail : ""/);
+  assert.match(dashboard, /globalRefresh.tournaments \|\| globalRefresh.busy \|\| globalRefresh.results.length \? <div/);
+  assert.doesNotMatch(dashboard, /title=\{globalRefresh.catalog.detail \|\| "Cargando Pokédex"\}/);
   assert.match(dashboard, /SQLite listo/);
   assert.doesNotMatch(team, />SQLite<\//);
   assert.doesNotMatch(builder, /Showdown · \$\{dex.metadata.captured\}/);
