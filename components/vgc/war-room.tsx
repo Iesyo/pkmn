@@ -1,5 +1,7 @@
 "use client";
 
+import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Crosshair, Database, ExternalLink, Gamepad2, Info, Loader2, RefreshCw, Search, Shield, Swords, Users } from "lucide-react";
@@ -330,6 +332,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
   }, []);
   const [resourceError, setResourceError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const { epoch: dataEpoch } = useGlobalDataRefresh();
   const [rivalQuery, setRivalQuery] = useState("");
   const [rivalId, setRivalId] = useState("");
   const [rivalState, setRivalState] = useState<RivalSetState>(EMPTY_RIVAL_STATE);
@@ -343,7 +346,6 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
     if (!catalogReady || !season) return;
     const formatId = season.formatId;
     const load = async () => {
-      setResources(null);
       setResourceError("");
       try {
         const [response, snapshot] = await Promise.all([
@@ -360,7 +362,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
     };
     void load();
     return () => { active = false; };
-  }, [reloadKey, season, catalogReady]);
+  }, [reloadKey, season, catalogReady, dataEpoch]);
 
   const audit = useMemo(() => workingTeam && resources
     ? auditTeam(workingTeam.pokemon.filter((set) => set.species.trim()), resources.corpus.teams, resources.snapshot, { teamFormat: workingTeam.format })
