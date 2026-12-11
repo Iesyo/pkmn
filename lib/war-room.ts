@@ -414,6 +414,9 @@ export function createWarRoomPokemonLocks(identity = false): WarRoomPokemonLocks
   };
 }
 
+export function pokemonLockState(locks: WarRoomPokemonLocks | undefined): "none" | "partial" | "full"{if(!locks)return "none";const fields=[locks.identity,locks.item,locks.ability,locks.nature,locks.statPoints,...locks.moves];return fields.every(Boolean)?"full":fields.some(Boolean)?"partial":"none";}
+export function togglePokemonFullLock(locks: WarRoomPokemonLocks | undefined): WarRoomPokemonLocks{const locked=pokemonLockState(locks)!=="full";return {identity:locked,item:locked,ability:locked,nature:locked,statPoints:locked,moves:[locked,locked,locked,locked]};}
+
 function isLegacyLockInput(value: WarRoomOptimizationLockInput): value is Iterable<string> {
   return typeof (value as Iterable<string>)[Symbol.iterator] === "function";
 }

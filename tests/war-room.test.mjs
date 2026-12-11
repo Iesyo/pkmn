@@ -1127,3 +1127,20 @@ test("Featured metadata prioritizes equally relevant paste evidence without dupl
   assert.equal(selected[0].id,"z-featured");
   assert.equal(selected[0].featured,true);
 });
+
+test("slot lock protects identity and every set field, with partial state and full release", async () => {
+  const { createWarRoomPokemonLocks, pokemonLockState, togglePokemonFullLock } = await vite.ssrLoadModule("/lib/war-room.ts");
+  const unlocked = createWarRoomPokemonLocks();
+  const identityOnly = createWarRoomPokemonLocks(true);
+  const setOnly = { ...togglePokemonFullLock(unlocked), identity: false };
+  const full = togglePokemonFullLock(unlocked);
+  assert.equal(pokemonLockState(undefined), "none");
+  assert.equal(pokemonLockState(unlocked), "none");
+  assert.equal(pokemonLockState(identityOnly), "partial");
+  assert.equal(pokemonLockState(setOnly), "partial");
+  assert.equal(pokemonLockState(full), "full");
+  assert.deepEqual(full, { identity: true, item: true, ability: true, nature: true, statPoints: true, moves: [true, true, true, true] });
+  assert.deepEqual(togglePokemonFullLock(identityOnly), full);
+  assert.deepEqual(togglePokemonFullLock(setOnly), full);
+  assert.deepEqual(togglePokemonFullLock(full), unlocked);
+});

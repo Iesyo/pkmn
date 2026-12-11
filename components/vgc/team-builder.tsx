@@ -25,8 +25,8 @@ import { browserSessionStorage, readSessionDraft, writeSessionDraft } from "@/li
 import { TypeBadge } from "./type-badge";
 import { PokemonLibraryDialog } from "./pokemon-library-dialog";
 import type { DamageCalculatorRivalSession, DamageCalculatorSession } from "./damage-calculator";
-import { createWarRoomPokemonLocks, type WarRoomOptimizationLocks } from "@/lib/war-room";
-import { Lock, Unlock } from "lucide-react";
+import { pokemonLockState, togglePokemonFullLock, type WarRoomOptimizationLocks } from "@/lib/war-room";
+import { Lock, Unlock, Pencil, Sparkles } from "lucide-react";
 
 const TeamBuilderOptimizer = lazy(async () => {
   const optimizer = await import("./team-builder-optimizer");
@@ -88,7 +88,7 @@ function BuilderCoverage({ pokemon, teraEnabled }: { pokemon: PokemonSet[]; tera
   );
 }
 
-function SlotCard({ pokemon, selected, onClick, onClear, locked, onToggleLock }: { pokemon: PokemonSet; selected: boolean; onClick: () => void; onClear: () => void; locked: boolean; onToggleLock: () => void }) {
+function SlotCard({ pokemon, selected, onClick, onClear, lockState, onToggleLock }: { pokemon: PokemonSet; selected: boolean; onClick: () => void; onClear: () => void; lockState: "none" | "partial" | "full"; onToggleLock: () => void }) {
   return (
     <div className={cn("relative h-56 min-w-0 overflow-hidden rounded-2xl border transition", selected ? "border-cyan-300/55 bg-cyan-300/8 shadow-[0_0_24px_rgba(103,232,249,0.10)]" : "border-white/8 bg-[#0c1424] hover:border-white/16")}>
       <button type="button" onClick={onClick} aria-pressed={selected} aria-label={pokemon.species ? `Editar ${pokemon.species}` : `Elegir Pokémon para el slot ${pokemon.slot}`} className="flex h-full w-full min-w-0 flex-col p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300/60">
@@ -111,7 +111,7 @@ function SlotCard({ pokemon, selected, onClick, onClear, locked, onToggleLock }:
           <div className="flex h-full flex-col items-center justify-center text-center"><Plus className="size-8 text-slate-700" /><p className="mt-2 text-xs font-black text-slate-500">Elegir Pokémon</p><p className="mt-1 text-[9px] text-slate-700">Slot {pokemon.slot}</p></div>
         )}
       </button>
-      {pokemon.species ? <button type="button" onClick={onToggleLock} aria-pressed={locked} aria-label={`${locked ? "Liberar" : "Bloquear"} identidad de ${pokemon.species}`} title={locked ? "Liberar identidad" : "Bloquear identidad"} className={cn("absolute right-10 top-2 z-20 flex size-6 items-center justify-center rounded-full border border-white/8 bg-slate-900/90", locked ? "text-cyan-300" : "text-slate-500")}>{locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}</button> : null}
+      {pokemon.species ? <button type="button" onClick={onToggleLock} aria-pressed={lockState === "partial" ? "mixed" : lockState === "full"} aria-label={`${lockState === "full" ? "Liberar" : "Bloquear"} identidad y set de ${pokemon.species}`} title={lockState === "full" ? "Liberar Pokémon completo" : lockState === "partial" ? "Bloqueo parcial · proteger Pokémon completo" : "Bloquear Pokémon completo"} className={cn("absolute right-10 top-2 z-20 flex size-6 items-center justify-center rounded-full border border-white/8 bg-slate-900/90", lockState === "full" ? "text-cyan-300" : lockState === "partial" ? "text-amber-300" : "text-slate-500")}>{lockState === "none" ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}</button> : null}
       {pokemon.species ? <button type="button" onClick={onClear} title={`Quitar ${pokemon.species}`} aria-label={`Quitar ${pokemon.species} del Team`} className="absolute right-2 top-2 z-20 flex size-6 items-center justify-center rounded-full border border-white/8 bg-slate-900/90 text-slate-500 transition hover:border-rose-300/25 hover:bg-rose-300/10 hover:text-rose-300"><X className="size-3.5" /></button> : null}
     </div>
   );
@@ -369,11 +369,14 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
     pokemon, matches: [], games: 0, wins: 0, leads: [],
   }), [sourceTeamId, teamName, initialVersion, format, mechanics, paste, pokemon]);
 
-  function toggleIdentity(set: PokemonSet) {
+  function toggleFullLock(set: PokemonSet) {
     if (!set.species) return;
     setOptimizationLocks(current => {
-      const locks = current[set.id] ?? createWarRoomPokemonLocks();
-      return { ...current, [set.id]: { ...locks, identity: !locks.identity } };
+      const next = togglePokemonFullLock(current[set.id]);
+      if (next.identity) return { ...current, [set.id]: next };
+      const remaining = { ...current };
+      delete remaining[set.id];
+      return remaining;
     });
   }
 
@@ -576,7 +579,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
           </div>
           <div className="flex flex-wrap gap-2"><MyTeamsDialog groups={groups} onLoad={loadVersion} /><PokemonLibraryDialog format={format} onLoad={loadPokemonFromLibrary} /><PasteDialog mode="import" paste="" onImport={importPaste} /><PasteDialog mode="export" paste={paste} downloadName={teamName} /><Button variant="outline" onClick={openWarRoom} className="gap-2 rounded-full border-violet-300/15 bg-violet-300/5 text-violet-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={resetBuilder} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-200"><Eraser className="size-4" />Nuevo</Button><Button onClick={saveTeam} disabled={saving} className="gap-2 rounded-full bg-cyan-300 px-5 font-black text-slate-950 hover:bg-cyan-200">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}{sourceTeamId ? "Guardar versión" : "Guardar en Teams"}</Button></div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Mecánicas</span>{(["tera", "dynamax", "mega", "zmove"] as BattleMechanic[]).map((mechanic) => <label key={mechanic} className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px]", mechanics.includes(mechanic) ? "border-cyan-300/20 bg-cyan-300/8 text-cyan-100" : "border-white/7 bg-white/3 text-slate-600", format !== "custom" && "pointer-events-none opacity-75")}><Checkbox checked={mechanics.includes(mechanic)} disabled={format !== "custom"} onCheckedChange={(checked) => setMechanics((current) => checked ? [...new Set([...current, mechanic])] : current.filter((entry) => entry !== mechanic))} />{MECHANIC_LABELS[mechanic]}</label>)}<div className="ml-auto flex items-center gap-2"><span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px]", dex ? "bg-emerald-300/7 text-emerald-300" : "bg-white/4 text-slate-500")}>{dex ? <Database className="size-3" /> : <Loader2 className="size-3 animate-spin" />}{dex ? `Showdown · ${dex.metadata.captured}` : "Cargando Pokédex"}</span><Button type="button" variant="ghost" size="sm" onClick={refreshDatabases} disabled={refreshingDex} className="h-7 gap-1.5 rounded-full border border-white/8 bg-white/3 px-2.5 text-[9px] text-slate-400 hover:bg-cyan-300/8 hover:text-cyan-100">{refreshingDex ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}Actualizar bases</Button></div></div>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Mecánicas</span>{(["tera", "dynamax", "mega", "zmove"] as BattleMechanic[]).map((mechanic) => <label key={mechanic} className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px]", mechanics.includes(mechanic) ? "border-cyan-300/20 bg-cyan-300/8 text-cyan-100" : "border-white/7 bg-white/3 text-slate-600", format !== "custom" && "pointer-events-none opacity-75")}><Checkbox checked={mechanics.includes(mechanic)} disabled={format !== "custom"} onCheckedChange={(checked) => setMechanics((current) => checked ? [...new Set([...current, mechanic])] : current.filter((entry) => entry !== mechanic))} />{MECHANIC_LABELS[mechanic]}</label>)}<div className="ml-auto flex flex-wrap items-center gap-2"><div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-slate-950/60 p-0.5" role="group" aria-label="Modo de Team Builder"><button type="button" title="Editar" aria-label="Editar" aria-pressed={builderMode === "edit"} onClick={() => setBuilderMode("edit")} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "edit" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Pencil className="size-3.5" /></button><button type="button" title="Optimizar" aria-label="Optimizar" aria-pressed={builderMode === "optimize"} onClick={() => { setOptimizerStarted(true); setBuilderMode("optimize"); }} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "optimize" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Sparkles className="size-3.5" /></button></div><span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px]", dex ? "bg-emerald-300/7 text-emerald-300" : "bg-white/4 text-slate-500")}>{dex ? <Database className="size-3" /> : <Loader2 className="size-3 animate-spin" />}{dex ? `Showdown · ${dex.metadata.captured}` : "Cargando Pokédex"}</span><Button type="button" variant="ghost" size="sm" onClick={refreshDatabases} disabled={refreshingDex} className="h-7 gap-1.5 rounded-full border border-white/8 bg-white/3 px-2.5 text-[9px] text-slate-400 hover:bg-cyan-300/8 hover:text-cyan-100">{refreshingDex ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}Actualizar bases</Button></div></div>
         {draftReady ? <p className="mt-2 text-[10px] text-slate-400">{draftStorageOk ? "Borrador protegido en esta pestaña · no crea versiones automáticamente" : "No se pudo guardar el borrador local; guarda el equipo antes de recargar."}</p> : null}
         {message ? <p className="mt-3 rounded-xl border border-emerald-300/15 bg-emerald-300/5 px-3 py-2 text-xs text-emerald-200">{message}</p> : null}{error ? <p role="alert" className="mt-3 rounded-xl border border-rose-300/20 bg-rose-300/8 px-3 py-2 text-xs text-rose-200">{error}</p> : null}{dexError ? <p role="alert" className="mt-3 flex items-center gap-2 rounded-xl border border-rose-300/20 bg-rose-300/8 px-3 py-2 text-xs text-rose-200"><AlertTriangle className="size-4" />{dexError}</p> : null}
       </div>
@@ -584,11 +587,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
       <div className="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
         <BuilderCoverage pokemon={pokemon} teraEnabled={mechanics.includes("tera")} />
         <div className="min-w-0 space-y-4">
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">{pokemon.map((set, index) => <SlotCard key={set.id} pokemon={set} selected={index === selectedSlot} onClick={() => setSelectedSlot(index)} onClear={() => clearSlot(index)} locked={Boolean(optimizationLocks[set.id]?.identity)} onToggleLock={() => toggleIdentity(set)} />)}</div>
-          <div className="flex items-center gap-2" role="group" aria-label="Modo de Team Builder">
-            <Button type="button" variant={builderMode === "edit" ? "default" : "outline"} aria-pressed={builderMode === "edit"} onClick={() => setBuilderMode("edit")}>Editar</Button>
-            <Button type="button" variant={builderMode === "optimize" ? "default" : "outline"} aria-pressed={builderMode === "optimize"} onClick={() => { setOptimizerStarted(true); setBuilderMode("optimize"); }}>Optimizar</Button>
-          </div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">{pokemon.map((set, index) => <SlotCard key={set.id} pokemon={set} selected={index === selectedSlot} onClick={() => setSelectedSlot(index)} onClear={() => clearSlot(index)} lockState={pokemonLockState(optimizationLocks[set.id])} onToggleLock={() => toggleFullLock(set)} />)}</div>
           {builderMode === "edit" ? <div className="overflow-hidden rounded-[26px] border border-white/8 bg-[#0b1220]/92 shadow-[0_28px_90px_rgba(0,0,0,0.30)]">
             <div data-team-calculator className="min-h-[44rem]">
               {dex && draftReady ? (

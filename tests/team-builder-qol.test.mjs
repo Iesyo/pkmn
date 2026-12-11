@@ -85,3 +85,19 @@ test("loads a tournament import as a new unsaved Builder draft", async () => {
   assert.match(source, /initialImport \? \[\.\.\.DEFAULT_BATTLE_MECHANICS\]/);
   assert.match(source, /importado como borrador/);
 });
+
+test("places a compact icon-only mode switch in the existing header and uses a full-slot lock", async () => {
+  const source = await readFile(builderSourceUrl, "utf8");
+  assert.match(source, /<div className="ml-auto flex flex-wrap items-center gap-2"><div[^>]+aria-label="Modo de Team Builder"/);
+  assert.match(source, /title="Editar" aria-label="Editar"/);
+  assert.match(source, /title="Optimizar" aria-label="Optimizar"/);
+  assert.match(source, /<Pencil className="size-3.5" \/>/);
+  assert.match(source, /<Sparkles className="size-3.5" \/>/);
+  assert.doesNotMatch(source, />Editar<\/Button>/);
+  assert.doesNotMatch(source, />Optimizar<\/Button>/);
+  assert.match(source, /lockState=\{pokemonLockState\(optimizationLocks\[set.id\]\)\}/);
+  assert.match(source, /onToggleLock=\{\(\) => toggleFullLock\(set\)\}/);
+  assert.match(source, /lockState === "partial" \? "mixed"/);
+  assert.match(source, /togglePokemonFullLock\(current\[set.id\]\)/);
+  assert.match(source, /delete remaining\[set.id\]/);
+});
