@@ -101,3 +101,17 @@ test("places a compact icon-only mode switch in the existing header and uses a f
   assert.match(source, /togglePokemonFullLock\(current\[set.id\]\)/);
   assert.match(source, /delete remaining\[set.id\]/);
 });
+
+test("optimizer has no redundant draft validation or A/B comparison footer", async () => {
+  const [builder, optimizer] = await Promise.all([
+    readFile(builderSourceUrl, "utf8"),
+    readFile(new URL("../components/vgc/team-builder-optimizer.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.doesNotMatch(optimizer, /Valida o continúa con el borrador|Comparar con original|Volver a editar/);
+  assert.doesNotMatch(optimizer, /WarRoomAutoLab|optimizationComparison|onCompare|onOpenBuilder|cloneTeamVersion/);
+  assert.doesNotMatch(builder, /<TeamBuilderOptimizer[^>]*onOpenBuilder/);
+  assert.match(builder, /title="Editar" aria-label="Editar"/);
+  assert.match(optimizer, /onUndoChange=\{undoOptimizationChange\}/);
+  assert.match(optimizer, /onApplySet=\{applySetSuggestion\}/);
+  assert.match(optimizer, /onApplyMember=\{\(member\) => void applyMember\(member\)\}/);
+});

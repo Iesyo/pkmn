@@ -622,7 +622,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
             </div>
           </div> : null}
           {optimizerStarted && draftReady ? <Suspense fallback={<p role="status" className="text-xs text-slate-400">Cargando optimizador…</p>}>
-            <TeamBuilderOptimizer key={optimizerEpoch} team={optimizerTeam} snapshot={dex} enabled={builderMode === "optimize"} optimizationLocks={optimizationLocks} setOptimizationLocks={setOptimizationLocks} onPokemonChange={applyOptimizedPokemon} onOpenBuilder={() => setBuilderMode("edit")} />
+            <TeamBuilderOptimizer key={optimizerEpoch} team={optimizerTeam} snapshot={dex} enabled={builderMode === "optimize"} optimizationLocks={optimizationLocks} setOptimizationLocks={setOptimizationLocks} onPokemonChange={applyOptimizedPokemon} />
           </Suspense> : null}
         </div>
       </div>

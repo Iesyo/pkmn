@@ -2,9 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { CheckCircle2, ExternalLink, Hammer, Loader2, Lock, Plus, Scale, Sparkles, Unlock, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Loader2, Lock, Plus, Sparkles, Unlock, X } from "lucide-react";
 
-import { WarRoomAutoLab } from "@/components/vgc/war-room-auto-lab";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -44,12 +43,6 @@ type OptimizationChangeStep = {
 
 type OptimizationChangeHistory = Record<string, OptimizationChangeStep[]>;
 
-type OptimizationComparisonSnapshot = {
-  token: number;
-  original: TeamVersion;
-  optimized: TeamVersion;
-};
-
 type MemberApplyState = {
   species: string;
   setId: string;
@@ -80,19 +73,6 @@ const EMPTY_PASTE_EVIDENCE_STATE: PasteEvidenceState = {
   failed: 0,
   error: "",
 };
-
-function cloneTeamVersion(version: TeamVersion): TeamVersion {
-  return {
-    ...version,
-    mechanics: version.mechanics ? [...version.mechanics] : undefined,
-    pokemon: version.pokemon.map((set) => ({
-      ...set,
-      mechanics: set.mechanics ? { ...set.mechanics } : undefined,
-      moves: set.moves.map((move) => ({ ...move })),
-      performance: { ...set.performance },
-    })),
-  };
-}
 
 function pasteEvidenceTeamKey(team: TeamVersion) {
   return team.pokemon.map((set) => [
@@ -337,10 +317,6 @@ function OptimizationView({
   onToggleLock,
   onToggleWholeSet,
   onLoadMeta,
-  onOpenBuilder,
-  onCompare,
-  canCompare,
-  comparisonOpen,
   onApplySet,
   onApplyMember,
   onUndoChange,
@@ -355,10 +331,6 @@ function OptimizationView({
   onToggleLock: (id: string, field: WarRoomLockField) => void;
   onToggleWholeSet: (id: string, locked: boolean) => void;
   onLoadMeta: () => void;
-  onOpenBuilder: () => void;
-  onCompare: () => void;
-  canCompare: boolean;
-  comparisonOpen: boolean;
   onApplySet: (suggestion: WarRoomSetSuggestion) => void;
   onApplyMember: (member: WarRoomMemberSuggestion) => void;
   onUndoChange: (setId: string) => void;
@@ -433,26 +405,22 @@ function OptimizationView({
           </p>
         ) : <div className="mt-4 rounded-xl border border-dashed border-white/8 px-4 py-10 text-center text-xs text-slate-600">Ejecuta la búsqueda para comparar los seis sets sin tocar los campos protegidos.</div>}
       </section>
-
-      <section className="flex flex-col gap-3 rounded-[24px] border border-cyan-300/12 bg-cyan-300/[0.035] p-5 sm:flex-row sm:items-center sm:justify-between"><h3 className="text-sm font-black text-white">Valida o continúa con el borrador</h3><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={onCompare} disabled={!canCompare || comparisonOpen} title={!canCompare ? "Aplica al menos un cambio antes de comparar" : comparisonOpen ? "La comparación ya está abierta abajo" : "Capturar el borrador y preparar el benchmark A/B"} className="gap-2 border-violet-300/20 bg-violet-300/7 font-black text-violet-100 hover:bg-violet-300/14"><Scale className="size-4" />{comparisonOpen ? "Comparación abierta" : "Comparar con original"}</Button><Button type="button" onClick={onOpenBuilder} className="gap-2 bg-cyan-300 font-black text-slate-950 hover:bg-cyan-200"><Hammer className="size-4" />Volver a editar</Button></div></section>
     </div>
   );
 }
 
 
-export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, optimizationLocks, setOptimizationLocks, onPokemonChange, onOpenBuilder }: {
+export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, optimizationLocks, setOptimizationLocks, onPokemonChange }: {
   team: TeamVersion;
   snapshot: ShowdownSnapshot | null;
   enabled: boolean;
   optimizationLocks: WarRoomOptimizationLocks;
   setOptimizationLocks: Dispatch<SetStateAction<WarRoomOptimizationLocks>>;
   onPokemonChange: (pokemon: PokemonSet[]) => void;
-  onOpenBuilder: () => void;
 }) {
-  const [selectedTeam] = useState(() => cloneTeamVersion(workingTeam));
   const [loadedResources, setResources] = useState<WarRoomCorpusResponse | null>(null);
   const [season, setSeason] = useState(() => currentWarRoomSeason());
-  const { catalogReady, legacyReady } = warRoomReadiness(season);
+  const { catalogReady } = warRoomReadiness(season);
   const resources = useMemo(() => catalogReady && snapshot && loadedResources && loadedResources.regulation === season?.regulation ? { corpus: loadedResources, snapshot } : null, [catalogReady, loadedResources, season?.regulation, snapshot]);
   useEffect(() => {
     const update = () => setSeason(currentWarRoomSeason());
@@ -464,7 +432,6 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
   const [resourceError, setResourceError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [optimizationHistory, setOptimizationHistory] = useState<OptimizationChangeHistory>({});
-  const [optimizationComparison, setOptimizationComparison] = useState<OptimizationComparisonSnapshot | null>(null);
   const [memberApplyState, setMemberApplyState] = useState<MemberApplyState>(EMPTY_MEMBER_APPLY_STATE);
   const memberApplyRequest = useRef(0);
   const [metaState, setMetaState] = useState<MetaState>(EMPTY_META_STATE);
@@ -492,10 +459,6 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
   const excludedMemberSpecies = useMemo(() => [...new Set(
     Object.values(optimizationHistory).flatMap((steps) => steps.flatMap((step) => step.excludedMemberSpecies)),
   )], [optimizationHistory]);
-  const hasOptimizationChanges = useMemo(
-    () => Object.values(optimizationHistory).some((steps) => steps.length > 0),
-    [optimizationHistory],
-  );
   const pasteCandidateCorpus = useMemo(() => resources
     ? [...resources.corpus.teams, ...resources.corpus.historicalTeams]
     : [], [resources]);
@@ -698,18 +661,6 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
     });
   }
 
-  function openOptimizationComparison() {
-    if (!selectedTeam || !workingTeam || !hasOptimizationChanges) return;
-    setOptimizationComparison({
-      token: Date.now(),
-      original: cloneTeamVersion(selectedTeam),
-      optimized: cloneTeamVersion(workingTeam),
-    });
-    window.requestAnimationFrame(() => {
-      document.getElementById("team-builder-optimization-comparison")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }
-
   async function applyMember(member: WarRoomMemberSuggestion) {
     if (!workingTeam || !resources || !optimization) return;
     const previousSet = workingTeam.pokemon.find((set) => set.id === member.replacesSetId);
@@ -881,25 +832,10 @@ export function TeamBuilderOptimizer({ team: workingTeam, snapshot, enabled, opt
             onToggleLock={toggleLock}
             onToggleWholeSet={toggleWholeSet}
             onLoadMeta={() => void loadMeta()}
-            onOpenBuilder={onOpenBuilder}
-            onCompare={openOptimizationComparison}
-            canCompare={legacyReady && hasOptimizationChanges}
-            comparisonOpen={Boolean(optimizationComparison)}
             onApplySet={applySetSuggestion}
             onApplyMember={(member) => void applyMember(member)}
             onUndoChange={undoOptimizationChange}
           />
-          {legacyReady && optimizationComparison ? (
-            <div id="team-builder-optimization-comparison" className="scroll-mt-4">
-              <WarRoomAutoLab
-                key={optimizationComparison.token}
-                team={optimizationComparison.original}
-                comparisonTeam={optimizationComparison.optimized}
-                corpusTeams={resources.corpus.teams}
-                onClose={() => setOptimizationComparison(null)}
-              />
-            </div>
-          ) : null}
         </div>
   );
 }
