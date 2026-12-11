@@ -14,3 +14,5 @@ export function replayEffectId(value:string):string;
 export function projectLiveBattleEffects(field:{weather?:string;weather_turns?:number;terrain?:string;terrain_turns?:number;trick_room?:number;gravity?:number},ownConditions?:Record<string,number>,rivalConditions?:Record<string,number>):PlaybackEffect[];
 
 export function groupNativeReplayTurns(positions:ReadonlyArray<{resolved_turn:number|null}>):{turn:number;start:number;end:number}[];
+
+export function projectReplayPreview(log:string|undefined,names:string[],side:"p1"|"p2"):{leads:string[];back:string[];unassigned:string[];unseen:string[];leftOut:boolean;hasEvidence:boolean};
