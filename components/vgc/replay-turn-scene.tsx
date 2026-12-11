@@ -133,11 +133,11 @@ function ReplayFieldEffects({effects,conditions,previousEffects,previousConditio
     {current.filter(e=>fieldVisuals[e.name]&&!screenColors[e.name]).sort((a,b)=>a.priority-b.priority).map(e=><FieldEffectLayer key={e.id} visual={fieldVisuals[e.name]} region={e.region} activated={eventIndex>0&&!prior.has(e.id)} eventIndex={eventIndex} ground={e.name==="grassyterrain"}/>)}
   </div>;
 }
-function ReplayEffectBar({effects,conditions,side,live=false}:{effects:PlaybackEffect[];conditions:string[];side:Side;live?:boolean}){
+function ReplayEffectBar({effects,conditions,side,live=false,inHeader=false}:{effects:PlaybackEffect[];conditions:string[];side:Side;live?:boolean;inHeader?:boolean}){
   const key=replayEffectKey;
   const fallback=conditions.filter(name=>!effects.some(e=>key(e.name)===key(name)));
   if(!effects.length&&!fallback.length)return null;
-  return <div className="absolute inset-x-2 top-2 z-10 flex h-7 min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs [scrollbar-width:thin]" aria-label="Efectos activos del campo">
+  return <div className={(inHeader?"relative flex-1":"absolute inset-x-2 top-2 z-10")+" flex h-7 min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs [scrollbar-width:thin]"} aria-label="Efectos activos del campo">
     {effects.map(e=>{
       const scoped=e.scope==="p1"||e.scope==="p2",own=e.scope===side;
       const name=effectLabels[key(e.name)]??e.name;
@@ -238,7 +238,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     rival:<ReplayTeamRail label={players[other]} cards={projectReplayRoster(rosterSpecies[other]??[],other,replayRoster,active)}/>,
   }:undefined);
   const inlineRoster=geometry.width>=760;
-  const compactDecisions=!!decisionOverlay&&geometry.width<760;
+  const narrowDecisionHeader=!!decisionOverlay&&geometry.width<760;
   const order=scene.frames.filter(f=>f.kind==="move"||f.kind==="switch");
   function row(s:Side,near:boolean){
     return <div className={"relative mx-auto w-[63%] max-w-[620px] "+(near?"-left-[4%]":"left-[4%]")}>
@@ -252,14 +252,19 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const showPlayback=!live||!!nativePlayback;
   const playbackButtonClass="size-8 shrink-0 border-slate-500/20 bg-white/30 p-0 text-slate-700 hover:bg-white/90 hover:text-slate-900 disabled:opacity-30";
   return <div className="min-w-0 space-y-1">
-    <div ref={fieldRef} className="relative isolate h-[clamp(460px,60vh,650px)] w-full min-w-0 overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 py-4 text-slate-800" style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px",height:compactDecisions?"clamp(592px, calc(60vh + 132px), 782px)":undefined}}>
+    <div ref={fieldRef} className={"relative isolate h-[clamp(460px,60vh,650px)] w-full min-w-0 overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 text-slate-800 "+(decisionOverlay?"flex flex-col pb-4 pt-2":"py-4")} style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px",height:narrowDecisionHeader?"clamp(540px, calc(60vh + 80px), 730px)":undefined}}>
       <ReplayFieldEffects effects={replayEffects} conditions={conditions} previousEffects={live?priorLiveEffects:previous?.effects??data[turn]?.effects??[]} previousConditions={live?[]:previous?.conditions??scene.conditions} side={side} eventIndex={live?.revision??index}/>
-      <ReplayEffectBar effects={replayEffects} conditions={conditions} side={side} live={!!live}/>
-      {decisionOverlay&&<div className={"absolute left-2 top-10 z-[9] overflow-y-auto rounded-md [scrollbar-width:thin] "+(compactDecisions?"right-2 max-h-[122px]":"w-[24%] max-w-[270px] max-h-[48%]")}>{decisionOverlay}</div>}
+      {decisionOverlay?<div className="relative z-10 min-w-0 shrink-0 space-y-1" aria-label="Cabecera del análisis">
+        {decisionOverlay}
+        <div className="flex h-7 min-w-0 items-center justify-end gap-2">
+          <ReplayEffectBar effects={replayEffects} conditions={conditions} side={side} live={!!live} inHeader/>
+          {frame&&!frame.actor&&<div className="max-w-[42%] shrink-0 truncate rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium" title={frame.text}>{frame.text}</div>}
+        </div>
+      </div>:<ReplayEffectBar effects={replayEffects} conditions={conditions} side={side} live={!!live}/>}
       {live&&!nativePlayback&&<div className="absolute left-2 top-10 z-10 rounded border border-slate-700/30 bg-white/60 px-2 py-0.5 text-sm font-bold">Turno {turn}</div>}
 
       {replayTeams&&inlineRoster&&<><div className="absolute bottom-12 left-[1%] z-[5] w-[13%]">{replayTeams.own}</div><div className="absolute bottom-12 right-[1%] z-[5] w-[13%]">{replayTeams.rival}</div></>}
-      <div className={"relative flex h-full min-h-0 flex-col justify-between gap-2 pb-12 "+(compactDecisions?"pt-[172px]":"pt-10")}>{row(other,false)}{row(side,true)}</div>
+      <div className={decisionOverlay?"relative flex min-h-0 flex-1 flex-col justify-between gap-2 pb-12 pt-1":"relative flex h-full min-h-0 flex-col justify-between gap-2 pb-12 pt-10"}>{row(other,false)}{row(side,true)}</div>
       {arrows.length>0&&geometry.width>0&&<svg aria-hidden="true" viewBox={"0 0 "+geometry.width+" "+geometry.height} className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
         {arrows.map(a=><g key={a.target}>
           <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke="#ffffff" strokeWidth={9} strokeLinecap="round"/>
@@ -279,7 +284,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       {allowPlayback&&<div className={"absolute right-2 z-10 max-w-[45%] rounded-md border border-[#c8d2c2] bg-[#f3f6ef]/95 text-[11px] shadow-sm "+(!live&&geometry.width<680?"bottom-14":"bottom-2")}><button type="button" onClick={()=>setShowOrder(v=>!v)} className="flex w-full items-center gap-2 px-2 py-1 font-semibold">{showOrder?"▾":"▸"} Orden real <span className="ml-auto">{order.length}</span></button>{showOrder&&<div className="max-h-32 overflow-y-auto border-t border-[#c8d2c2] px-2 py-1">{order.map((f,i)=><p key={i} className="py-0.5">{i+1}. {f.text}{f.target&&f.active[f.target]?" → "+f.active[f.target].species:""}</p>)}</div>}</div>}
       <div aria-live="polite" className="sr-only">{live?.caption??frame?.text??("T"+turn+" · Antes")}</div>
       {live?.caption&&<div className={"absolute z-10 rounded-md px-3 py-2 text-sm font-semibold "+(nativePlayback?"left-1/2 top-10 max-w-[70%] -translate-x-1/2 truncate border border-slate-300 bg-white/95 text-slate-800":"inset-x-3 bottom-2 bg-slate-900/85 text-white")} title={live.caption}>{live.caption}</div>}
-      {frame&&!frame.actor&&<div className={"absolute left-1/2 z-10 max-w-[42%] -translate-x-1/2 truncate rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium "+(live?"top-2":compactDecisions?"top-[164px]":"top-10")} title={frame.text}>{frame.text}</div>}
+      {!decisionOverlay&&frame&&!frame.actor&&<div className={"absolute left-1/2 z-10 max-w-[42%] -translate-x-1/2 truncate rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium "+(live?"top-2":"top-10")} title={frame.text}>{frame.text}</div>}
     </div>
     {replayTeams&&!inlineRoster&&<div className="grid grid-cols-2 gap-2">{replayTeams.own}{replayTeams.rival}</div>}
     {showPlayback&&turnControls&&<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}
