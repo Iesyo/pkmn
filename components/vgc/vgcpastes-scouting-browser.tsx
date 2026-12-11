@@ -234,12 +234,13 @@ function LoadingState() {
   );
 }
 
-type AnalyticsScope={regulation:string;cohort:MetaCohort;species:string;name:string};
+type AnalyticsScope={regulation:string;cohort:MetaCohort;species:string;name:string;filters?:string};
 
 export function VgcPastesScoutingBrowser({ onImportTeam, analyticsScope }: { onImportTeam: (request: TournamentTeamBuilderImport) => void; analyticsScope?:AnalyticsScope }) {
   const analyticsRegulation=analyticsScope?.regulation;
   const analyticsCohort=analyticsScope?.cohort;
   const analyticsSpecies=analyticsScope?.species;
+  const analyticsFilters=analyticsScope?.filters??"[]";
   const [data, setData] = useState<VgcPastesScoutingResponse | null>(null);
   const [formatId, setFormatId] = useState<string>("latest");
   const [pokemon, setPokemon] = useState<string[]>([]);
@@ -283,7 +284,7 @@ export function VgcPastesScoutingBrowser({ onImportTeam, analyticsScope }: { onI
         if (filters.hasReplica) params.set("hasReplica", "1");
         if (filters.featuredOnly) params.set("featuredOnly", "1");
         const endpoint=analyticsRegulation&&analyticsCohort&&analyticsSpecies
-          ? "/api/meta-analytics/teams?"+new URLSearchParams({regulation:analyticsRegulation,cohort:analyticsCohort,species:analyticsSpecies,page:String(page)})
+          ? "/api/meta-analytics/teams?"+new URLSearchParams({regulation:analyticsRegulation,cohort:analyticsCohort,species:analyticsSpecies,page:String(page),filters:analyticsFilters})
           : `/api/vgcpastes-scouting?${params.toString()}`;
         const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
         const payload = await readApiPayload(response);
@@ -303,7 +304,7 @@ export function VgcPastesScoutingBrowser({ onImportTeam, analyticsScope }: { onI
     };
     void load();
     return () => controller.abort();
-  }, [formatId, pokemon, filters, page, reloadKey, dataEpoch,analyticsRegulation,analyticsCohort,analyticsSpecies]);
+  }, [formatId, pokemon, filters, page, reloadKey, dataEpoch,analyticsRegulation,analyticsCohort,analyticsSpecies,analyticsFilters]);
 
   // A data refresh is not a page reload; no focus or visibility handler.
   useEffect(() => {
