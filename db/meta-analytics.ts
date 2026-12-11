@@ -10,6 +10,7 @@ export async function listMetaAnalyticsRegulations() {
 }
 
 export class MetaAnalyticsUnavailable extends Error {}
+const cacheAlgorithm=ANALYTICS_ALGORITHM*1000+META_PARSER_VERSION;
 const inFlight=new Map<string,Promise<MetaOverview|MetaDetail>>();
 
 async function readRegulation(db:D1Database,id:string) {
@@ -32,7 +33,7 @@ export async function loadMetaAnalytics(regulationId:string,cohort:MetaCohort,sp
 async function compute(db:D1Database,regulation:MetaRegulation,cohort:MetaCohort,speciesId:string):Promise<MetaOverview|MetaDetail> {
   const {id,revision}=regulation;
   const cached=await db.prepare("SELECT payload FROM meta_analytics_cache WHERE regulation_id=? AND cohort=? AND species_id=? AND revision=? AND algorithm=?")
-    .bind(id,cohort,speciesId,revision,ANALYTICS_ALGORITHM).first<{payload:string}>();
+    .bind(id,cohort,speciesId,revision,cacheAlgorithm).first<{payload:string}>();
   if(cached) {
     try { return JSON.parse(cached.payload) as MetaOverview|MetaDetail; }
     catch { /* Invalid derived cache is recomputable from the corpus. */ }
@@ -48,11 +49,12 @@ async function compute(db:D1Database,regulation:MetaRegulation,cohort:MetaCohort
     ? {coverage:rows[0][0],forms:rows[1],partners:rows[2],fields:rows[3],spreads:rows[4],combinations:rows[5]}
     : {coverage:rows[0][0],species:rows[1]}) as unknown as MetaOverview|MetaDetail;
   const current=await readRegulation(db,id);
-  if(current?.revision!==revision || !current.catalog_fetched_at) throw new MetaAnalyticsUnavailable("El corpus cambió mientras se calculaban las estadísticas. Vuelve a consultar.");
+  if(!current || current.revision!==revision || !current.catalog_fetched_at) throw new MetaAnalyticsUnavailable("El corpus cambió mientras se calculaban las estadísticas. Vuelve a consultar.");
+  if(speciesId && payload.coverage.publications===0)return payload;
   await db.prepare(`INSERT INTO meta_analytics_cache(regulation_id,cohort,species_id,revision,algorithm,payload,built_at)
     SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM meta_regulations WHERE id=? AND analytics_revision=? AND catalog_fetched_at IS NOT NULL)
     ON CONFLICT(regulation_id,cohort,species_id) DO UPDATE SET revision=excluded.revision,algorithm=excluded.algorithm,payload=excluded.payload,built_at=excluded.built_at
     WHERE meta_analytics_cache.revision<=excluded.revision`)
-    .bind(id,cohort,speciesId,revision,ANALYTICS_ALGORITHM,JSON.stringify(payload),new Date().toISOString(),id,revision).run();
+    .bind(id,cohort,speciesId,revision,cacheAlgorithm,JSON.stringify(payload),new Date().toISOString(),id,revision).run();
   return payload;
 }
