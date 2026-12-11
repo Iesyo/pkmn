@@ -1,4 +1,5 @@
 import { listScoutingPasteDetails } from "@/db/scouting-pastes";
+import { readSharedMetaPaste } from "@/db/meta-corpus";
 import { currentWarRoomSeason, warRoomReadiness, warRoomCatalogMessage } from "@/lib/war-room-current.mjs";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { parseShowdownPaste } from "@/lib/paste";
@@ -15,63 +16,14 @@ import {
 export const dynamic = "force-dynamic";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
-const MAX_PASTE_BYTES = 64 * 1024;
-const PASTE_TIMEOUT_MS = 12_000;
-const PASTE_CACHE_MS = 6 * 60 * 60 * 1_000;
-const MAX_CACHE_ENTRIES = 128;
 const FETCH_CONCURRENCY = 6;
-
-type PasteCacheEntry = {
-  paste: string;
-  expiresAt: number;
-};
-
-const pasteCache = new Map<string, PasteCacheEntry>();
 
 function errorResponse(error: string, status: number) {
   return Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
 }
 
-async function readBoundedText(response: Response) {
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_PASTE_BYTES) {
-    throw new Error("El PokéPaste supera el límite seguro");
-  }
-  const paste = (await response.text()).replace(/\r\n?/g, "\n").trim();
-  if (new TextEncoder().encode(paste).byteLength > MAX_PASTE_BYTES) {
-    throw new Error("El PokéPaste supera el límite seguro");
-  }
-  return paste;
-}
-
-function trimPasteCache(now: number) {
-  for (const [url, entry] of pasteCache) {
-    if (entry.expiresAt <= now) pasteCache.delete(url);
-  }
-  while (pasteCache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = pasteCache.keys().next().value;
-    if (typeof oldest !== "string") break;
-    pasteCache.delete(oldest);
-  }
-}
-
 async function fetchPaste(url: string) {
-  const now = Date.now();
-  const cached = pasteCache.get(url);
-  if (cached && cached.expiresAt > now) return cached.paste;
-  const response = await fetch(`${url}/raw`, {
-    headers: { accept: "text/plain" },
-    redirect: "manual",
-    signal: AbortSignal.timeout(PASTE_TIMEOUT_MS),
-  });
-  if (response.status >= 300 && response.status < 400) {
-    throw new Error("PokéPaste intentó redirigir la solicitud");
-  }
-  if (!response.ok) throw new Error(`PokéPaste respondió ${response.status}`);
-  const paste = await readBoundedText(response);
-  trimPasteCache(now);
-  pasteCache.set(url, { paste, expiresAt: now + PASTE_CACHE_MS });
-  return paste;
+  return (await readSharedMetaPaste(url)).replace(/\r\n?/g,"\n").trim();
 }
 
 function normalizedRoster(values: readonly string[]) {
