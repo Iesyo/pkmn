@@ -1,10 +1,10 @@
 "use client";
 
-import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+import { loadGlobalShowdownSnapshot, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Crosshair, Database, ExternalLink, Gamepad2, Info, Loader2, RefreshCw, Search, Shield, Swords, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Crosshair, ExternalLink, Gamepad2, Info, Loader2, RefreshCw, Search, Shield, Swords, Users } from "lucide-react";
 
 import { OpenVgcAudit } from "@/components/vgc/openvgc-audit";
 import { WarRoomSparring } from "@/components/vgc/war-room-sparring";
@@ -19,7 +19,7 @@ import { currentWarRoomSeason, warRoomReadiness, warRoomCatalogMessage } from "@
 import { parseShowdownPaste } from "@/lib/paste";
 import { getSpriteUrl, toId } from "@/lib/pokemon-data";
 import { formatVersion } from "@/lib/team-builder";
-import { hydrateSetFromSnapshot, loadShowdownSnapshot, type ShowdownSnapshot } from "@/lib/showdown-data";
+import { hydrateSetFromSnapshot, type ShowdownSnapshot } from "@/lib/showdown-data";
 import type { PokemonSet, TeamGroup, TeamVersion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { auditTeam, isWarRoomCorpusResponse, prepareMatchup, type WarRoomAuditResult, type WarRoomCorpusResponse, type WarRoomCorpusTeam, type WarRoomMatchupResult } from "@/lib/war-room";
@@ -350,7 +350,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
       try {
         const [response, snapshot] = await Promise.all([
           fetch(`/api/war-room?format=${formatId}`, { cache: "no-store" }),
-          loadShowdownSnapshot(),
+          loadGlobalShowdownSnapshot(),
         ]);
         const payload = await readJson(response);
         if (!response.ok) throw new Error(apiError(payload, "No pudimos cargar el corpus de War Room."));
@@ -428,7 +428,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2 text-[9px] text-slate-600">
             {(["exact-set", "team-preview", "corpus"] as const).map((scope) => <Badge key={scope} variant="outline" className="border-white/8 bg-white/[0.025] text-[8px] text-slate-500">{sourceLabel(scope)}</Badge>)}
-            {resources ? <><span className="inline-flex items-center gap-1.5"><Database className="size-3 text-cyan-300" />Showdown {resources.snapshot.metadata.captured}</span><span className="inline-flex items-center gap-1.5"><Users className="size-3 text-violet-300" />{resources.corpus.tournamentTeamCount ? `${resources.corpus.tournamentTeamCount.toLocaleString("es-MX")} torneo · ` : ""}{resources.corpus.vgcPastesTeamCount.toLocaleString("es-MX")} VGCPastes · {resources.corpus.savedTeamCount.toLocaleString("es-MX")} en Mis pastes</span><a href={resources.corpus.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200">Abrir fuente VGCPastes <ExternalLink className="size-3" /></a></> : null}
+            {resources ? <><span className="inline-flex items-center gap-1.5"><Users className="size-3 text-violet-300" />{resources.corpus.tournamentTeamCount ? `${resources.corpus.tournamentTeamCount.toLocaleString("es-MX")} torneo · ` : ""}{resources.corpus.vgcPastesTeamCount.toLocaleString("es-MX")} VGCPastes · {resources.corpus.savedTeamCount.toLocaleString("es-MX")} en Mis pastes</span><a href={resources.corpus.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200">Abrir fuente VGCPastes <ExternalLink className="size-3" /></a></> : null}
           </div>
         </div>
       </section>
