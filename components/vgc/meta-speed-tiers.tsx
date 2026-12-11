@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { getMegaForm, getBoostedStatValue } from "@/lib/damage-calculator";
@@ -35,6 +35,7 @@ export function MetaSpeedTiers({ selected, format, enabled }: { selected: Pokemo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const lastRefresh = useRef(0);
   const [query, setQuery] = useState("");
   const [mega, setMega] = useState(false);
   const [tailwind, setTailwind] = useState(false);
@@ -52,7 +53,10 @@ export function MetaSpeedTiers({ selected, format, enabled }: { selected: Pokemo
   useEffect(() => {
     if (!enabled || format !== "champions") return;
     let active = true;
+    let running = false;
     const run = async (force: boolean) => {
+      if (running || !active) return;
+      running = true;
       setLoading(true); setError("");
       try {
         let next = await loadIndex(force);
@@ -68,28 +72,44 @@ export function MetaSpeedTiers({ selected, format, enabled }: { selected: Pokemo
         }
       } catch (caught) {
         if (active) setError(caught instanceof Error ? caught.message : "No se pudo cargar Speed Tiers.");
-      } finally { if (active) setLoading(false); }
+      } finally { running = false; if (active) setLoading(false); }
     };
-    void run(refresh > 0);
-    return () => { active = false; };
+    const force = refresh !== lastRefresh.current;
+    lastRefresh.current = refresh;
+    void run(force);
+    const checkExpiry = () => { if (cached && cached.expiresAt <= Date.now()) void run(false); };
+    window.addEventListener("focus", checkExpiry);
+    const timer = window.setInterval(checkExpiry, 60 * 60 * 1000);
+    return () => { active = false; window.removeEventListener("focus", checkExpiry); window.clearInterval(timer); };
   }, [enabled, format, refresh]);
 
   const comparisons = useMemo(() => speed === null || !index ? [] : index.distributions.map(d => ({
     ...d, ...compareSpeed(d, speed, trickRoom),
   })), [index, speed, trickRoom]);
+  // Sort rival tiers only when the index changes, not on SP edits.
+  const tiers = useMemo(() => (index?.distributions ?? []).flatMap(d => d.tiers.map(t => ({ ...t, species: d.species, total: d.total }))).sort((a,b) => a.speed-b.speed || b.count-a.count), [index]);
   const nearby = useMemo(() => {
-    if (speed === null || !index) return { above: [], equal: [], below: [] };
-    const tiers = index.distributions.flatMap(d => d.tiers.map(t => ({ ...t, species: d.species, total: d.total })));
-    return {
-      above: tiers.filter(t => t.speed > speed).sort((a,b) => a.speed-b.speed || b.count-a.count).slice(0,3),
-      equal: tiers.filter(t => t.speed === speed).sort((a,b) => b.count-a.count).slice(0,3),
-      below: tiers.filter(t => t.speed < speed).sort((a,b) => b.speed-a.speed || b.count-a.count).slice(0,3),
+    if (speed === null) return { above: [], equal: [], below: [] };
+    const bound = (value: number) => {
+      let low = 0, high = tiers.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (tiers[mid].speed < value) low = mid + 1;
+        else high = mid;
+      }
+      return low;
     };
-  }, [index, speed]);
+    const first = bound(speed), end = bound(speed+1);
+    return {
+      above: tiers.slice(end,end+3),
+      equal: tiers.slice(first, Math.min(end,first+3)),
+      below: tiers.slice(Math.max(0,first-3),first).reverse(),
+    };
+  }, [tiers, speed]);
   const matching = comparisons.filter(d => d.species.toLowerCase().includes(query.trim().toLowerCase()));
 
   if (!enabled) return null;
-  return <aside className="rounded-[24px] border border-white/8 bg-[#0b1220]/92 p-3 text-slate-300">
+  return <aside className="max-h-[calc(100vh-8rem)] overflow-y-auto rounded-[24px] border border-white/8 bg-[#0b1220]/92 p-3 text-slate-300">
     <div className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider"><Gauge className="size-4 text-cyan-300" />Speed Tiers</h2>
       <button type="button" title="Actualizar índice VGCPastes" aria-label="Actualizar índice VGCPastes" disabled={loading || format !== "champions"} onClick={() => setRefresh(v => v + 1)} className="rounded-md p-1 text-slate-400 hover:text-cyan-300 disabled:opacity-50"><RefreshCw className={cn("size-3.5", loading && "animate-spin")} /></button>
