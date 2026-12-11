@@ -482,12 +482,28 @@ test("recovers a known Champions sheet through its title but rejects a wrong reg
   const requests=[];
   const result=await loadVgcPastesFormat("champions-m-a",{force:true,now:Date.now(),fetcher:async input=>{
     const url=new URL(String(input));requests.push(url);
-    if(url.searchParams.get("sheet")==="Champions M-A")return new Response(vgcpastesCsv(2).replaceAll("MC00","MA00"));
+    if(url.searchParams.get("sheet")==="Champions M-A")return new Response(vgcpastesCsv(2).replaceAll("MC00","PC00"));
     return new Response("",{status:404});
   }});
   assert.equal(result.teams.length,2);
-  assert.ok(result.teams.every(t=>t.id.startsWith("MA")));
+  assert.ok(result.teams.every(t=>t.id.startsWith("PC")));
   assert.ok(requests.some(url=>url.searchParams.get("sheet")==="Champions M-A"));
   clearVgcPastesScoutingCache();
   await assert.rejects(()=>loadVgcPastesFormat("champions-m-a",{force:true,now:Date.now(),fetcher:async()=>new Response(vgcpastesCsv(2))}),/Team ID/);
+});
+
+
+test("M-A accepts historical PC IDs and joins Featured on the same IDs",async()=>{
+  const {loadVgcPastesFormat,clearVgcPastesScoutingCache}=await vite.ssrLoadModule("/lib/vgcpastes-scouting-server.ts");
+  clearVgcPastesScoutingCache();
+  const result=await loadVgcPastesFormat("champions-m-a",{force:true,now:Date.now(),fetcher:async input=>{
+    const gid=new URL(String(input)).searchParams.get("gid");
+    if(gid==="791705272")return new Response(vgcpastesCsv(2).replaceAll("MC002","PC1104").replaceAll("MC001","PC1103"));
+    if(gid==="417374305")return new Response(featuredCsv("PC1104"));
+    throw new Error("Unexpected tab");
+  }});
+  assert.deepEqual(result.teams.map(t=>[t.id,t.featured]),[["PC1104",true],["PC1103",false]]);
+  assert.equal(result.featuredAvailable,true);
+  clearVgcPastesScoutingCache();
+  await assert.rejects(()=>loadVgcPastesFormat("champions-m-b",{force:true,now:Date.now(),fetcher:async()=>new Response(vgcpastesCsv(2).replaceAll("MC00","PC00"))}),/Team ID/);
 });

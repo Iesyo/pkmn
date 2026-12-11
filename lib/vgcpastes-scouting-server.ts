@@ -88,11 +88,15 @@ export async function loadVgcPastesFormat(
     if ((featured || !format.gid || byTitle) && /(?:sheet (?:not found|does not exist)|no sheet with|unknown sheet|invalid sheet)/i.test(csv.slice(0, 2000))) return null;
     return csv;
   };
-  const prefix = /^champions-m-([a-z])$/.exec(format.id)?.[1]?.toUpperCase();
+  const letter = /^champions-m-([a-z])$/.exec(format.id)?.[1]?.toUpperCase();
+  // The first Champions regulation retained the historical PC Team IDs.
+  // Verified in both General and Featured M-A (PC1 through PC1104).
+  const prefix = format.id === "champions-m-a" ? "PC" : letter ? "M"+letter : null;
+  const expectedId = prefix ? new RegExp("^"+prefix+"[0-9]+$","i") : null;
   async function readGeneral(byTitle=false) {
     const general=await fetchSheet(false,byTitle);
     const result=general===null ? [] : parseVgcPastesTeams(general,!format.gid && !byTitle);
-    if(prefix && result.some(team=>!new RegExp("^M"+prefix+"[0-9]+$","i").test(team.id))) {
+    if(expectedId && result.some(team=>!expectedId.test(team.id))) {
       if(!format.gid && !byTitle) return [];
       throw new Error("VGCPastes "+format.label+": Team ID de otro formato o formato de ID no reconocido.");
     }
