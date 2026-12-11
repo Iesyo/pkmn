@@ -1,8 +1,10 @@
 "use client";
 
+import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarDays, CheckCircle2, Eye, Hammer, Loader2, RefreshCw, Trophy, Users } from "lucide-react";
+import { AlertTriangle, CalendarDays, Eye, Hammer, Loader2, RefreshCw, Trophy, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +14,6 @@ import { parseShowdownPaste } from "@/lib/paste";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import {
   isTournamentScoutingResponse,
-  isTournamentScoutingRefreshResponse,
   type TournamentScoutingResponse,
   type TournamentScoutingTeam,
   type TournamentTeamBuilderImport,
@@ -155,9 +156,7 @@ export function TournamentScoutingBrowser({ onImportTeam }: { onImportTeam: (req
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshMessage, setRefreshMessage] = useState("");
-  const [refreshError, setRefreshError] = useState("");
+  const { epoch: dataEpoch } = useGlobalDataRefresh();
   const [importingTeamId, setImportingTeamId] = useState("");
   const [importError, setImportError] = useState("");
   const [inspectorTeam, setInspectorTeam] = useState<TournamentScoutingTeam | null>(null);
@@ -191,37 +190,11 @@ export function TournamentScoutingBrowser({ onImportTeam }: { onImportTeam: (req
     };
     void load();
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, dataEpoch]);
 
   const tournamentNames = useMemo(() => data?.tournaments.map((tournament) => tournament.name) ?? [], [data]);
   const selectedTournament = data?.tournaments.find((tournament) => tournament.name === tournamentName) ?? data?.tournaments[0];
 
-  async function refreshTournaments() {
-    if (refreshing) return;
-    setRefreshing(true);
-    setRefreshMessage("");
-    setRefreshError("");
-    try {
-      const response = await fetch("/api/tournament-scouting", {
-        method: "POST",
-        cache: "no-store",
-      });
-      const payload = await readApiPayload(response);
-      if (!response.ok) throw new Error(upstreamError(payload));
-      if (!isTournamentScoutingRefreshResponse(payload)) {
-        throw new Error("El actualizador devolvió un archivo de torneos inesperado.");
-      }
-      setData(payload.data);
-      setTournamentName((current) => payload.data.tournaments.some((tournament) => tournament.name === current)
-        ? current
-        : payload.data.tournaments[0]?.name ?? "");
-      setRefreshMessage(payload.message);
-    } catch (caught) {
-      setRefreshError(caught instanceof Error ? caught.message : "No pudimos actualizar los torneos.");
-    } finally {
-      setRefreshing(false);
-    }
-  }
 
   async function loadTeamPaste(team: TournamentScoutingTeam, enrich = true) {
     const response = await fetch("/api/tournament-team-import", {
@@ -323,10 +296,7 @@ export function TournamentScoutingBrowser({ onImportTeam }: { onImportTeam: (req
                   </ComboboxContent>
                 </Combobox>
               </div>
-              <Button type="button" variant="outline" disabled={refreshing} onClick={() => void refreshTournaments()} className="h-10 gap-2 border-cyan-300/20 bg-cyan-300/7 text-xs font-black text-cyan-200 hover:bg-cyan-300/12">
-                {refreshing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                {refreshing ? "Actualizando" : "Actualizar torneos"}
-              </Button>
+              
             </div>
           </div>
 
@@ -343,8 +313,6 @@ export function TournamentScoutingBrowser({ onImportTeam }: { onImportTeam: (req
       </section>
 
       {error ? <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-300/15 bg-amber-300/7 px-4 py-3 text-xs text-amber-100"><span className="flex items-center gap-2"><AlertTriangle className="size-4" />{error}</span><Button type="button" variant="ghost" size="sm" onClick={() => setReloadKey((value) => value + 1)} className="text-amber-100"><RefreshCw className="size-3.5" />Reintentar</Button></div> : null}
-      {refreshMessage ? <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/7 px-4 py-3 text-xs text-emerald-100"><CheckCircle2 className="size-4" />{refreshMessage}</div> : null}
-      {refreshError ? <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-amber-300/15 bg-amber-300/7 px-4 py-3 text-xs text-amber-100"><span className="flex items-center gap-2"><AlertTriangle className="size-4" />{refreshError}</span><Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={() => void refreshTournaments()} className="text-amber-100"><RefreshCw className="size-3.5" />Reintentar</Button></div> : null}
       {importError ? <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-300/15 bg-rose-300/7 px-4 py-3 text-xs text-rose-200"><AlertTriangle className="size-4" />{importError}</div> : null}
 
       <section>
