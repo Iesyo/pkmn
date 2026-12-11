@@ -322,3 +322,15 @@ test("connects persistent tournament scouting to a new editable Team Builder dra
   assert.match(teamBuilder, /importado como borrador/);
   assert.doesNotMatch(teamBuilder, /<TournamentScoutingBrowser|\/api\/tournament-team-import/);
 });
+
+
+test("reads VS Recorder inline sheets without requiring a PokéPaste URL",async()=>{
+  const {buildTournamentScoutingResponse,isTournamentScoutingResponse}=await vite.ssrLoadModule("/lib/tournament-scouting.ts");
+  const entry=team({pokepasteUrl:undefined,sheetId:"abc123",sourceUrl:"https://standings.reportworm.com/2027/nice/player/example"});
+  const raw={regulation:"M-C",generatedAt:"2026-12-08",compositions:[{clusters:[{teams:[entry,entry,{...entry,name:"Second player"},{...entry,sheetId:"missing"}]}]}],sheets:{abc123:showdownPaste()}};
+  const parsed=buildTournamentScoutingResponse(raw);
+  assert.equal(parsed.tournaments[0].teams.length,2);
+  assert.equal(parsed.tournaments[0].teams[0].pokepasteUrl,"");
+  assert.equal(parsed.tournaments[0].teams[0].sheetPaste,showdownPaste());
+  assert.equal(isTournamentScoutingResponse(parsed),true);
+});
