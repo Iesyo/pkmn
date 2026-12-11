@@ -578,7 +578,7 @@ function OutcomeList({ title, attacker, defender, outcomes }: { title: string; a
 }
 
 export function DamageCalculatorView({ source, format, dex, mechanics, session: savedSession, rivalSession, onSessionChange, effectiveStats: providedEffectiveStats }: DamageCalculatorProps) {
-  const [localSession, setLocalSession] = useState(() => createCalculatorSession(source));
+  const [localSession, setLocalSession] = useState<DamageCalculatorSession>(() => createCalculatorSession(source));
   const [autoLoadOpponentMetaOnMount] = useState(() => !savedSession?.right.set.species && !rivalSession?.right.set.species);
   const baseSession = savedSession ?? localSession;
   const session = rivalSession ? { ...baseSession, ...rivalSession } : baseSession;
