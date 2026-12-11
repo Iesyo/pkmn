@@ -1,0 +1,102 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import { loadShowdownSnapshot, ShowdownRefreshUnchangedError } from "./showdown-data";
+import { CHAMPIONS_REGULATION } from "./champions-regulation.mjs";
+import { META_SPEED_INDEX_VERSION, type MetaSpeedIndex } from "./meta-speed-tiers";
+
+type SourceResult = { source: string; ok: boolean; detail: string };
+type RefreshState = { busy: boolean; stage: string; epoch: number; results: SourceResult[] };
+const initial: RefreshState = { busy: false, stage: "", epoch: 0, results: [] };
+let state = initial;
+const listeners = new Set<() => void>();
+function publish(next: RefreshState) {
+  state = next;
+  listeners.forEach(listener => listener());
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+export function useGlobalDataRefresh() {
+  return useSyncExternalStore(subscribe, () => state, () => initial);
+}
+
+let cachedSpeed: MetaSpeedIndex | null = null;
+let pendingSpeed: Promise<MetaSpeedIndex> | null = null;
+export function getCachedMetaSpeedIndex() { return cachedSpeed; }
+export async function loadMetaSpeedIndex(force = false, reuseSource = false): Promise<MetaSpeedIndex> {
+  if (pendingSpeed) {
+    if (!force) return pendingSpeed;
+    try { await pendingSpeed; } catch { /* manual refresh retries a failed read */ }
+  }
+  if (!force && cachedSpeed?.version === META_SPEED_INDEX_VERSION && cachedSpeed.regulation === CHAMPIONS_REGULATION && cachedSpeed.expiresAt > Date.now() && cachedSpeed.processed === cachedSpeed.eligible) return cachedSpeed;
+  if (pendingSpeed) return pendingSpeed;
+  pendingSpeed = fetch("/api/meta-speed-tiers" + (reuseSource ? "?reuseSource=1" : ""), { method: force ? "POST" : "GET", cache: "no-store" })
+    .then(async response => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo cargar VGCPastes.");
+      if (data.version !== META_SPEED_INDEX_VERSION || data.regulation !== CHAMPIONS_REGULATION || !Array.isArray(data.distributions)) throw new Error("Índice incompatible con la regulación instalada.");
+      cachedSpeed = data as MetaSpeedIndex;
+      return cachedSpeed;
+    }).finally(() => { pendingSpeed = null; });
+  return pendingSpeed;
+}
+
+async function requestJson(url: string, method = "POST") {
+  const response = await fetch(url, { method, cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Respuesta " + response.status);
+  return data;
+}
+
+export async function refreshAllDataSources() {
+  if (state.busy) return;
+  const results: SourceResult[] = [];
+  publish({ ...state, busy: true, stage: "Showdown", results: [] });
+  async function step(source: string, task: () => Promise<string>) {
+    publish({ ...state, stage: source, results: [...results] });
+    try { results.push({ source, ok: true, detail: await task() }); }
+    catch (error) { results.push({ source, ok: false, detail: error instanceof Error ? error.message : "No se pudo actualizar" }); }
+    publish({ ...state, results: [...results] });
+  }
+  try {
+    await step("Showdown", async () => {
+      try {
+        const snapshot = await loadShowdownSnapshot({ fresh: true });
+        return snapshot.metadata.captured;
+      } catch (error) {
+        if (error instanceof ShowdownRefreshUnchangedError) return error.message;
+        throw error;
+      }
+    });
+    await step("VGCPastes", async () => {
+      const data = await requestJson("/api/vgcpastes-scouting");
+      if (data.failed?.length) throw new Error("No se actualizaron: " + data.failed.join(", "));
+      return data.updated + " formatos revisados";
+    });
+    await step("Torneos", async () => {
+      const data = await requestJson("/api/tournament-scouting");
+      return data.message || "Archivo actualizado";
+    });
+    await step("Battle Data", async () => {
+      const data = await requestJson("/api/opponent-meta/refresh");
+      if (data.failed) throw new Error(data.failed + " especies no actualizadas; se conserva su caché");
+      return data.updated ? data.updated + " especies actualizadas" : "Sin especies en caché; se consultan al usarlas";
+    });
+    await step("Speed Tiers", async () => {
+      let next = await loadMetaSpeedIndex(true, true);
+      while (next.processed < next.eligible && !next.warning) {
+        publish({ ...state, stage: "Speed Tiers " + next.processed + "/" + next.eligible });
+        const previous = next.processed;
+        next = await loadMetaSpeedIndex();
+        if (next.processed <= previous) throw new Error("Indexación incompleta");
+      }
+      if (next.warning) throw new Error(next.warning);
+      if (next.failed) throw new Error(next.failed + " pastes fallidos; " + next.usable + " útiles guardados");
+      return next.usable + " pastes útiles";
+    });
+  } finally {
+    publish({ busy: false, stage: "", epoch: state.epoch + 1, results: [...results] });
+  }
+}
