@@ -1,5 +1,6 @@
 import { buildMostUsedOpponentMetaEstimate, type OpponentMetaEstimate } from "@/lib/opponent-meta-presets";
 import { parseShowdownPaste } from "@/lib/paste";
+import { readSharedMetaPaste } from "@/db/meta-corpus";
 import { DEFAULT_BATTLE_MECHANICS, serializeShowdownPaste } from "@/lib/team-builder";
 import { findTournamentScoutingTeam } from "@/lib/tournament-scouting";
 import { loadCurrentTournamentScoutingSnapshot } from "@/lib/tournament-scouting-server";
@@ -10,7 +11,6 @@ export const dynamic = "force-dynamic";
 const MAX_REQUEST_BYTES = 2_048;
 const MAX_PASTE_BYTES = 64 * 1_024;
 const MAX_BATTLE_DATA_BYTES = 512 * 1_024;
-const POKEPASTE_TIMEOUT_MS = 12_000;
 const BATTLE_DATA_TIMEOUT_MS = 10_000;
 const BATTLE_DATA_CACHE_MS = 6 * 60 * 60 * 1_000;
 const BATTLE_DATA_BASE_URL = "https://championsbattledata.com/api/battle/Doubles";
@@ -26,17 +26,10 @@ function errorResponse(error: string, status: number) {
   return Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
 }
 
-async function readBoundedPaste(response: Response) {
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_PASTE_BYTES) {
-    throw new Error("El PokéPaste es demasiado grande");
-  }
-  const paste = await response.text();
-  if (new TextEncoder().encode(paste).byteLength > MAX_PASTE_BYTES) {
-    throw new Error("El PokéPaste es demasiado grande");
-  }
-  const normalized = paste.replace(/\r\n?/g, "\n").trim();
-  return { paste: normalized, pokemon: parseShowdownPaste(normalized) };
+function readTournamentPaste(raw:string) {
+  if (new TextEncoder().encode(raw).byteLength > MAX_PASTE_BYTES) throw new Error("El equipo es demasiado grande");
+  const paste=raw.replace(/\r\n?/g,"\n").trim();
+  return {paste,pokemon:parseShowdownPaste(paste)};
 }
 
 function speciesId(species: string) {
@@ -118,17 +111,7 @@ export async function POST(request: Request) {
   if (!selected) return errorResponse("No encontramos ese equipo en el snapshot de torneos.", 404);
 
   try {
-    const upstream = await fetch(`${selected.team.pokepasteUrl}/raw`, {
-      headers: { accept: "text/plain" },
-      redirect: "manual",
-      signal: AbortSignal.timeout(POKEPASTE_TIMEOUT_MS),
-    });
-    if (upstream.status >= 300 && upstream.status < 400) {
-      throw new Error("PokéPaste intentó redirigir la solicitud");
-    }
-    if (!upstream.ok) throw new Error(`PokéPaste respondió ${upstream.status}`);
-
-    const imported = await readBoundedPaste(upstream);
+    const imported=readTournamentPaste(selected.team.sheetPaste ?? await readSharedMetaPaste(selected.team.pokepasteUrl));
     const enriched = enrich
       ? await fillMissingMetaData(imported.pokemon)
       : { pokemon: imported.pokemon, estimates: { nature: 0, statPoints: 0 } };
