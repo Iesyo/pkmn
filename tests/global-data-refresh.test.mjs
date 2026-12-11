@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+test("one global refresh visits all sources, continues after partial failure and reuses the VGCPastes list", async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const vite = await createServer({ appType: "custom", configFile: false, root, resolve: { alias: { "@": root } }, server: { middlewareMode: true } });
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const json = (data, status = 200) => Response.json(data, { status });
+  try {
+    const { refreshAllDataSources, getCachedMetaSpeedIndex } = await vite.ssrLoadModule("/lib/global-data-refresh.ts");
+    const { CHAMPIONS_REGULATION } = await vite.ssrLoadModule("/lib/champions-regulation.mjs");
+    const { META_SPEED_INDEX_VERSION } = await vite.ssrLoadModule("/lib/meta-speed-tiers.ts");
+    const index = processed => ({ version: META_SPEED_INDEX_VERSION, regulation: CHAMPIONS_REGULATION, fetchedAt: "2026-12-10", expiresAt: Date.now()+3600000, eligible: 2, processed, failed: 0, usable: processed, distributions: [], warning: "" });
+    globalThis.fetch = async (url, options) => {
+      calls.push([String(url), options?.method ?? "GET"]);
+      switch (String(url)) {
+        case "/api/showdown-data": return json({ message: "Catálogo vigente" },409);
+        case "/api/vgcpastes-scouting": return json({ updated: 4, failed: [] });
+        case "/api/tournament-scouting": return json({ error: "Offline" },502);
+        case "/api/opponent-meta/refresh": return json({ updated: 2, failed: 0 });
+        case "/api/meta-speed-tiers?reuseSource=1": return json(index(1));
+        case "/api/meta-speed-tiers": return json(index(2));
+        default: throw new Error("Unexpected request " + url);
+      }
+    };
+    await Promise.all([refreshAllDataSources(), refreshAllDataSources()]);
+    assert.deepEqual(calls, [
+      ["/api/showdown-data","POST"], ["/api/vgcpastes-scouting","POST"],
+      ["/api/tournament-scouting","POST"], ["/api/opponent-meta/refresh","POST"],
+      ["/api/meta-speed-tiers?reuseSource=1","POST"], ["/api/meta-speed-tiers","GET"],
+    ]);
+    assert.equal(getCachedMetaSpeedIndex().processed,2);
+  } finally { globalThis.fetch = originalFetch; await vite.close(); }
+});
+
+test("refresh is a single global control and consumers update without page reload", async () => {
+  const read = path => readFile(new URL("../"+path, import.meta.url),"utf8");
+  const [dashboard,builder,speed,vgc,tournament,war,opponent,route] = await Promise.all([
+    "app/vgc-dashboard.tsx","components/vgc/team-builder.tsx","components/vgc/meta-speed-tiers.tsx",
+    "components/vgc/vgcpastes-scouting-browser.tsx","components/vgc/tournament-scouting-browser.tsx",
+    "components/vgc/war-room.tsx","components/vgc/opponent-meta-set-select.tsx","app/api/meta-speed-tiers/route.ts"
+  ].map(read));
+  assert.match(dashboard, /void refreshAllDataSources\(\)/);
+  assert.match(dashboard, /disabled=\{globalRefresh.busy\}/);
+  assert.doesNotMatch(builder, /refreshDatabases/);
+  assert.doesNotMatch(speed, /Actualizar índice VGCPastes/);
+  assert.doesNotMatch(vgc, /refreshNextRequest/);
+  assert.doesNotMatch(tournament, /refreshTournaments/);
+  assert.doesNotMatch(war, /setResources\(null\)/);
+  assert.match(opponent, /!refreshOnly &&/);
+  assert.match(route, /force: force && !reuseSource/);
+});
