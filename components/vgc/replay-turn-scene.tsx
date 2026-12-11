@@ -172,10 +172,10 @@ export function buildReplayTurnControls(available:number[],turn:number,onSelect:
   const navClass="size-9 shrink-0 rounded-md border border-slate-500/25 bg-white/75 p-0 text-slate-700 shadow-sm opacity-70 hover:bg-white hover:text-slate-900 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-25";
   return {
     previous:<div className="flex items-center gap-1" aria-label="Retroceder turnos">
-      <Button type="button" size="icon" variant="outline" className={navClass} title="Primer turno" aria-label="Primer turno" disabled={i<=0} onClick={()=>onSelect(available[0])}><ChevronsLeft className="size-5"/></Button>
-      <Button type="button" size="icon" variant="outline" className={navClass} title="Turno anterior" aria-label="Turno anterior" disabled={i<=0} onClick={()=>onSelect(available[i-1])}><ChevronLeft className="size-5"/></Button>
+      <Button type="button" size="icon" variant="outline" className={navClass} title={available[0]===0?"Vista previa":"Primer turno"} aria-label={available[0]===0?"Vista previa":"Primer turno"} disabled={i<=0} onClick={()=>onSelect(available[0])}><ChevronsLeft className="size-5"/></Button>
+      <Button type="button" size="icon" variant="outline" className={navClass} title={available[i-1]===0?"Vista previa":"Turno anterior"} aria-label={available[i-1]===0?"Vista previa":"Turno anterior"} disabled={i<=0} onClick={()=>onSelect(available[i-1])}><ChevronLeft className="size-5"/></Button>
     </div>,
-    indicator:<span className="flex items-baseline justify-center gap-1 whitespace-nowrap px-2"><strong className="text-lg">Turno {turn}</strong><span className="text-xs text-slate-400">de {available[available.length-1]??turn}</span></span>,
+    indicator:<span className="flex items-baseline justify-center gap-1 whitespace-nowrap px-2">{turn===0?<strong className="text-lg">Vista previa</strong>:<><strong className="text-lg">Turno {turn}</strong><span className="text-xs text-slate-400">de {available[available.length-1]??turn}</span></>}</span>,
     next:<div className="flex items-center gap-1" aria-label="Avanzar turnos">
       <Button type="button" size="icon" variant="outline" className={navClass} title="Turno siguiente" aria-label="Turno siguiente" disabled={i<0||i>=available.length-1} onClick={()=>onSelect(available[i+1])}><ChevronRight className="size-5"/></Button>
       <Button type="button" size="icon" variant="outline" className={navClass} title="Último turno" aria-label="Último turno" disabled={i<0||i>=available.length-1} onClick={()=>onSelect(available[available.length-1])}><ChevronsRight className="size-5"/></Button>
