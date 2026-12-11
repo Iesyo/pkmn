@@ -341,6 +341,8 @@ function CalculatorPokemonPanel({
             pokemon={set}
             format={format}
             baseStats={battleSpecies?.baseStats ?? null}
+            battleAbility={displayedAbility}
+            fireType={displayTypes.some(type => type.toLowerCase() === "fire")}
             onChange={updateSet}
             boosts={{
               Atk: draft.boosts.atk,
