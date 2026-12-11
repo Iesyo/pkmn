@@ -425,6 +425,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
       .then((snapshot) => {
         if (!active) return;
         setDex(snapshot);
+        setDexError("");
         setPokemon((current) => current.map((set) => hydrateSetFromSnapshot(snapshot, set, format)));
       })
       .catch((caught) => { if (active) setDexError(caught instanceof Error ? caught.message : "No pudimos cargar la Pokédex."); });
