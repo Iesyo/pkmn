@@ -191,11 +191,11 @@ export async function metaCorpusStatus() {
     (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NOT NULL) AS downloaded,
     (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NULL AND u.last_error IS NOT NULL) AS download_errors,
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS parsed_teams,
-    (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='error') AS parse_errors,
+    (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.status='error') AS parse_errors,
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.status='parsed' AND t.observed_slots<6) AS partial_teams,
     (SELECT COUNT(*) FROM meta_sets s WHERE s.regulation_id=r.id AND s.duplicate_moves>0) AS sets_with_duplicate_moves,
     (SELECT COUNT(*) FROM meta_sets s JOIN meta_teams t ON t.regulation_id=s.regulation_id AND t.paste_hash=s.paste_hash WHERE s.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS observed_sets
-    FROM meta_regulations r ORDER BY r.id DESC`).bind(new Date().toISOString(),META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION).all();
+    FROM meta_regulations r ORDER BY r.id DESC`).bind(new Date().toISOString(),META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION).all();
   return {regulations:result.results,pausedUntil:await corpusPausedUntil(db)};
 }
 
