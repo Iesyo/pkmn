@@ -30,6 +30,8 @@ import type {
 } from "@/lib/types";
 import { POKEMON_TYPES } from "@/lib/types";
 import { getDatabase } from "./raw";
+import { validateCompetitiveTeam, validateOwnedPasteSyntax } from "@/lib/team-validation.mjs";
+import { loadTeamValidationSnapshot } from "./team-validation-snapshot";
 
 interface TeamRow {
   id: string;
@@ -337,6 +339,18 @@ function pokemonInsertStatements(
   );
 }
 
+async function assertOwnedTeamLegal(pokemon: PokemonSet[], paste: string, format: string, mechanics: string[]) {
+  const syntaxErrors = validateOwnedPasteSyntax(paste);
+  let snapshot;
+  try { snapshot = await loadTeamValidationSnapshot(); }
+  catch (error) {
+    console.warn("Cannot load authoritative team validation snapshot", error);
+    throw new DomainError("No se pudo comprobar la legalidad del equipo. Actualiza las bases e inténtalo de nuevo.", 503);
+  }
+  const issues = [...syntaxErrors, ...validateCompetitiveTeam(pokemon, format, mechanics, snapshot)];
+  if (issues.length) throw new DomainError(issues.join("\n"), 422);
+}
+
 export async function createTeam(name: string, paste: string, format = DEFAULT_BATTLE_FORMAT, mechanicValues: string[] = [...DEFAULT_BATTLE_MECHANICS], builderSets?: BuilderSetInput[]) {
   const cleanName = name.trim();
   if (cleanName.length < 2 || cleanName.length > 80) {
@@ -348,6 +362,7 @@ export async function createTeam(name: string, paste: string, format = DEFAULT_B
   const versionId = crypto.randomUUID();
   const normalizedPaste = paste.replace(/\r\n?/g, "\n").trim();
   const mechanics = normalizeMechanics(mechanicValues).sort();
+  await assertOwnedTeamLegal(pokemon, paste, format, mechanics);
   const pasteHash = await hashPaste(`${normalizedPaste}\n#${format}\n#${JSON.stringify([...mechanics].sort())}\n#${builderSignature(pokemon)}`);
 
   await db.batch([
@@ -387,6 +402,7 @@ export async function createTeamVersion(teamId: string, paste: string, format?: 
   const currentPokemon = currentPokemonRows.results.map(toPokemon);
   const nextFormat = format ?? latest.format;
   const nextMechanics = (mechanicValues ? normalizeMechanics(mechanicValues) : normalizeMechanics(parseArray<string>(latest.mechanics_json))).sort();
+  await assertOwnedTeamLegal(pokemon, paste, nextFormat, nextMechanics);
   const currentMechanics = normalizeMechanics(parseArray<string>(latest.mechanics_json)).sort();
   const sameConfiguration = normalizedPaste === latest.paste && nextFormat === latest.format && JSON.stringify(nextMechanics) === JSON.stringify(currentMechanics) && builderSignature(pokemon) === builderSignature(currentPokemon);
   if (sameConfiguration) {

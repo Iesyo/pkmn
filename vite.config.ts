@@ -1,4 +1,6 @@
 import vinext from "vinext";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type PluginOption, type UserConfig } from "vite";
 import { sites } from "./build/sites-vite-plugin";
 
@@ -55,6 +57,16 @@ export default defineConfig(async (): Promise<UserConfig> => {
       allowedHosts: true,
     },
     plugins: [
+      {
+        name: "pkmn-bundled-team-validation-snapshot",
+        resolveId(id) { if (id === "virtual:pkmn-showdown-snapshot") return "\0" + id; },
+        async load(id) {
+          if (id !== "\0virtual:pkmn-showdown-snapshot") return;
+          const path = fileURLToPath(new URL("./public/data/showdown-dex.json.gz", import.meta.url));
+          this.addWatchFile(path);
+          return "export default " + JSON.stringify((await readFile(path)).toString("base64")) + ";";
+        },
+      },
       vinext(),
       sites(),
       cloudflare({
