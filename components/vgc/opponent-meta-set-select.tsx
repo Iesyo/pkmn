@@ -1,5 +1,7 @@
 "use client";
 
+import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
@@ -114,6 +116,8 @@ export function OpponentMetaSetSelect({
   onLoadLibrary,
 }: OpponentMetaSetSelectProps) {
   const speciesId = toId(species);
+  const { epoch: dataEpoch } = useGlobalDataRefresh();
+  const previousDataEpoch = useRef(dataEpoch);
   const [metaState, setMetaState] = useState<MetaLoadState>({ speciesId: "", response: null, status: "idle" });
   const [library, setLibrary] = useState<LibraryState>({ format: "", entries: [] });
   const initialAutoLoadRef = useRef(autoLoadOnMount);
@@ -139,6 +143,8 @@ export function OpponentMetaSetSelect({
   }, [format]);
 
   useEffect(() => {
+    const refreshOnly = previousDataEpoch.current !== dataEpoch && previousSpeciesRef.current === speciesId;
+    previousDataEpoch.current = dataEpoch;
     if (previousSpeciesRef.current !== speciesId) {
       previousSpeciesRef.current = speciesId;
       speciesChangeCountRef.current += 1;
@@ -147,7 +153,7 @@ export function OpponentMetaSetSelect({
     if (!speciesId) return;
 
     const autoLoadToken = `${speciesId}:${speciesChangeCountRef.current}`;
-    const shouldAutoLoad = initialAutoLoadRef.current || speciesChangeCountRef.current > 0;
+    const shouldAutoLoad = !refreshOnly && (initialAutoLoadRef.current || speciesChangeCountRef.current > 0);
     const accept = (next: OpponentMetaResponse, phase: "cache" | "network") => {
       setMetaState({ speciesId, response: next, status: "ready" });
       const first = next.presets[0];
@@ -171,6 +177,7 @@ export function OpponentMetaSetSelect({
 
     void fetch(`/api/opponent-meta/${encodeURIComponent(speciesId)}?regulation=${CHAMPIONS_REGULATION_CACHE_ID}`, {
       headers: { accept: "application/json" },
+      cache: "no-store",
       signal: controller.signal,
     })
       .then(async (result) => {
@@ -194,7 +201,7 @@ export function OpponentMetaSetSelect({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [speciesId]);
+  }, [speciesId, dataEpoch]);
 
   const response = metaState.speciesId === speciesId ? metaState.response : null;
   const metaLoading = Boolean(speciesId) && (metaState.speciesId !== speciesId || metaState.status === "loading");
