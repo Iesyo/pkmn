@@ -129,3 +129,27 @@ export async function GET(
     );
   }
 }
+
+export async function POST(_request: Request, context: { params: Promise<{ species: string }> }) {
+  if ((await context.params).species !== "refresh") return Response.json({ error: "Operación no válida." }, { status: 400 });
+  // Refresh only species actually requested in this server session, not the entire Pokédex.
+  const prefix = CHAMPIONS_REGULATION + ":";
+  const ids = [...responseCache.keys()].filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
+  let updated = 0, failed = 0;
+  for (let i = 0; i < ids.length; i += 4) {
+    await Promise.all(ids.slice(i, i + 4).map(async id => {
+      const key = prefix + id;
+      try {
+        const response = await fetchMeta(id);
+        const now = Date.now();
+        responseCache.set(key, { response, freshUntil: now + FRESH_CACHE_MS, staleUntil: now + STALE_CACHE_MS });
+        updated += 1;
+      } catch {
+        failed += 1;
+        const previous = responseCache.get(key);
+        if (previous) responseCache.set(key, { ...previous, freshUntil: 0 });
+      }
+    }));
+  }
+  return Response.json({ updated, failed }, { headers: { "cache-control": "no-store" } });
+}
