@@ -76,6 +76,7 @@ interface MatchRow {
   replay_url: string;
   origin: MatchSource;
   has_replay_artifact: number;
+  has_replay_analysis?: number;
   selected_json: string;
   opponent_selected_json: string;
   lead_json: string;
@@ -205,6 +206,7 @@ function toMatch(row: MatchRow): MatchRecord {
     replayUrl: row.replay_url,
     origin: row.origin === "showdown" ? "showdown" : "champions",
     hasReplayArtifact: Boolean(row.has_replay_artifact),
+    hasReplayAnalysis: Boolean(row.has_replay_analysis),
     selected: parseArray<string>(row.selected_json),
     opponentSelected: parseArray<string>(row.opponent_selected_json),
     lead: parseArray<string>(row.lead_json),
@@ -292,7 +294,7 @@ export async function listTeamGroups(): Promise<TeamGroup[]> {
     db.prepare("SELECT id, name, created_at, updated_at FROM teams ORDER BY updated_at DESC, name ASC").all<TeamRow>(),
     db.prepare("SELECT id, team_id, version_number, minor_version, format, mechanics_json, paste, paste_hash, created_at FROM team_versions ORDER BY team_id, version_number DESC, minor_version DESC").all<VersionRow>(),
     db.prepare("SELECT id, team_version_id, slot, nickname, species, item, ability, level, tera_type, mechanics_json, evs, nature, moves_json, types_json FROM pokemon_sets ORDER BY team_version_id, slot").all<PokemonRow>(),
-    db.prepare("SELECT id, team_version_id, result, opponent_name, opponent_paste, replay_url, origin, replay_artifact_json IS NOT NULL AS has_replay_artifact, selected_json, opponent_selected_json, lead_json, moves_used_json, rating, notes, played_at FROM matches ORDER BY played_at DESC").all<MatchRow>(),
+    db.prepare("SELECT id, team_version_id, result, opponent_name, opponent_paste, replay_url, origin, replay_artifact_json IS NOT NULL AS has_replay_artifact, EXISTS (SELECT 1 FROM replay_analyses a WHERE a.match_id = matches.id AND a.status = 'completed') AS has_replay_analysis, selected_json, opponent_selected_json, lead_json, moves_used_json, rating, notes, played_at FROM matches ORDER BY played_at DESC").all<MatchRow>(),
   ]);
 
   return teamResult.results.map((team) => ({

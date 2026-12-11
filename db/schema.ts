@@ -3,6 +3,7 @@ import {
   index,
   integer,
   sqliteTable,
+  primaryKey,
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
@@ -222,3 +223,22 @@ export const scoutingAnalyses = sqliteTable(
     index("scouting_analyses_status_idx").on(table.status, table.updatedAt),
   ],
 );
+
+// Keep report versions by match, using bounded chunks for large D1 values.
+export const replayAnalyses = sqliteTable("replay_analyses", {
+  id: text("id").primaryKey().notNull(),
+  matchId: text("match_id").notNull().references(() => matches.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["pending", "completed", "error", "cancelled"] }).notNull(),
+  configJson: text("config_json").notNull(),
+  stateJson: text("state_json"),
+  createdAt: text("created_at").notNull(),
+  completedAt: text("completed_at"),
+}, table => [
+  index("replay_analyses_match_idx").on(table.matchId, table.createdAt),
+  uniqueIndex("replay_analyses_pending_idx").on(table.matchId).where(sql`status = 'pending'`),
+]);
+export const replayAnalysisChunks = sqliteTable("replay_analysis_chunks", {
+  analysisId: text("analysis_id").notNull().references(() => replayAnalyses.id, {onDelete:"cascade"}),
+  part: integer("part").notNull(),
+  payload: text("payload").notNull(),
+}, table => [primaryKey({columns:[table.analysisId, table.part]})]);

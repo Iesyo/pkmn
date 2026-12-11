@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,26 @@ CHECKPOINT = "ckpt_61000.pt"
 VERSION = "0.3.0"
 DEFAULT_WINDOWS_ROOT = Path(r"D:\Descargas\openVGCengine-0.3.0-20261206-dcbae72-win64\openVGCengine")
 ACTIVE = {"queued", "running"}
+REPLAY_ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "openvgc-replay-results"
+
+
+def replay_archive_path(job_id):
+    if not re.fullmatch(r"[a-f0-9]{16}", job_id):
+        raise ValueError("Invalid replay job id")
+    return REPLAY_ARCHIVE / (job_id + ".json")
+
+
+def archive_replay(job_id, state, result):
+    path = replay_archive_path(job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, {"id": job_id, **state, "result": result})
+
+
+def archived_replay(job_id):
+    try:
+        return read_json(replay_archive_path(job_id))
+    except (ValueError, FileNotFoundError):
+        return None
 
 
 def json_safe(value):
@@ -109,12 +130,17 @@ def worker(root, folder):
             from openvgc_replay import analyze_replay
             device = pick_device()
             report = analyze_replay(request, checkpoint, device, progress)
-            write_json(folder / "result.json", {"engine": "openVGCengine", "version": VERSION,
-                       "format": report["format"], "checkpoint": checkpoint.name, "device": str(device),
-                       "mode": request["mode"], "report": report})
-            write_json(folder / "state.json", {"phase": "completed", "stage": "done", "message": "Análisis terminado",
-                       "completed": len(report["turns"]), "total": len(report["turns"]),
-                       "elapsedSeconds": round(time.monotonic() - start, 1)})
+            result = {"engine": "openVGCengine", "version": VERSION,
+                      "format": report["format"], "checkpoint": checkpoint.name, "device": str(device),
+                      "mode": request["mode"], "report": report}
+            state = {"phase": "completed", "stage": "done", "message": "Análisis terminado",
+                     "completed": len(report["turns"]), "total": len(report["turns"]),
+                     "elapsedSeconds": round(time.monotonic() - start, 1)}
+            # Durable staging before announcing completion, independent of browser polling.
+            if request.get("archive_id"):
+                archive_replay(request["archive_id"], state, result)
+            write_json(folder / "result.json", result)
+            write_json(folder / "state.json", state)
             return
 
         corpus = None
@@ -234,6 +260,7 @@ def install_routes(app, service):
         paste_p1: str = Field(default="", max_length=16000)
         paste_p2: str = Field(default="", max_length=16000)
         matrix: bool = True
+        jobId: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
 
     jobs = {}
     service.openvgc_active_job = None
@@ -302,9 +329,13 @@ def install_routes(app, service):
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         data["kind"] = "replay"
-        return spawn(root, python, data, "", "replay")
+        job_id = data.pop("jobId", None) or uuid.uuid4().hex[:16]
+        if job_id in jobs or archived_replay(job_id) is not None:
+            raise HTTPException(409, "El identificador de análisis ya existe.")
+        data["archive_id"] = job_id
+        return spawn(root, python, data, "", "replay", job_id=job_id)
 
-    def spawn(root, python, data, team_key, kind):
+    def spawn(root, python, data, team_key, kind, job_id=None):
         for old in list(jobs.values()):
             if old["process"].poll() is not None and len(jobs) >= 8:
                 old["temp"].cleanup()
@@ -320,7 +351,7 @@ def install_routes(app, service):
         except OSError as error:
             temp.cleanup()
             raise HTTPException(503, "No se pudo iniciar el Python de openVGCengine.") from error
-        job = {"id": uuid.uuid4().hex[:16], "folder": folder, "temp": temp, "process": process,
+        job = {"id": job_id or uuid.uuid4().hex[:16], "folder": folder, "temp": temp, "process": process,
                "teamKey": team_key, "kind": kind}
         jobs[job["id"]] = job
         service.openvgc_active_job = job
@@ -328,12 +359,26 @@ def install_routes(app, service):
 
     @app.get("/openvgc-replay/{job_id}")
     async def replay_status(job_id: str):
+        saved = archived_replay(job_id)
+        if saved is not None:
+            return saved
         if job_id not in jobs or jobs[job_id].get("kind") != "replay":
             raise HTTPException(404, "Análisis no encontrado.")
         return snapshot(jobs[job_id])
 
+    @app.post("/openvgc-replay/{job_id}/ack")
+    async def replay_ack(job_id: str):
+        try:
+            replay_archive_path(job_id).unlink(missing_ok=True)
+        except ValueError:
+            raise HTTPException(404, "Análisis no encontrado.") from None
+        return {"ok": True}
+
     @app.post("/openvgc-replay/{job_id}/cancel")
     async def replay_cancel(job_id: str):
+        saved = archived_replay(job_id)
+        if saved is not None:
+            return saved
         if job_id not in jobs or jobs[job_id].get("kind") != "replay":
             raise HTTPException(404, "Análisis no encontrado.")
         return cancel_job(job_id)

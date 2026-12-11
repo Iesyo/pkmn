@@ -78,6 +78,7 @@ export interface MatchRecord {
   replayUrl: string;
   origin: MatchSource;
   hasReplayArtifact: boolean;
+  hasReplayAnalysis?: boolean;
   selected: string[];
   opponentSelected: string[];
   opponentPicks?: string[];

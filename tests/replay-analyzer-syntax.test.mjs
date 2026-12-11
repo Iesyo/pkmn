@@ -100,8 +100,8 @@ test("analyzer preflight fills only the identified player's paste and defaults v
  assert.ok(code.includes('if(next.ownSide==="p1")setPaste1(savedPaste);else setPaste2(savedPaste);'));
  assert.ok(code.includes('setSide(next.ownSide)'));
  assert.ok(code.includes('ownSide&&r.turns.some(t=>t.side===ownSide)?ownSide:r.turns[0]?.side'));
- assert.ok(code.includes('job?.result&&!pendingPreview&&<ReplayReport'));
- assert.ok(code.includes('if(!open||preview||previewError)return;'));
+ assert.ok(code.includes('loaded&&job?.result&&<ReplayReport'));
+ assert.ok(code.includes('if(!open||!pendingPreview)return;'));
  assert.ok(code.includes('Selección manual disponible.'));
  assert.ok(code.includes('(["both","p1","p2"] as const)'));
  const api=readFileSync(new URL("../app/api/replays/analyzer-preview/route.ts",import.meta.url),"utf8");
@@ -152,7 +152,9 @@ test("changing turns starts playback only for normal replay navigation",()=>{
 test("new replay analyses always request Search and matrices without mode controls",()=>{
  const code=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const setup=code.slice(code.indexOf("export function ReplayAnalyzerDialog("));
- assert.ok(setup.includes('JSON.stringify({replayUrl:match.replayUrl,side,mode:"search",matrix:true,paste_p1:paste1,paste_p2:paste2})'));
+ assert.ok(setup.includes('JSON.stringify({side,ownSide:preview?.ownSide??savedOwnSide,paste_p1:paste1,paste_p2:paste2})'));
+ const db=readFileSync(new URL("../db/replay-analyses.ts",import.meta.url),"utf8");
+ assert.ok(db.includes('mode: "search", matrix: true'));
  assert.ok(!setup.includes("setMode")&&!setup.includes("setMatrix"));
  assert.ok(!setup.includes('type="checkbox"')&&!setup.includes("Calcular matriz"));
  assert.ok(!setup.includes('(["fast","search"] as const)'));

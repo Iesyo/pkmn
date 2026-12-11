@@ -11,7 +11,7 @@ import { serializeShowdownPaste } from "@/lib/team-builder";
 import itemIconIndex from "@/lib/pokemon-item-icon-index.json";
 import type { MatchRecord, TeamVersion } from "@/lib/types";
 
-const API="/api/battle-lab/openvgc-replay";
+
 type Side="p1"|"p2";
 type Slot={mon:string;played?:string;played_p?:number;played_rank?:number;tier?:string;top:[string,number][];after?:{mon:string;act:string;own_pick:boolean}};
 type Matrix={skipped?:string;rows?:string[];columns?:string[];values?:(number|null)[][];seeds?:number;unavailable?:number;actual_row?:number;actual_column?:number};
@@ -220,20 +220,25 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
         </div>}</details>
   </div>;
 }
-async function readJob(response:Response):Promise<Job>{const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Error HTTP "+response.status);return data as Job;}
+type SavedConfig={side:Side|"both";ownSide:Side|null;paste_p1:string;paste_p2:string};
+type AnalysisEnvelope={job:Job|null;config:SavedConfig|null;savedAt:string|null;warning?:string};
+async function readAnalysis(response:Response):Promise<AnalysisEnvelope>{const data=await response.json();if(!response.ok)throw new Error(data.error??data.detail??"Error HTTP "+response.status);return data as AnalysisEnvelope;}
 type AnalyzerPreview={players:Record<Side,string>;ownSide:Side|null;rosterMatches:boolean;publicPastes?:Record<Side,string>};
 export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:TeamVersion}){
   const [open,setOpen]=useState(false),[side,setSide]=useState<Side|"both">("both");
   const [manualPastes,setManualPastes]=useState<Record<Side,boolean>>({p1:false,p2:false});
-  const [paste1,setPaste1]=useState(""),[paste2,setPaste2]=useState(""),[job,setJob]=useState<Job|null>(null),[id,setId]=useState(""),[starting,setStarting]=useState(false),[error,setError]=useState("");
-  const key="openvgc-replay:"+match.id;
+  const [paste1,setPaste1]=useState(""),[paste2,setPaste2]=useState(""),[job,setJob]=useState<Job|null>(null),[starting,setStarting]=useState(false),[error,setError]=useState("");
+  const api="/api/matches/"+encodeURIComponent(match.id)+"/analysis";
+  const [loaded,setLoaded]=useState(false),[loadError,setLoadError]=useState(false),[savedAt,setSavedAt]=useState<string|null>(null);
+  const [hasSaved,setHasSaved]=useState(!!match.hasReplayAnalysis),[restored,setRestored]=useState(false),[savedOwnSide,setSavedOwnSide]=useState<Side|null>(null);
+  const [refresh,setRefresh]=useState(0);
   const [preview,setPreview]=useState<AnalyzerPreview|null>(null),[previewError,setPreviewError]=useState("");
   const teamSpecies=JSON.stringify(version.pokemon.map(p=>p.species));
   const savedPaste=serializeShowdownPaste(version.pokemon,version.mechanics??["mega"]);
   const completePaste=version.pokemon.length===6&&version.pokemon.every(p=>p.species.trim()&&p.ability.trim()&&p.evs.trim()&&p.nature.trim()&&p.moves.filter(m=>m.name.trim()).length===4);
-  const pendingPreview=!preview&&!previewError;
+  const pendingPreview=loaded&&!loadError&&!restored&&!job?.result&&!active(job)&&!preview&&!previewError;
   useEffect(()=>{
-    if(!open||preview||previewError)return;
+    if(!open||!pendingPreview)return;
     const controller=new AbortController();
     void (async()=>{
       try{
@@ -252,19 +257,48 @@ export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:
       }catch(e){if(!controller.signal.aborted)setPreviewError(e instanceof Error?e.message:String(e));}
     })();
     return()=>controller.abort();
-  },[open,preview,previewError,match.replayUrl,teamSpecies,savedPaste,completePaste]);
+  },[open,pendingPreview,match.replayUrl,teamSpecies,savedPaste,completePaste]);
   const playerLabel=(s:Side)=>preview?.players[s]||job?.result?.report.replay.players[s]||(s==="p1"?"Jugador 1":"Jugador 2");
-  useEffect(()=>{if(open){try{setId(sessionStorage.getItem(key)??"");}catch{}}},[open,key]);
-  useEffect(()=>{if(!open||!id)return;let cancelled=false,timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{const response=await fetch(API+"/"+id,{cache:"no-store"});if(cancelled)return;if(response.status===404){try{sessionStorage.removeItem(key);}catch{}setId("");setJob(null);setError("El análisis anterior ya no está disponible en el runtime local.");return;}const j=await readJob(response);if(cancelled)return;setJob(j);setError("");if(active(j))timer=setTimeout(poll,1200);}catch(e){if(!cancelled){setError(e instanceof Error?e.message:String(e));timer=setTimeout(poll,3500);}}};void poll();return()=>{cancelled=true;clearTimeout(timer);};},[open,id,key]);
-  const busy=starting||active(job)||pendingPreview;
-  async function start(){if(busy)return;setStarting(true);setError("");try{const j=await readJob(await fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({replayUrl:match.replayUrl,side,mode:"search",matrix:true,paste_p1:paste1,paste_p2:paste2})}));try{sessionStorage.setItem(key,j.id);}catch{}setJob(j);setId(j.id);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setStarting(false);}}
-  async function cancel(){try{setJob(await readJob(await fetch(API+"/"+id+"/cancel",{method:"POST"})));}catch(e){setError(e instanceof Error?e.message:String(e));}}
+  function applyAnalysis(data:AnalysisEnvelope){
+    setJob(data.job);setSavedAt(data.savedAt);if(data.savedAt)setHasSaved(true);
+    if(data.config){setRestored(true);setSide(data.config.side);setPaste1(data.config.paste_p1);setPaste2(data.config.paste_p2);setSavedOwnSide(data.config.ownSide);}
+    setError(data.warning??"");setLoadError(false);setLoaded(true);
+  }
+  useEffect(()=>{
+    if(!open)return;
+    let stopped=false,timer:ReturnType<typeof setTimeout>;
+    const poll=async()=>{
+      try{
+        const data=await readAnalysis(await fetch(api,{cache:"no-store"}));
+        if(stopped)return;
+        applyAnalysis(data);
+        if(active(data.job))timer=setTimeout(poll,1200);
+      }catch(e){if(!stopped){setError(e instanceof Error?e.message:String(e));setLoadError(true);setLoaded(true);timer=setTimeout(poll,3500);}}
+    };
+    void poll();return()=>{stopped=true;clearTimeout(timer);};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[open,api,refresh]);
+  const busy=starting||!loaded||loadError||active(job)||pendingPreview;
+  async function start(){
+    if(busy)return;
+    setStarting(true);setError("");
+    try{
+      const data=await readAnalysis(await fetch(api,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({side,ownSide:preview?.ownSide??savedOwnSide,paste_p1:paste1,paste_p2:paste2})}));
+      applyAnalysis(data);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setStarting(false);setRefresh(n=>n+1);}
+  }
+  async function cancel(){
+    try{applyAnalysis(await readAnalysis(await fetch(api,{method:"DELETE"})));}
+    catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setRefresh(n=>n+1);}
+  }
   const fill=(s:Side)=>{if(s==="p1")setPaste1(savedPaste);else setPaste2(savedPaste);};
   const editPaste=(s:Side,value:string)=>{if(s==="p1")setPaste1(value);else setPaste2(value);};
-  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-[10px] text-violet-300" title="Analizar replay con OpenVGC"><Brain className="size-3.5"/>Analizar</Button></DialogTrigger>
+  return <Dialog open={open} onOpenChange={value=>{if(value){setLoaded(false);setLoadError(false);}setOpen(value);}}><DialogTrigger asChild><Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-[10px] text-violet-300" title={hasSaved?"Ver análisis guardado":"Analizar replay con OpenVGC"}><Brain className="size-3.5"/>{hasSaved?"Ver análisis":"Analizar"}</Button></DialogTrigger>
   <DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]"><DialogHeader><DialogTitle>Analizar replay · {match.opponentName}</DialogTitle><DialogDescription className="sr-only">Revisión de una partida terminada de Showdown con OpenVGCengine.</DialogDescription></DialogHeader>
   <details open={!job?.result} className="rounded-xl border border-white/10 bg-slate-950/50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Configuración del análisis{job?.result?" · "+job.result.mode.toUpperCase():""}</summary><div className="mt-3 space-y-3"><a href={match.replayUrl} target="_blank" rel="noreferrer" className="break-all text-xs text-cyan-300">Ver replay original</a><div className="flex flex-wrap gap-2">{(["both","p1","p2"] as const).map(s=><Button key={s} disabled={busy} variant={side===s?"default":"outline"} onClick={()=>setSide(s)}>{s==="both"?"Ambos jugadores":playerLabel(s)}</Button>)}</div>
-  {pendingPreview?<p className="text-xs text-slate-400">Identificando jugadores del replay…</p>:previewError?<p className="text-xs text-amber-200">No se pudo identificar tu lado automáticamente: {previewError}. Selección manual disponible.</p>:preview?.ownSide?<p className="text-xs text-slate-400">Trainer: {playerLabel(preview.ownSide)} · {preview.rosterMatches&&completePaste?"versión guardada precargada":"paste manual: la versión no coincide o está incompleta"}.</p>:<p className="text-xs text-amber-200">No hay coincidencia única con tus nombres de Trainer; selecciona el lado manualmente.</p>}
+  {!loaded?<p className="text-xs text-slate-400">Buscando análisis guardado…</p>:savedAt?<p className="text-xs text-emerald-300">Análisis guardado · {new Date(savedAt).toLocaleString()}</p>:restored?<p className="text-xs text-slate-400">Configuración del análisis recuperada.</p>:pendingPreview?<p className="text-xs text-slate-400">Identificando jugadores del replay…</p>:previewError?<p className="text-xs text-amber-200">No se pudo identificar tu lado automáticamente: {previewError}. Selección manual disponible.</p>:preview?.ownSide?<p className="text-xs text-slate-400">Trainer: {playerLabel(preview.ownSide)} · {preview.rosterMatches&&completePaste?"versión guardada precargada":"paste manual: la versión no coincide o está incompleta"}.</p>:<p className="text-xs text-amber-200">No hay coincidencia única con tus nombres de Trainer; selecciona el lado manualmente.</p>}
   <details><summary className="cursor-pointer text-sm text-slate-300">Pastes de los jugadores</summary>
     <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=>{
       const override=s==="p1"?paste1:paste2;
@@ -283,7 +317,7 @@ export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:
     })}</div>
     <p className="mt-2 text-xs text-slate-400">La hoja abierta se usa automáticamente desde el replay; solo los pastes completos aportados se envían como sustitución.</p>
   </details>
-  <div className="flex gap-2"><Button disabled={busy} onClick={()=>void start()}>{starting&&<LoaderCircle className="size-4 animate-spin"/>}Analizar partida</Button>{active(job)&&<Button variant="outline" onClick={()=>void cancel()}>Cancelar</Button>}</div>
+  <div className="flex gap-2"><Button disabled={busy} onClick={()=>void start()}>{starting&&<LoaderCircle className="size-4 animate-spin"/>}{job?.result?"Reanalizar partida":"Analizar partida"}</Button>{active(job)&&<Button variant="outline" onClick={()=>void cancel()}>Cancelar</Button>}</div>
   {error&&<p className="text-xs text-rose-300">{error}</p>}{job&&<div className="space-y-2 text-xs text-slate-300"><p>{job.message} · {job.elapsedSeconds??0} s{job.total&&job.completed!=null?" · "+job.completed+"/"+job.total:""}</p>{job.total&&job.completed!=null?<Progress value={Math.min(100,100*job.completed/job.total)}/>:active(job)?<LoaderCircle className="size-4 animate-spin"/>:null}</div>}
-  </div></details>{job?.result&&!pendingPreview&&<ReplayReport key={job.id} job={job} ownSide={preview?.ownSide??null}/>}</DialogContent></Dialog>
+  </div></details>{loaded&&job?.result&&<ReplayReport key={job.id} job={job} ownSide={savedOwnSide??preview?.ownSide??null}/>}</DialogContent></Dialog>
 }
