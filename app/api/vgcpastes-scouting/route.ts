@@ -80,6 +80,7 @@ export async function POST() {
   try {
     const discovery = await discoverVgcPastesFormats({ force: true });
     const failed: string[] = [];
+    const failureDetails:Record<string,string>={};
     let updated = 0;
     const formats:string[]=[];
     for (const format of discovery.formats) {
@@ -89,9 +90,9 @@ export async function POST() {
         if (await metaCatalogFetchedAt(format.id)!==source.fetchedAt) await recordMetaCatalog(source);
         formats.push(format.id);
         updated += 1;
-      } catch { failed.push(format.label); }
+      } catch(error) { failed.push(format.label); failureDetails[format.label]=String(error instanceof Error?error.message:error).slice(0,500); console.warn("VGCPastes refresh",format.id,error); }
     }
-    return Response.json({ updated, failed, formats }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ updated, failed, formats, failureDetails }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     console.error("Global VGCPastes refresh", error);
     return errorResponse("No pudimos actualizar VGCPastes.", 502);
