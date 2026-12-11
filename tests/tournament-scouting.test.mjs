@@ -294,7 +294,10 @@ test("connects persistent tournament scouting to a new editable Team Builder dra
   assert.match(scouting, />Torneos/);
   assert.match(tournamentBrowser, /\/api\/tournament-scouting/);
   assert.match(tournamentBrowser, /method: "POST"/);
-  assert.match(tournamentBrowser, /Actualizar torneos/);
+  const globalRefresh = await readFile(new URL("../lib/global-data-refresh.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(tournamentBrowser, /Actualizar torneos/);
+  assert.match(globalRefresh, /requestJson\("\/api\/tournament-scouting"\)/);
+  assert.match(tournamentBrowser, /\[reloadKey, dataEpoch\]/);
   assert.match(tournamentBrowser, /Actualización guardada/);
   assert.match(route, /saveStoredTournamentScoutingSnapshot/);
   assert.match(route, /assertSafeTournamentSnapshotUpdate/);
