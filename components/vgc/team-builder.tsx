@@ -28,6 +28,7 @@ import type { DamageCalculatorRivalSession, DamageCalculatorSession } from "./da
 import { pokemonLockState, togglePokemonFullLock, type WarRoomOptimizationLocks } from "@/lib/war-room";
 import { Lock, Unlock, Pencil, Sparkles, Gauge } from "lucide-react";
 import { MetaSpeedTiers } from "./meta-speed-tiers";
+import { calculateEffectiveStats, createCalculatorSession } from "@/lib/damage-calculator";
 
 const TeamBuilderOptimizer = lazy(async () => {
   const optimizer = await import("./team-builder-optimizer");
@@ -358,6 +359,18 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   }, [draftReady, teamName, sourceTeamId, format, mechanics, pokemon, selectedSlot, slotRevisions, calculatorSessions, sharedRival, builderMode, optimizationLocks]);
   const selected = pokemon[selectedSlot];
   const calculatorSessionKey = `${selected.id}:${format}:${slotRevisions[selectedSlot]}`;
+  // Same saved slot and shared opponent as DamageCalculatorView. Calculate
+  // once for both consumers, including before the calculator is mounted.
+  const defaultCalculatorSession = useMemo(() => createCalculatorSession(selected), [selected]);
+  const baseCalculatorSession = calculatorSessions[calculatorSessionKey] ?? defaultCalculatorSession;
+  const calculatorSession = useMemo(() => sharedRival ? { ...baseCalculatorSession, ...sharedRival } : baseCalculatorSession, [baseCalculatorSession, sharedRival]);
+  const { left: calculatorLeft, right: calculatorRight, field: calculatorField } = calculatorSession;
+  const calculatorEffectiveStats = useMemo(
+    () => draftReady && dex && (builderMode === "edit" || sidePanel === "speed")
+      ? calculateEffectiveStats(format, calculatorLeft, calculatorRight, calculatorField)
+      : { left: null, right: null },
+    [draftReady, dex, builderMode, sidePanel, format, calculatorLeft, calculatorRight, calculatorField],
+  );
   const storedVersions = groups.filter((team) => !team.versions[0]?.demo).flatMap((team) => team.versions);
   const paste = useMemo(() => serializeShowdownPaste(pokemon, mechanics), [pokemon, mechanics]);
   const complete = isCompleteTeam(pokemon);
@@ -592,7 +605,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
             <button type="button" title="Speed Tiers" aria-label="Speed Tiers" aria-pressed={sidePanel === "speed"} onClick={() => setSidePanel("speed")} className={cn("rounded-md p-1.5", sidePanel === "speed" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500")}><Gauge className="size-3.5" /></button>
             <button type="button" title="Type Coverage" aria-label="Type Coverage" aria-pressed={sidePanel === "coverage"} onClick={() => setSidePanel("coverage")} className={cn("rounded-md p-1.5", sidePanel === "coverage" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500")}><Shield className="size-3.5" /></button>
           </div>
-          <MetaSpeedTiers selected={selected} format={format} enabled={sidePanel === "speed"} />
+          <MetaSpeedTiers draft={calculatorLeft} speed={calculatorEffectiveStats.left?.spe ?? null} trickRoom={Boolean(calculatorField.trickRoom)} format={format} enabled={sidePanel === "speed"} />
           {sidePanel === "coverage" ? <BuilderCoverage pokemon={pokemon} teraEnabled={mechanics.includes("tera")} /> : null}
         </div>
         <div className="min-w-0 space-y-4">
@@ -609,6 +622,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
                     mechanics={mechanics}
                     session={calculatorSessions[calculatorSessionKey]}
                     rivalSession={sharedRival}
+                    effectiveStats={calculatorEffectiveStats}
                     onSessionChange={(nextSession) => {
                       setCalculatorSessions((current) => ({ ...current, [calculatorSessionKey]: nextSession }));
                       setSharedRival({
