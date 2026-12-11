@@ -59,6 +59,19 @@ export async function loadVgcPastesFormat(
   const cached = cache.get(format.id);
   if (!options.force && cached && cached.expiresAt > now) return cached;
 
+  // Tests with an injected fetcher stay deterministic and do not use D1.
+  const persistent = !options.fetcher && options.now === undefined;
+  if (persistent && !options.force) {
+    try {
+      const {readMetaCatalog}=await import("@/db/meta-corpus");
+      const stored=await readMetaCatalog(format.id);
+      if (stored && Date.parse(stored.fetchedAt)+VGCPASTES_SOURCE_CACHE_TTL_MS>now) {
+        const entry={...stored,expiresAt:Date.parse(stored.fetchedAt)+VGCPASTES_SOURCE_CACHE_TTL_MS};
+        cache.set(format.id,entry);
+        return entry;
+      }
+    } catch (error) { console.warn("Meta corpus catalogue read",error); }
+  }
   const fetcher = options.fetcher ?? fetch;
   const fetchSheet = async (featured = false) => {
     const response = await fetcher(buildVgcPastesCsvUrl(format, featured), {
@@ -115,6 +128,10 @@ export async function loadVgcPastesFormat(
     fetchedAt: new Date(now).toISOString(),
     expiresAt: now + VGCPASTES_SOURCE_CACHE_TTL_MS,
   };
+  if (persistent && teams.length) {
+    try { const {recordMetaCatalog}=await import("@/db/meta-corpus"); await recordMetaCatalog(entry); }
+    catch(error) { console.warn("Meta corpus catalogue persistence",error); }
+  }
   cache.set(format.id, entry);
   return entry;
 }
