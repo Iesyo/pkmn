@@ -1,12 +1,13 @@
 import { Pokemon } from "@smogon/calc";
 import { getMegaForm } from "./damage-calculator";
+import { megaBaseSpecies } from "./meta-mega-identity.mjs";
 import { parseShowdownPaste } from "./paste";
 import { calculateStat, EV_STATS, NATURES, parseEvs } from "./team-builder";
 import type { PokemonSet } from "./types";
 
 export const META_SPEED_TTL = 12 * 60 * 60 * 1000;
-// v1 stored speeds without held items, so those observations cannot be migrated losslessly.
-export const META_SPEED_INDEX_VERSION = 2;
+// v3 retains both speed projections for explicitly labelled Mega forms.
+export const META_SPEED_INDEX_VERSION = 3;
 export type SpeedObservation = { species: string; speed: number; scarf?: boolean };
 export type SpeedDistribution = { species: string; total: number; scarfCount: number; tiers: { speed: number; count: number; cumulative: number }[] };
 export type MetaSpeedIndex = {
@@ -64,11 +65,13 @@ export function observationsFromPaste(raw: string): SpeedObservation[] {
   for (const set of sets) {
     const points = observedStatPoints(set.evs);
     if (points === null || set.level !== 50) continue;
-    const speed = championsSpeed(set.species, points, set.nature);
-    if (speed === null) continue;
-    observations.push({ species: set.species, speed: observedItemSpeed(speed, set.item), scarf: hasChoiceScarf(set.item) });
-    const mega = getMegaForm(set);
-    if (mega && mega !== set.species) {
+    const base = megaBaseSpecies(set.species);
+    const explicitMega = base !== set.species;
+    const speed = championsSpeed(base, points, set.nature);
+    // An explicit Mega label describes the same slot, not a second team member.
+    if (speed !== null) observations.push({ species: base, speed: explicitMega ? speed : observedItemSpeed(speed, set.item), scarf: !explicitMega && hasChoiceScarf(set.item) });
+    const mega = explicitMega ? set.species : getMegaForm(set);
+    if (mega && mega !== base) {
       const transformed = championsSpeed(mega, points, set.nature);
       if (transformed !== null) observations.push({ species: mega, speed: transformed });
     }
