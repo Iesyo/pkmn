@@ -14,7 +14,7 @@ export async function recordMetaCatalog(source: Catalog) {
   const db = await getDatabase();
   const id = source.format.id, now = source.fetchedAt;
   await db.prepare(`INSERT INTO meta_regulations(id,label,sheet_gid,featured_available) VALUES (?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET label=excluded.label,sheet_gid=excluded.sheet_gid,featured_available=excluded.featured_available`)
+    ON CONFLICT(id) DO UPDATE SET label=excluded.label,sheet_gid=excluded.sheet_gid,featured_available=excluded.featured_available,catalog_fetched_at=NULL`)
     .bind(id,source.format.label,source.format.gid,Number(source.featuredAvailable)).run();
   for (let i=0;i<source.teams.length;i+=CATALOG_CHUNK) {
     const statements: D1PreparedStatement[] = [];
@@ -82,7 +82,7 @@ const downloads=new Map<string,Promise<{hash:string;raw:string}|null>>();
 function readOrArchivePaste(entry:Pending) {
   const pending=downloads.get(entry.url);
   if (pending) return pending;
-  const next=archivePaste(entry).finally(()=>{if(downloads.get(entry.url)===next) downloads.delete(entry.url);});
+  const next:Promise<{hash:string;raw:string}|null>=archivePaste(entry).finally(()=>{if(downloads.get(entry.url)===next) downloads.delete(entry.url);});
   downloads.set(entry.url,next);
   return next;
 }
