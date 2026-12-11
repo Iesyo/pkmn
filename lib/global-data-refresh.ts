@@ -75,8 +75,8 @@ export async function loadMetaSpeedIndex(force = false, reuseSource = false): Pr
   return pendingSpeed;
 }
 
-async function requestJson(url: string, method = "POST") {
-  const response = await fetch(url, { method, cache: "no-store" });
+async function requestJson(url: string, method = "POST", body?: unknown) {
+  const response = await fetch(url, { method, cache: "no-store", ...(body === undefined ? {} : {headers:{"content-type":"application/json"},body:JSON.stringify(body)}) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Respuesta " + response.status);
   return data;
@@ -85,6 +85,7 @@ async function requestJson(url: string, method = "POST") {
 export async function refreshAllDataSources() {
   if (state.busy) return;
   const results: SourceResult[] = [];
+  let corpusFormats:string[]=[];
   publish({ ...state, busy: true, stage: "Showdown", results: [] });
   async function step(source: string, task: () => Promise<string>) {
     publish({ ...state, stage: source, results: [...results] });
@@ -106,8 +107,35 @@ export async function refreshAllDataSources() {
     });
     await step("VGCPastes", async () => {
       const data = await requestJson("/api/vgcpastes-scouting");
+      corpusFormats=Array.isArray(data.formats) ? data.formats.filter((id:unknown):id is string=>typeof id==="string") : [];
       if (data.failed?.length) throw new Error("No se actualizaron: " + data.failed.join(", "));
       return data.updated + " formatos revisados";
+    });
+    if (corpusFormats.length) await step("Meta Corpus", async () => {
+      // Bound every HTTP request. Preserve every completed batch on disk,
+      // even when the browser closes. Stop on a rate-limit pause.
+      let total=0, downloaded=0, failures=0, parseErrors=0;
+      const incomplete:string[]=[];
+      for (const format of corpusFormats) {
+        let pending=1, batches=0;
+        let last:{urls:number;downloaded:number;pending:number;download_errors:number;parse_errors:number}|undefined;
+        while (pending>0 && batches<40) {
+          const data=await requestJson("/api/meta-corpus","POST",{format});
+          last=data.regulations?.find((entry:{id:string})=>entry.id===format);
+          if (!last) throw new Error("No hay estado para "+format);
+          pending=last.pending;
+          publish({...state,stage:"Meta Corpus "+format+" "+last.downloaded+"/"+last.urls});
+          if (data.pausedUntil) throw new Error("Descargas pausadas por límite de la fuente; progreso conservado.");
+          batches++;
+          if (pending>0 && batches<40) await new Promise<void>(resolve=>setTimeout(resolve,750));
+        }
+        if (last) {
+          total+=last.urls; downloaded+=last.downloaded; failures+=last.download_errors; parseErrors+=last.parse_errors;
+          if (pending>0) incomplete.push(format);
+        }
+      }
+      if (incomplete.length || failures || parseErrors) throw new Error(downloaded+"/"+total+" pastes guardados; "+failures+" descargas y "+parseErrors+" lecturas pendientes de revisión"+(incomplete.length?"; continuar actualización: "+incomplete.join(", "):""));
+      return downloaded+"/"+total+" pastes guardados";
     });
     await step("Torneos", async () => {
       const data = await requestJson("/api/tournament-scouting");
