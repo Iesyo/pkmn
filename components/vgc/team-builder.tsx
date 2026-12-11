@@ -1,8 +1,10 @@
 "use client";
 
+import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+
 import Image from "next/image";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Clipboard, Database, Download, Eraser, FolderOpen, Loader2, Plus, RefreshCw, Save, Shield, Swords, Upload, X } from "lucide-react";
+import { AlertTriangle, Check, Clipboard, Database, Download, Eraser, FolderOpen, Loader2, Plus, Save, Shield, Swords, Upload, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { getSpriteUrl, toId } from "@/lib/pokemon-data";
 import { parseShowdownPaste } from "@/lib/paste";
-import { ShowdownRefreshUnchangedError, getLegalAbilities, hydrateSetFromSnapshot, isItemLegal, isMoveLegal, isSpeciesAvailable, loadShowdownSnapshot, type ShowdownSnapshot } from "@/lib/showdown-data";
+import { getLegalAbilities, hydrateSetFromSnapshot, isItemLegal, isMoveLegal, isSpeciesAvailable, loadShowdownSnapshot, type ShowdownSnapshot } from "@/lib/showdown-data";
 import { analyzeTypes } from "@/lib/team-stats";
 import { BATTLE_FORMATS, DEFAULT_BATTLE_FORMAT, DEFAULT_BATTLE_MECHANICS, MECHANIC_LABELS, cloneForBuilder, emptyPokemon, formatVersion, getStatRules, isCompleteTeam, parseEvs, serializeShowdownPaste } from "@/lib/team-builder";
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
@@ -316,7 +318,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
   const [slotRevisions, setSlotRevisions] = useState(() => Array.from({ length: 6 }, () => 0));
   const [dex, setDex] = useState<ShowdownSnapshot | null>(null);
   const [dexError, setDexError] = useState("");
-  const [refreshingDex, setRefreshingDex] = useState(false);
+  const { epoch: dataEpoch } = useGlobalDataRefresh();
   const [calculatorSessions, setCalculatorSessions] = useState<Record<string, DamageCalculatorSession>>({});
   const [sharedRival, setSharedRival] = useState<DamageCalculatorRivalSession | null>(null);
   const [saving, setSaving] = useState(false);
@@ -427,7 +429,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
       })
       .catch((caught) => { if (active) setDexError(caught instanceof Error ? caught.message : "No pudimos cargar la Pokédex."); });
     return () => { active = false; };
-  }, [format]);
+  }, [format, dataEpoch]);
 
   function loadVersion(versionId: string) {
     const version = storedVersions.find((entry) => entry.id === versionId);
@@ -515,19 +517,6 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
     }
   }
 
-  async function refreshDatabases() {
-    setRefreshingDex(true); setDexError(""); setMessage("");
-    try {
-      const snapshot = await loadShowdownSnapshot({ fresh: true });
-      setDex(snapshot); setPokemon((current) => current.map((set) => hydrateSetFromSnapshot(snapshot, set, format)));
-      setMessage(`Bases actualizadas: ${Object.keys(snapshot.species).length.toLocaleString("es-MX")} Pokémon, ${Object.keys(snapshot.moves).length.toLocaleString("es-MX")} movimientos y ${Object.keys(snapshot.items ?? {}).length.toLocaleString("es-MX")} objetos · ${snapshot.metadata.captured}.`);
-    } catch (caught) {
-      if (caught instanceof ShowdownRefreshUnchangedError) setMessage(caught.message);
-      else setDexError(caught instanceof Error ? caught.message : "No pudimos actualizar las bases de datos.");
-    }
-    finally { setRefreshingDex(false); }
-  }
-
   async function saveTeam() {
     setError(""); setMessage("");
     if (teamName.trim().length < 2) { setError("Ponle un nombre al Team."); return; }
@@ -595,7 +584,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
           </div>
           <div className="flex flex-wrap gap-2"><MyTeamsDialog groups={groups} onLoad={loadVersion} /><PokemonLibraryDialog format={format} onLoad={loadPokemonFromLibrary} /><PasteDialog mode="import" paste="" onImport={importPaste} /><PasteDialog mode="export" paste={paste} downloadName={teamName} /><Button variant="outline" onClick={openWarRoom} className="gap-2 rounded-full border-violet-300/15 bg-violet-300/5 text-violet-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={resetBuilder} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-200"><Eraser className="size-4" />Nuevo</Button><Button onClick={saveTeam} disabled={saving} className="gap-2 rounded-full bg-cyan-300 px-5 font-black text-slate-950 hover:bg-cyan-200">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}{sourceTeamId ? "Guardar versión" : "Guardar en Teams"}</Button></div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Mecánicas</span>{(["tera", "dynamax", "mega", "zmove"] as BattleMechanic[]).map((mechanic) => <label key={mechanic} className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px]", mechanics.includes(mechanic) ? "border-cyan-300/20 bg-cyan-300/8 text-cyan-100" : "border-white/7 bg-white/3 text-slate-600", format !== "custom" && "pointer-events-none opacity-75")}><Checkbox checked={mechanics.includes(mechanic)} disabled={format !== "custom"} onCheckedChange={(checked) => setMechanics((current) => checked ? [...new Set([...current, mechanic])] : current.filter((entry) => entry !== mechanic))} />{MECHANIC_LABELS[mechanic]}</label>)}<div className="ml-auto flex flex-wrap items-center gap-2"><div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-slate-950/60 p-0.5" role="group" aria-label="Modo de Team Builder"><button type="button" title="Editar" aria-label="Editar" aria-pressed={builderMode === "edit"} onClick={() => setBuilderMode("edit")} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "edit" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Pencil className="size-3.5" /></button><button type="button" title="Optimizar" aria-label="Optimizar" aria-pressed={builderMode === "optimize"} onClick={() => { setOptimizerStarted(true); setBuilderMode("optimize"); }} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "optimize" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Sparkles className="size-3.5" /></button></div><span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px]", dex ? "bg-emerald-300/7 text-emerald-300" : "bg-white/4 text-slate-500")}>{dex ? <Database className="size-3" /> : <Loader2 className="size-3 animate-spin" />}{dex ? `Showdown · ${dex.metadata.captured}` : "Cargando Pokédex"}</span><Button type="button" variant="ghost" size="sm" onClick={refreshDatabases} disabled={refreshingDex} className="h-7 gap-1.5 rounded-full border border-white/8 bg-white/3 px-2.5 text-[9px] text-slate-400 hover:bg-cyan-300/8 hover:text-cyan-100">{refreshingDex ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}Actualizar bases</Button></div></div>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Mecánicas</span>{(["tera", "dynamax", "mega", "zmove"] as BattleMechanic[]).map((mechanic) => <label key={mechanic} className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px]", mechanics.includes(mechanic) ? "border-cyan-300/20 bg-cyan-300/8 text-cyan-100" : "border-white/7 bg-white/3 text-slate-600", format !== "custom" && "pointer-events-none opacity-75")}><Checkbox checked={mechanics.includes(mechanic)} disabled={format !== "custom"} onCheckedChange={(checked) => setMechanics((current) => checked ? [...new Set([...current, mechanic])] : current.filter((entry) => entry !== mechanic))} />{MECHANIC_LABELS[mechanic]}</label>)}<div className="ml-auto flex flex-wrap items-center gap-2"><div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-slate-950/60 p-0.5" role="group" aria-label="Modo de Team Builder"><button type="button" title="Editar" aria-label="Editar" aria-pressed={builderMode === "edit"} onClick={() => setBuilderMode("edit")} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "edit" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Pencil className="size-3.5" /></button><button type="button" title="Optimizar" aria-label="Optimizar" aria-pressed={builderMode === "optimize"} onClick={() => { setOptimizerStarted(true); setBuilderMode("optimize"); }} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "optimize" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Sparkles className="size-3.5" /></button></div><span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px]", dex ? "bg-emerald-300/7 text-emerald-300" : "bg-white/4 text-slate-500")}>{dex ? <Database className="size-3" /> : <Loader2 className="size-3 animate-spin" />}{dex ? `Showdown · ${dex.metadata.captured}` : "Cargando Pokédex"}</span></div></div>
         {draftReady ? <p className="mt-2 text-[10px] text-slate-400">{draftStorageOk ? "Borrador protegido en esta pestaña · no crea versiones automáticamente" : "No se pudo guardar el borrador local; guarda el equipo antes de recargar."}</p> : null}
         {message ? <p className="mt-3 rounded-xl border border-emerald-300/15 bg-emerald-300/5 px-3 py-2 text-xs text-emerald-200">{message}</p> : null}{error ? <p role="alert" className="mt-3 rounded-xl border border-rose-300/20 bg-rose-300/8 px-3 py-2 text-xs text-rose-200">{error}</p> : null}{dexError ? <p role="alert" className="mt-3 flex items-center gap-2 rounded-xl border border-rose-300/20 bg-rose-300/8 px-3 py-2 text-xs text-rose-200"><AlertTriangle className="size-4" />{dexError}</p> : null}
       </div>
