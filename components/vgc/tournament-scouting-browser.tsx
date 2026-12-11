@@ -1,10 +1,10 @@
 "use client";
 
-import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
+import { reportTournamentStatus, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarDays, Eye, Hammer, Loader2, RefreshCw, Trophy, Users } from "lucide-react";
+import { AlertTriangle, Eye, Hammer, Loader2, RefreshCw, Trophy, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -177,6 +177,8 @@ export function TournamentScoutingBrowser({ onImportTeam }: { onImportTeam: (req
         const payload = await readApiPayload(response);
         if (!response.ok) throw new Error(upstreamError(payload));
         if (!isTournamentScoutingResponse(payload)) throw new Error("Los torneos llegaron en un formato inesperado.");
+        if (controller.signal.aborted) return;
+        reportTournamentStatus(`Snapshot del ${displayDate(payload.generatedAt)} · Revisado ${displayCheckedAt(payload.archive.checkedAt)} · ${payload.archive.storage === "persisted" ? "Actualización guardada" : "Snapshot integrado"}`, payload.stale, dataEpoch);
         setData(payload);
         setTournamentName((current) => payload.tournaments.some((tournament) => tournament.name === current)
           ? current
@@ -302,11 +304,7 @@ export function TournamentScoutingBrowser({ onImportTeam }: { onImportTeam: (req
 
           <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/7 pt-4 text-[10px] text-slate-500">
             <span className="inline-flex items-center gap-1.5"><Users className="size-3.5 text-cyan-300" /><strong className="text-slate-300">{selectedTournament?.teams.length ?? 0}</strong> equipos con paste disponibles</span>
-            <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-3.5" />Snapshot del {displayDate(data.generatedAt)}</span>
-            <span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3.5" />Revisado {displayCheckedAt(data.archive.checkedAt)}</span>
             <Badge variant="outline" className="border-violet-300/15 bg-violet-300/7 text-[9px] text-violet-200">Regulación {data.regulation}</Badge>
-            <Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">{data.archive.storage === "persisted" ? "Actualización guardada" : "Snapshot integrado"}</Badge>
-            {data.stale ? <Badge variant="outline" className="border-amber-300/20 bg-amber-300/8 text-[9px] text-amber-200">Caché de respaldo</Badge> : null}
             {loading ? <span className="inline-flex items-center gap-1.5 text-cyan-300"><RefreshCw className="size-3 animate-spin" />Cargando</span> : null}
           </div>
         </div>
