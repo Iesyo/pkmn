@@ -6,7 +6,7 @@ import {
   type VgcPastesTeam,
 } from "@/lib/vgcpastes-scouting";
 
-const MEGA_FORM_SUFFIX = /-Mega(?:-[A-Za-z0-9]+)?$/i;
+import { megaBaseSpecies } from "@/lib/meta-mega-identity.mjs";
 
 type VgcPastesScoutingBuildOptions = NonNullable<Parameters<typeof buildVgcPastesScoutingResponse>[2]>;
 
@@ -17,8 +17,7 @@ type VgcPastesScoutingBuildOptions = NonNullable<Parameters<typeof buildVgcPaste
  * collapsing Mega variants only in the search identity.
  */
 export function getVgcPastesScoutingSpeciesIdentity(value: unknown) {
-  if (typeof value !== "string") return "";
-  return value.trim().replace(MEGA_FORM_SUFFIX, "");
+  return megaBaseSpecies(value);
 }
 
 export function normalizeVgcPastesScoutingSpeciesFilters(values: unknown): string[] {
