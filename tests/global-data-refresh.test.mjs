@@ -19,7 +19,8 @@ test("one global refresh visits all sources, continues after partial failure and
       calls.push([String(url), options?.method ?? "GET"]);
       switch (String(url)) {
         case "/api/showdown-data": return json({ message: "Catálogo vigente" },409);
-        case "/api/vgcpastes-scouting": return json({ updated: 4, failed: [] });
+        case "/api/vgcpastes-scouting": return json({ updated: 4, failed: [], formats:["champions-m-d"] });
+        case "/api/meta-corpus": assert.deepEqual(JSON.parse(options.body),{format:"champions-m-d"}); return json({regulations:[{id:"champions-m-d",urls:2,downloaded:2,pending:0,download_errors:0,parse_errors:0}],pausedUntil:null});
         case "/api/tournament-scouting": return json({ error: "Offline" },502);
         case "/api/opponent-meta/refresh": return json({ updated: 2, failed: 0 });
         case "/api/meta-speed-tiers?reuseSource=1": return json(index(1));
@@ -30,7 +31,7 @@ test("one global refresh visits all sources, continues after partial failure and
     await Promise.all([refreshAllDataSources(), refreshAllDataSources()]);
     assert.deepEqual(calls, [
       ["/api/showdown-data","POST"], ["/api/vgcpastes-scouting","POST"],
-      ["/api/tournament-scouting","POST"], ["/api/opponent-meta/refresh","POST"],
+      ["/api/meta-corpus","POST"], ["/api/tournament-scouting","POST"], ["/api/opponent-meta/refresh","POST"],
       ["/api/meta-speed-tiers?reuseSource=1","POST"], ["/api/meta-speed-tiers","GET"],
     ]);
     assert.equal(getCachedMetaSpeedIndex().processed,2);
