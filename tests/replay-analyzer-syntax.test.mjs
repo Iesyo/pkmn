@@ -212,7 +212,7 @@ test("joint decision comparison lives inside the replay field and never reveals 
  assert.ok(dialog.includes("const decisionOverlay=!hidden&&search&&!search.skipped?"));
  assert.equal((dialog.match(/label:"Tu jugada"/g)??[]).length,1);
  assert.equal((dialog.match(/label:"Mejor alternativa"/g)??[]).length,1);
- assert.ok(dialog.includes("decisionOverlay={decisionOverlay}")&&dialog.includes("focus&&!decisionOverlay?"));
+ assert.ok(dialog.includes("decisionOverlay={decisionOverlay}")&&!dialog.includes("focus&&!decisionOverlay?"));
  assert.ok(dialog.includes("<ActionLine action={item.action} compact/>")&&dialog.includes("{pct(item.value)}"));
  const field=scene.slice(scene.indexOf("<div ref={fieldRef}"),scene.indexOf("{replayTeams&&!inlineRoster"));
  assert.ok(field.indexOf("{decisionOverlay}")<field.indexOf("<ReplayEffectBar"));
@@ -234,4 +234,19 @@ test("replay decision overlay uses a compact translucent palette without changin
  assert.ok(scene.includes('inHeader?"relative flex-1":"absolute inset-x-2 top-2 z-10"'));
  assert.ok(scene.includes("!decisionOverlay&&frame&&!frame.actor"));
  assert.ok(!scene.includes("max-w-[270px]")&&!scene.includes("pt-[172px]"));
+});
+
+
+test("individual policy recommendations share the field header without inventing joint Search values",()=>{
+ const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ assert.ok(dialog.includes("const individualSlots=focus?.slots.filter((s):s is Slot=>!!s)??[]"));
+ assert.ok(dialog.includes("</section>:!hidden&&individualSlots.length>0?"));
+ assert.ok(dialog.includes('aria-label="Recomendaciones individuales de la IA" className="grid grid-cols-2 gap-1 text-slate-800"'));
+ assert.ok(dialog.includes('individualSlots.length===1?"col-span-2"'));
+ assert.ok(dialog.includes('{slot.played??"No observado"}')&&dialog.includes('IA: {slot.top[0]?.[0]??"—"}')&&dialog.includes('{pct(slot.top[0]?.[1])}'));
+ assert.ok(dialog.includes("Preferencia de la política de la IA, no probabilidad de victoria"));
+ assert.ok(dialog.includes("decisionOverlay={decisionOverlay}")&&!dialog.includes("focus&&!decisionOverlay?"));
+ assert.ok(dialog.includes('{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}'));
+ assert.ok(scene.includes('aria-label="Cabecera del análisis"')&&scene.includes('{decisionOverlay}'));
 });
