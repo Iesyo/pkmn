@@ -1,6 +1,7 @@
 import { getDatabase } from "./raw";
-import { ANALYTICS_ALGORITHM, overviewQueries, detailQueries } from "@/lib/meta-analytics-queries.mjs";
+import { ANALYTICS_ALGORITHM, overviewQueries, detailQueries, publicationCountQuery, publicationPageQuery } from "@/lib/meta-analytics-queries.mjs";
 import { META_PARSER_VERSION } from "@/lib/meta-corpus-parser.mjs";
+import { buildVgcPastesSheetUrl,getVgcPastesFormat,type VgcPastesScoutingResponse,type VgcPastesTeam } from "@/lib/vgcpastes-scouting";
 import type { MetaCohort, MetaRegulation, MetaOverview, MetaDetail } from "@/lib/meta-analytics-types";
 
 export async function listMetaAnalyticsRegulations() {
@@ -57,4 +58,19 @@ async function compute(db:D1Database,regulation:MetaRegulation,cohort:MetaCohort
     WHERE meta_analytics_cache.revision<=excluded.revision`)
     .bind(id,cohort,speciesId,revision,cacheAlgorithm,JSON.stringify(payload),new Date().toISOString(),id,revision).run();
   return payload;
+}
+
+// Local-only team browser; never refresh or fetch a catalogue to list teams.
+export async function listMetaAnalyticsPublications(id:string,cohort:MetaCohort,speciesId:string,requestedPage:number):Promise<VgcPastesScoutingResponse> {
+  const db=await getDatabase();
+  const regulation=await readRegulation(db,id),format=getVgcPastesFormat(id);
+  if(!regulation?.catalog_fetched_at || !format)throw new MetaAnalyticsUnavailable("El catálogo aún no está completo.");
+  const count=await db.prepare(publicationCountQuery).bind(id,cohort,speciesId).first<{total:number}>();
+  const totalItems=count?.total??0,pageSize=12,totalPages=Math.ceil(totalItems/pageSize);
+  const page=Math.min(requestedPage,Math.max(1,totalPages));
+  const rows=await db.prepare(publicationPageQuery).bind(id,cohort,speciesId,pageSize,(page-1)*pageSize).all<{source_id:string;paste_url:string|null;featured:number|null;featured_category:string|null;metadata_json:string}>();
+  const current=await readRegulation(db,id);
+  if(!current?.catalog_fetched_at||current.revision!==regulation.revision)throw new MetaAnalyticsUnavailable("El corpus cambió durante la consulta. Reintenta.");
+  const teams=rows.results.map(row=>({...JSON.parse(row.metadata_json) as VgcPastesTeam,id:row.source_id,pokepasteUrl:row.paste_url??"",featured:row.featured===null?undefined:Boolean(row.featured),featuredCategory:row.featured_category??undefined}));
+  return {source:{label:"VGCPastes Repository",url:buildVgcPastesSheetUrl(format)},fetchedAt:regulation.catalog_fetched_at,format,formats:[format],pokemonOptions:[],query:{pokemon:[],player:"",event:"",rank:"",date:"",hasEvs:false,hasPaste:false,hasReplica:false,featuredOnly:cohort==="featured",page,pageSize},pagination:{page,pageSize,totalItems,totalPages,totalAvailable:totalItems},teams};
 }
