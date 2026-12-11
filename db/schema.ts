@@ -284,14 +284,14 @@ export const metaPublicationRoster = sqliteTable("meta_publication_roster",{
 export const metaTeams = sqliteTable("meta_teams",{
   regulationId:text("regulation_id").notNull().references(()=>metaRegulations.id),
   pasteHash:text("paste_hash").notNull().references(()=>metaPastes.hash),parserVersion:integer("parser_version").notNull(),
-  status:text("status",{enum:["parsed","error"]}).notNull(),error:text("error"),parsedAt:text("parsed_at").notNull(),
+  status:text("status",{enum:["parsed","error"]}).notNull(),error:text("error"),parsedAt:text("parsed_at").notNull(),observedSlots:integer("observed_slots").notNull().default(0),
 },table=>[primaryKey({columns:[table.regulationId,table.pasteHash]})]);
 export const metaSets = sqliteTable("meta_sets",{
   regulationId:text("regulation_id").notNull(),pasteHash:text("paste_hash").notNull(),slot:integer("slot").notNull(),
   species:text("species").notNull(),speciesId:text("species_id").notNull(),baseSpeciesId:text("base_species_id").notNull().default(""),megaFormId:text("mega_form_id"),item:text("item"),ability:text("ability"),nature:text("nature"),
   level:integer("level"),teraType:text("tera_type"),pointsKind:text("points_kind",{enum:["SP","EV"]}),pointsRaw:text("points_raw"),
   hp:integer("hp"),atk:integer("atk"),def:integer("def"),spa:integer("spa"),spd:integer("spd"),spe:integer("spe"),
-  pointsValid:integer("points_valid").notNull(),movesCount:integer("moves_count").notNull(),
+  pointsValid:integer("points_valid").notNull(),movesCount:integer("moves_count").notNull(),duplicateMoves:integer("duplicate_moves").notNull().default(0),
 },table=>[
   primaryKey({columns:[table.regulationId,table.pasteHash,table.slot]}),
   foreignKey({columns:[table.regulationId,table.pasteHash],foreignColumns:[metaTeams.regulationId,metaTeams.pasteHash]}).onDelete("cascade"),

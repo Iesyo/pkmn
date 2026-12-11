@@ -144,18 +144,18 @@ async function normalizeArchivedPaste(regulationId:string,hash:string,raw:string
   try { sets=parseMetaPaste(raw,regulationId); }
   catch (caught) { error=String(caught instanceof Error ? caught.message : caught).slice(0,500); }
   const statements=[
-    db.prepare(`INSERT INTO meta_teams(regulation_id,paste_hash,parser_version,status,error,parsed_at) VALUES (?,?,?,?,?,?)
-      ON CONFLICT(regulation_id,paste_hash) DO UPDATE SET parser_version=excluded.parser_version,status=excluded.status,error=excluded.error,parsed_at=excluded.parsed_at`)
-      .bind(regulationId,hash,META_PARSER_VERSION,error?"error":"parsed",error,new Date().toISOString()),
+    db.prepare(`INSERT INTO meta_teams(regulation_id,paste_hash,parser_version,status,error,parsed_at,observed_slots) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(regulation_id,paste_hash) DO UPDATE SET parser_version=excluded.parser_version,status=excluded.status,error=excluded.error,parsed_at=excluded.parsed_at,observed_slots=excluded.observed_slots`)
+      .bind(regulationId,hash,META_PARSER_VERSION,error?"error":"parsed",error,new Date().toISOString(),sets.length),
     db.prepare("DELETE FROM meta_sets WHERE regulation_id=? AND paste_hash=?").bind(regulationId,hash),
   ];
   for (const set of sets) {
     const points=set.points;
     const identity=observedMegaIdentity(set.species,metaId);
-    statements.push(db.prepare(`INSERT INTO meta_sets(regulation_id,paste_hash,slot,species,species_id,item,ability,nature,level,tera_type,points_kind,points_raw,hp,atk,def,spa,spd,spe,points_valid,moves_count,base_species_id,mega_form_id)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    statements.push(db.prepare(`INSERT INTO meta_sets(regulation_id,paste_hash,slot,species,species_id,item,ability,nature,level,tera_type,points_kind,points_raw,hp,atk,def,spa,spd,spe,points_valid,moves_count,base_species_id,mega_form_id,duplicate_moves)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(regulationId,hash,set.slot,set.species,set.speciesId,set.item,set.ability,set.nature,set.level,set.teraType,set.pointsKind,set.pointsRaw,
-        points?.hp??null,points?.atk??null,points?.def??null,points?.spa??null,points?.spd??null,points?.spe??null,Number(Boolean(points)),set.moves.length,identity.baseSpeciesId,identity.megaFormId));
+        points?.hp??null,points?.atk??null,points?.def??null,points?.spa??null,points?.spd??null,points?.spe??null,Number(Boolean(points)),set.moves.length,identity.baseSpeciesId,identity.megaFormId,set.duplicateMoves));
     for (const [index,move] of set.moves.entries()) statements.push(db.prepare("INSERT INTO meta_set_moves(regulation_id,paste_hash,slot,position,move,move_id) VALUES (?,?,?,?,?,?)")
       .bind(regulationId,hash,set.slot,index+1,move,metaId(move)));
   }
@@ -192,6 +192,8 @@ export async function metaCorpusStatus() {
     (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NULL AND u.last_error IS NOT NULL) AS download_errors,
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS parsed_teams,
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='error') AS parse_errors,
+    (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.status='parsed' AND t.observed_slots<6) AS partial_teams,
+    (SELECT COUNT(*) FROM meta_sets s WHERE s.regulation_id=r.id AND s.duplicate_moves>0) AS sets_with_duplicate_moves,
     (SELECT COUNT(*) FROM meta_sets s JOIN meta_teams t ON t.regulation_id=s.regulation_id AND t.paste_hash=s.paste_hash WHERE s.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS observed_sets
     FROM meta_regulations r ORDER BY r.id DESC`).bind(new Date().toISOString(),META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION).all();
   return {regulations:result.results,pausedUntil:await corpusPausedUntil(db)};
@@ -219,4 +221,12 @@ export async function metaCorpusParseErrors() {
     WHERE t.status='error' ORDER BY t.regulation_id,t.paste_hash LIMIT 20`).all();
   const count=await db.prepare("SELECT COUNT(*) AS total FROM meta_teams WHERE status='error'").first<{total:number}>();
   return {total:count?.total??0,errors:rows.results};
+}
+
+// Reprocess only obsolete errors from already archived raw; no source access.
+export async function reprocessMetaCorpusErrors() {
+  const db=await getDatabase();
+  const rows=await db.prepare("SELECT t.regulation_id,t.paste_hash,p.raw FROM meta_teams t JOIN meta_pastes p ON p.hash=t.paste_hash WHERE t.status='error' AND t.parser_version<>? ORDER BY t.regulation_id,t.paste_hash LIMIT ?").bind(META_PARSER_VERSION,BATCH_SIZE).all<{regulation_id:string;paste_hash:string;raw:string}>();
+  for(const row of rows.results) await normalizeArchivedPaste(row.regulation_id,row.paste_hash,row.raw);
+  return {...await metaCorpusStatus(),reprocessed:rows.results.length};
 }

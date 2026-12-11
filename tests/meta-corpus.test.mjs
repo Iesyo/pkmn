@@ -83,3 +83,34 @@ test("public paste readers share one archival gateway",async()=>{
     assert.doesNotMatch(source,/await fetch\(/);
   }
 });
+
+
+test("corpus accepts incomplete published rosters and deduplicates moves without inventing data",()=>{
+  const chiYu="Chi-Yu @ Choice Scarf\r\nAbility: Beads of Ruin\r\nLevel: 50\r\nTera Type: Ghost\r\nEVs: 4 HP / 252 SpA / 252 Spe\r\nModest Nature\r\nIVs: 0 Atk\r\n- Heat Wave\r\n- Dark Pulse\r\n- Overheat\r\n- Dark Pulse";
+  const complete=raw.split("\n\n");complete[2]=chiYu;
+  const sets=parseMetaPaste(complete.join("\r\n\r\n"),"sv-regulation-i");
+  assert.equal(sets.length,6);
+  assert.deepEqual(sets[2].moves,["Heat Wave","Dark Pulse","Overheat"]);
+  assert.equal(sets[2].duplicateMoves,1);
+  assert.equal(sets[2].points.spe,252);
+  const partial=parseMetaPaste(["Zamazenta-Crowned","Miraidon","Cresselia","Chien-Pao"].map(name=>name+"\n- Protect").join("\n\n"),"sv-regulation-i");
+  assert.equal(partial.length,4);
+  assert.deepEqual(partial.map(x=>x.slot),[1,2,3,4]);
+  assert.throws(()=>parseMetaPaste(complete.join("\n\n")+"\n\nPikachu\n- Protect","sv-regulation-i"));
+  assert.throws(()=>parseMetaPaste(chiYu+"\n- Protect\n- Snarl","sv-regulation-i"));
+});
+test("0015 promotes unchanged v1 successes and leaves errors for targeted reprocessing",async()=>{
+  const db=new DatabaseSync(":memory:");
+  try {
+    for(const name of ["0013_meta_corpus.sql","0014_meta_mega_identity.sql"])db.exec(await readFile(new URL("../drizzle/"+name,import.meta.url),"utf8"));
+    db.exec("INSERT INTO meta_regulations(id,label) VALUES ('sv','SV'); INSERT INTO meta_pastes VALUES ('ok','original','now'),('bad','partial','now'); INSERT INTO meta_teams(regulation_id,paste_hash,parser_version,status,error,parsed_at) VALUES ('sv','ok',1,'parsed',NULL,'now'),('sv','bad',1,'error','old','now');");
+    const add=db.prepare("INSERT INTO meta_sets(regulation_id,paste_hash,slot,species,species_id,points_valid,moves_count) VALUES ('sv','ok',?,?,?,0,1)");
+    for(let i=1;i<=6;i++)add.run(i,"Charizard","charizard");
+    db.exec(await readFile(new URL("../drizzle/0015_meta_partial_observations.sql",import.meta.url),"utf8"));
+    const ok=db.prepare("SELECT * FROM meta_teams WHERE paste_hash='ok'").get();
+    const bad=db.prepare("SELECT * FROM meta_teams WHERE paste_hash='bad'").get();
+    assert.equal(ok.parser_version,2);assert.equal(ok.observed_slots,6);
+    assert.equal(bad.parser_version,1);assert.equal(bad.status,"error");
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM meta_pastes").get().n,2);
+  }finally{db.close();}
+});
