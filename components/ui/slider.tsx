@@ -11,8 +11,9 @@ function Slider({
   value,
   min = 0,
   max = 100,
+  markers,
   ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root>) {
+}: React.ComponentProps<typeof SliderPrimitive.Root> & { markers?: readonly { value: number; title: string; className?: string }[] }) {
   const _values = React.useMemo(
     () =>
       Array.isArray(value)
@@ -49,11 +50,22 @@ function Slider({
           )}
         />
       </SliderPrimitive.Track>
+      {markers?.length && props.orientation !== "vertical" && max > min ? (
+        <span data-slot="slider-markers" className="pointer-events-none absolute inset-x-2 top-1/2 h-4 -translate-y-1/2">
+          {markers.filter(marker => marker.value >= min && marker.value <= max).map(marker => (
+            <span key={marker.value} title={marker.title} aria-label={marker.title}
+              data-slot="slider-marker"
+              className={cn("pointer-events-auto absolute top-0 h-4 w-1 -translate-x-1/2 rounded-sm bg-emerald-300/80", marker.className)}
+              style={{ left: ((marker.value - min) / (max - min) * 100) + "%" }}
+            />
+          ))}
+        </span>
+      ) : null}
       {Array.from({ length: _values.length }, (_, index) => (
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
-          className="block size-4 shrink-0 rounded-full border border-primary bg-white shadow-sm ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
+          className="relative z-10 block size-4 shrink-0 rounded-full border border-primary bg-white shadow-sm ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
     </SliderPrimitive.Root>
