@@ -73,8 +73,8 @@ export async function loadVgcPastesFormat(
     } catch (error) { console.warn("Meta corpus catalogue read",error); }
   }
   const fetcher = options.fetcher ?? fetch;
-  const fetchSheet = async (featured = false) => {
-    const response = await fetcher(buildVgcPastesCsvUrl(format, featured), {
+  const fetchSheet = async (featured = false, byTitle = false) => {
+    const response = await fetcher(buildVgcPastesCsvUrl(byTitle ? {...format,gid:""} : format, featured), {
       headers: { accept: "text/csv,text/plain;q=0.9,*/*;q=0.1" },
       redirect: "manual",
       signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS),
@@ -82,18 +82,34 @@ export async function loadVgcPastesFormat(
     if (response.status >= 300 && response.status < 400) {
       throw new Error("VGCPastes intentó redirigir la fuente pública");
     }
-    if ((featured || !format.gid) && [400, 404].includes(response.status)) return null;
+    if ((featured || !format.gid || byTitle) && [400, 404].includes(response.status)) return null;
     if (!response.ok) throw new Error(`VGCPastes respondió ${response.status}`);
     const csv = await readBoundedCsv(response);
-    if ((featured || !format.gid) && /(?:sheet (?:not found|does not exist)|no sheet with|unknown sheet|invalid sheet)/i.test(csv.slice(0, 2000))) return null;
+    if ((featured || !format.gid || byTitle) && /(?:sheet (?:not found|does not exist)|no sheet with|unknown sheet|invalid sheet)/i.test(csv.slice(0, 2000))) return null;
     return csv;
   };
-  const general = await fetchSheet();
-  let teams = general === null ? [] : parseVgcPastesTeams(general, !format.gid);
-  // A named-sheet request must never silently fall back to another tab.
   const prefix = /^champions-m-([a-z])$/.exec(format.id)?.[1]?.toUpperCase();
-  if (prefix && teams.some(team => !new RegExp("^M" + prefix + "[0-9]+$", "i").test(team.id))) {
-    teams = [];
+  async function readGeneral(byTitle=false) {
+    const general=await fetchSheet(false,byTitle);
+    const result=general===null ? [] : parseVgcPastesTeams(general,!format.gid && !byTitle);
+    if(prefix && result.some(team=>!new RegExp("^M"+prefix+"[0-9]+$","i").test(team.id))) {
+      if(!format.gid && !byTitle) return [];
+      throw new Error("VGCPastes "+format.label+": Team ID de otro formato o formato de ID no reconocido.");
+    }
+    return result;
+  }
+  let teams:VgcPastesTeam[];
+  try {
+    teams=await readGeneral();
+    if(format.gid && !teams.length) throw new Error("Catálogo vacío");
+  } catch(error) {
+    if(!format.gid || !prefix) throw error;
+    try {
+      teams=await readGeneral(true);
+      if(!teams.length) throw new Error("Pestaña por título vacía");
+    } catch(fallbackError) {
+      throw new Error(format.label+": GID: "+String(error instanceof Error?error.message:error)+"; título: "+String(fallbackError instanceof Error?fallbackError.message:fallbackError));
+    }
   }
   let featuredAvailable = false;
   if (teams.length) {
