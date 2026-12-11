@@ -71,6 +71,50 @@ export function getNatureEffect(nature: string, stat: (typeof EV_STATS)[number])
   return effect.plus === id ? "plus" : effect.minus === id ? "minus" : "neutral";
 }
 
+export type StatPointMarker = { value: number; statValue: number; reasons: string[] };
+
+export function getStatPointMarkers(
+  baseStats: BaseStats | null, level: number, nature: string, format: string,
+  item: string, ability: string, fireType: boolean, hasSubstitute: boolean,
+): Partial<Record<(typeof EV_STATS)[number], StatPointMarker[]>> {
+  if (!baseStats || format !== "champions" || level !== 50) return {};
+  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const held = normalize(item), activeAbility = normalize(ability);
+  const result: Partial<Record<(typeof EV_STATS)[number], StatPointMarker[]>> = {};
+  const max = getStatRules(format).perStatMax;
+  const favored = EV_STATS.find(stat => getNatureEffect(nature, stat) === "plus");
+  if (favored) {
+    const marks: StatPointMarker[] = [];
+    let previous = calculateStat(baseStats, favored, 0, level, nature, format);
+    for (let p = 1; p <= max; p++) {
+      const current = calculateStat(baseStats, favored, p, level, nature, format);
+      if (current - previous === 2) marks.push({ value: p, statValue: current, reasons: ["Jump Point: +2 de estadística por 1 SP"] });
+      previous = current;
+    }
+    if (marks.length) result[favored] = marks;
+  }
+  const lifeOrb = held === "lifeorb" && activeAbility !== "magicguard";
+  const leftovers = held === "leftovers";
+  const sitrus = held === "sitrusberry" && activeAbility !== "klutz";
+  const burn = held === "flameorb" && !fireType && !["magicguard", "waterveil", "waterbubble", "thermalexchange", "purifyingsalt", "comatose", "klutz"].includes(activeAbility);
+  const burnDivisor = activeAbility === "heatproof" ? 32 : 16;
+  if (lifeOrb || leftovers || sitrus || burn || hasSubstitute) {
+    const marks: StatPointMarker[] = [];
+    for (let p = 0; p <= max; p++) {
+      const hp = calculateStat(baseStats, "HP", p, level, nature, format);
+      const reasons: string[] = [];
+      if (lifeOrb && activeAbility !== "klutz" && hp % 10 === 9) reasons.push("Life Orb: " + Math.max(1, Math.floor(hp / 10)) + " HP de retroceso por ataque que lo active");
+      if (leftovers && activeAbility !== "klutz" && hp % 16 === 0) reasons.push("Leftovers: +" + Math.max(1, Math.floor(hp / 16)) + " HP por turno");
+      if (sitrus && hp % 4 === 0) reasons.push("Sitrus Berry: +" + Math.floor(hp / 4) + " HP al activarse");
+      if (hasSubstitute && hp % 4 !== 0) reasons.push("Substitute: permite 4 usos desde HP completo sin curación ni daño externo");
+      if (burn && hp % burnDivisor === burnDivisor - 1) reasons.push("Flame Orb: " + Math.max(1, Math.floor(hp / burnDivisor)) + " HP por turno de quemadura" + (burnDivisor === 32 ? " con Heatproof" : ""));
+      if (reasons.length) marks.push({ value: p, statValue: hp, reasons });
+    }
+    if (marks.length) result.HP = marks;
+  }
+  return result;
+}
+
 export function formatVersion(version: Pick<TeamVersion, "version" | "minorVersion">) {
   return version.minorVersion ? `${version.version}.${String(version.minorVersion).padStart(2, "0")}` : String(version.version);
 }
