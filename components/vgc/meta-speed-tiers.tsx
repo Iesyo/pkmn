@@ -4,29 +4,20 @@ import { useEffect, useMemo, useState } from "react";
 import { getCachedMetaSpeedIndex, loadMetaSpeedIndex, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 import { Gauge } from "lucide-react";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
-import { resolveBattleSpeciesName, type DamagePokemonDraft } from "@/lib/damage-calculator";
 import { compareSpeed, type MetaSpeedIndex } from "@/lib/meta-speed-tiers";
-import { parseEvs } from "@/lib/team-builder";
 
 function percent(n: number, total: number) {
   return total ? (100 * n / total).toLocaleString("es-MX", { maximumFractionDigits: 1 }) : "0";
 }
 
-export function MetaSpeedTiers({ draft, speed, trickRoom, format, enabled }: { draft: DamagePokemonDraft; speed: number | null; trickRoom: boolean; format: string; enabled: boolean }) {
+export function MetaSpeedTiers({ speed, trickRoom, format, enabled }: { speed: number | null; trickRoom: boolean; format: string; enabled: boolean }) {
   const [index, setIndex] = useState<MetaSpeedIndex | null>(getCachedMetaSpeedIndex);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const { busy: globalBusy, epoch: dataEpoch } = useGlobalDataRefresh();
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(12);
-  const selected = draft.set;
-  const species = useMemo(() => {
-    if (!selected.species) return "";
-    try { return resolveBattleSpeciesName(format, draft); }
-    catch { return selected.species; }
-  }, [format, draft, selected.species]);
-  const points = parseEvs(selected.evs).Spe;
-  const nature = selected.nature;
+
 
   useEffect(() => {
     if (!enabled || format !== "champions" || globalBusy) return;
@@ -91,14 +82,9 @@ export function MetaSpeedTiers({ draft, speed, trickRoom, format, enabled }: { d
       
     </div>
     {format !== "champions" ? <p className="mt-2 text-[10px]">Disponible para Pokémon Champions.</p> : <>
-      <p className="mt-1 text-[9px] text-slate-500">VGCPastes · {CHAMPIONS_REGULATION} · SP observados</p>
-      <div className="mt-3 rounded-xl border border-cyan-300/15 bg-cyan-300/5 p-2">
-        <div className="flex items-center justify-between gap-2"><strong className="truncate text-xs text-white">{species || "Elige un Pokémon"}</strong><strong className="text-xl tabular-nums text-cyan-300">{speed ?? "—"}</strong></div>
-        <p className="text-[9px] text-slate-500">{points} SP · {nature || "Naturaleza sin declarar"}</p>
-        <p className="mt-1 text-[9px] text-cyan-300/80">Speed de la calculadora{trickRoom ? " · Trick Room activo" : ""}</p>
-        {speed === null && selected.species ? <p className="mt-1 text-[9px] text-slate-500">Completa el cruce en la calculadora para obtener la Speed efectiva.</p> : null}
-        <p className="mt-1 text-[8px] text-slate-500">Rivales de VGCPastes con Choice Scarf incluido; sin modificadores de campo ni habilidades condicionales. Formas Mega separadas.</p>
-      </div>
+      <p title="Choice Scarf incluido; sin modificadores de campo ni habilidades condicionales rivales. Formas Mega separadas." className="mt-1 text-[9px] text-slate-500">VGCPastes · {CHAMPIONS_REGULATION} · SP observados</p>
+      {speed === null ? <p className="mt-2 text-[10px] text-slate-500">Selecciona un Pokémon con Speed calculable.</p> : null}
+
       {index ? <p className="mt-2 text-[9px] text-slate-500">{index.usable} pastes útiles · {index.processed}/{index.eligible} revisados{index.failed ? " · "+index.failed+" fallidos" : ""} · {new Date(index.fetchedAt).toLocaleDateString("es-MX")}</p> : null}
       {loading ? <p role="status" className="mt-2 text-[10px] text-cyan-300">Indexando pastes por lotes… {index ? index.processed+"/"+index.eligible : ""}</p> : null}
       {error || index?.warning ? <p role="alert" className="mt-2 text-[10px] text-amber-300">{error || index?.warning}</p> : null}
