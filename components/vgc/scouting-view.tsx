@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Bookmark, Trophy, Users } from "lucide-react";
+import { BarChart3, Bookmark, Trophy, Users } from "lucide-react";
 
+import { MetaAnalyticsView } from "@/components/vgc/meta-analytics-view";
 import { ScoutingPasteLibrary } from "@/components/vgc/scouting-paste-library";
 import { TournamentScoutingBrowser } from "@/components/vgc/tournament-scouting-browser";
 import { VgcPastesScoutingBrowser } from "@/components/vgc/vgcpastes-scouting-browser";
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 
-type ScoutingMode = "repository" | "private" | "tournaments";
+type ScoutingMode = "repository" | "private" | "tournaments" | "analytics";
 
 function ScoutingModeSwitcher({
   mode,
@@ -32,6 +33,9 @@ function ScoutingModeSwitcher({
       <button type="button" role="tab" aria-selected={mode === "tournaments"} onClick={() => onChange("tournaments")} className={mode === "tournaments" ? activeAmber : idle}>
         <Trophy className="size-3.5" />Torneos
       </button>
+      <button type="button" role="tab" aria-selected={mode === "analytics"} onClick={() => onChange("analytics")} className={mode === "analytics" ? activeCyan : idle}>
+        <BarChart3 className="size-3.5" />Meta Analytics
+      </button>
     </div>
   );
 }
@@ -43,6 +47,10 @@ export function ScoutingView({
 }) {
   const [mode, setMode] = useState<ScoutingMode>("repository");
   const modeSwitcher = <ScoutingModeSwitcher mode={mode} onChange={setMode} />;
+
+  if (mode === "analytics") {
+    return <div className="space-y-5">{modeSwitcher}<MetaAnalyticsView /></div>;
+  }
 
   if (mode === "private") {
     return <div className="space-y-5">{modeSwitcher}<ScoutingPasteLibrary onImportTeam={onTournamentTeamImport} /></div>;
