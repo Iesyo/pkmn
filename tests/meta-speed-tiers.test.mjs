@@ -48,7 +48,7 @@ test("builder edits do not trigger corpus requests and cache persists incrementa
     readFile(new URL("../app/api/meta-speed-tiers/route.ts", import.meta.url),"utf8"),
     readFile(new URL("../components/vgc/team-builder.tsx", import.meta.url),"utf8"),
   ]);
-  assert.match(ui, /\}, \[enabled, format, refresh\]\);/);
+  assert.match(ui, /\}, \[enabled, format, globalBusy, dataEpoch\]\);/);
   assert.doesNotMatch(ui, /setTailwind|setTrickRoom|setBoost|setScarf|setMega|championsSpeed\(/);
   assert.match(ui, /\[index, speed, trickRoom\]/);
   assert.match(route, /t\.hasEvs && t\.pokepasteUrl/);
@@ -103,12 +103,12 @@ test("Choice Scarf is counted once per observed rival and rounds odd speeds down
 
 test("the item-aware index cannot reuse v1 item-blind observations", async () => {
   assert.equal(META_SPEED_INDEX_VERSION, 2);
-  const [route,ui] = await Promise.all([
+  const [route,client] = await Promise.all([
     readFile(new URL("../app/api/meta-speed-tiers/route.ts", import.meta.url),"utf8"),
-    readFile(new URL("../components/vgc/meta-speed-tiers.tsx", import.meta.url),"utf8"),
+    readFile(new URL("../lib/global-data-refresh.ts", import.meta.url),"utf8"),
   ]);
   assert.ok(route.includes('meta_speed_v${META_SPEED_INDEX_VERSION}_${CHAMPIONS_REGULATION}'));
   assert.match(route, /value.index\?\.version !== META_SPEED_INDEX_VERSION/);
-  assert.match(ui, /data.version !== META_SPEED_INDEX_VERSION/);
-  assert.match(ui, /cached\?\.version === META_SPEED_INDEX_VERSION/);
+  assert.match(client, /data.version !== META_SPEED_INDEX_VERSION/);
+  assert.match(client, /cachedSpeed\?\.version === META_SPEED_INDEX_VERSION/);
 });
