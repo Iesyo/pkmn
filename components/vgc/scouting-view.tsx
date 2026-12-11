@@ -49,7 +49,7 @@ export function ScoutingView({
   const modeSwitcher = <ScoutingModeSwitcher mode={mode} onChange={setMode} />;
 
   if (mode === "analytics") {
-    return <div className="space-y-5">{modeSwitcher}<MetaAnalyticsView /></div>;
+    return <div className="space-y-5">{modeSwitcher}<MetaAnalyticsView onImportTeam={onTournamentTeamImport} /></div>;
   }
 
   if (mode === "private") {
