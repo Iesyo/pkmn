@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { projectReplayPreview } from "../lib/replay-playback.mjs";
 
 for (const name of ["components/vgc/replay-analyzer-dialog.tsx", "components/vgc/replay-turn-scene.tsx", "components/vgc/openvgc-sparring.tsx"]) {
  test(name + " parses without syntax errors", () => {
@@ -114,7 +115,8 @@ test("event playback floats inside the field and turn navigation stays below it"
  const nav=scene.slice(scene.indexOf("export function buildReplayTurnControls("),scene.indexOf("type NativeReplayControls="));
  assert.ok(dialog.includes("buildReplayTurnControls(available,turn,chooseTurn)"));
  for(const [label,icon] of [["Primer turno","ChevronsLeft"],["Turno anterior","ChevronLeft"],["Turno siguiente","ChevronRight"],["Último turno","ChevronsRight"]]){
-   assert.ok(nav.includes('title="'+label+'" aria-label="'+label+'"')&&nav.includes("<"+icon+" "));
+   const previewAware=label==="Primer turno"||label==="Turno anterior";
+   assert.ok((previewAware?nav.includes('"Vista previa":"'+label+'"'):nav.includes('title="'+label+'" aria-label="'+label+'"'))&&nav.includes("<"+icon+" "));
  }
  assert.ok(nav.includes("Turno {turn}")&&nav.includes("de {available[available.length-1]??turn}"));
  assert.ok(nav.includes("disabled={i<=0}")&&nav.includes("disabled={i<0||i>=available.length-1}"));
@@ -260,4 +262,25 @@ test("Replay Analyzer opens at preview and retains turn navigation",()=>{
  assert.ok(dialog.includes("practice||n===0?null:n")&&dialog.includes("!opening&&hidden"));
  assert.ok(dialog.includes("projectReplayPreview(r.playback_log")&&dialog.includes("No traídos")&&dialog.includes("No vistos"));
  assert.ok(scene.includes('turn===0?<strong className="text-lg">Vista previa')&&scene.includes('available[0]===0?"Vista previa":"Primer turno"'));
+});
+
+
+test("opening selection uses observed leads and back, not guesses",()=>{
+ const names=["Gardevoir","Regieleki","Indeedee-F","Garchomp","Heatran","Basculegion"];
+ const lines=["|switch|p1a: G|Gardevoir, L50|100/100","|switch|p1b: R|Regieleki, L50|100/100","|turn|1","|switch|p1a: I|Indeedee-F, L50|100/100","|turn|2","|switch|p1b: C|Garchomp, L50|100/100","|win|Player"];
+ const full=projectReplayPreview(lines.join("\n"),names,"p1");
+ assert.deepEqual(full.leads,["Gardevoir","Regieleki"]);
+ assert.deepEqual(full.back,["Indeedee-F","Garchomp"]);
+ assert.deepEqual(full.unseen,["Heatran","Basculegion"]);
+ assert.equal(full.leftOut,true);
+ const partial=projectReplayPreview([...lines.slice(0,4),"|win|Player"].join("\n"),names,"p1");
+ assert.equal(partial.leftOut,false);
+ assert.deepEqual(partial.back,["Indeedee-F"]);
+ assert.equal(projectReplayPreview(undefined,names,"p1").hasEvidence,false);
+ assert.equal(projectReplayPreview(lines.join("\n"),names,"p2").hasEvidence,false);
+ assert.equal(projectReplayPreview(lines.slice(0,-1).join("\n"),names,"p1").leftOut,false);
+ const illusion=projectReplayPreview(lines.join("\n").replace("Gardevoir, L50","Heatran, L50").replace("|turn|1","|turn|1\n|replace|p1a: Z|Zoroark, L50|100/100"),["Heatran","Regieleki","Indeedee-F","Garchomp","Zoroark","Basculegion"],"p1");
+ assert.deepEqual(illusion.leads,["Zoroark","Regieleki"]);
+ assert.equal(illusion.leftOut,false);
+ assert.ok(illusion.unseen.includes("Heatran"));
 });
