@@ -13,8 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   calculateEffectiveStats,
   calculateMoves,
-  createDamageDraft,
-  defaultDamageField,
+  createCalculatorSession,
   getMegaForm,
   getSpeedOrder,
   type DamageFieldState,
@@ -27,6 +26,7 @@ import {
   type DamageTerrain,
   type DamageWeather,
   type EffectiveStatValues,
+  type EffectiveStatsPair,
 } from "@/lib/damage-calculator";
 import { getSpriteUrl, toId } from "@/lib/pokemon-data";
 import {
@@ -67,6 +67,7 @@ type DamageCalculatorProps = {
   session?: DamageCalculatorSession;
   rivalSession?: DamageCalculatorRivalSession | null;
   onSessionChange?: (session: DamageCalculatorSession) => void;
+  effectiveStats?: EffectiveStatsPair;
 };
 
 const STATUS_OPTIONS: Array<{ value: DamageStatus; label: string }> = [
@@ -576,16 +577,7 @@ function OutcomeList({ title, attacker, defender, outcomes }: { title: string; a
   );
 }
 
-function createCalculatorSession(source: PokemonSet): DamageCalculatorSession {
-  return {
-    left: createDamageDraft(source),
-    right: createDamageDraft(source),
-    field: defaultDamageField(),
-    opponentSetSelectionId: null,
-  };
-}
-
-export function DamageCalculatorView({ source, format, dex, mechanics, session: savedSession, rivalSession, onSessionChange }: DamageCalculatorProps) {
+export function DamageCalculatorView({ source, format, dex, mechanics, session: savedSession, rivalSession, onSessionChange, effectiveStats: providedEffectiveStats }: DamageCalculatorProps) {
   const [localSession, setLocalSession] = useState(() => createCalculatorSession(source));
   const [autoLoadOpponentMetaOnMount] = useState(() => !savedSession?.right.set.species && !rivalSession?.right.set.species);
   const baseSession = savedSession ?? localSession;
@@ -615,7 +607,7 @@ export function DamageCalculatorView({ source, format, dex, mechanics, session: 
     updateSession({ ...session, field: next });
   }
 
-  const effectiveStats = useMemo(() => calculateEffectiveStats(format, left, right, field), [format, left, right, field]);
+  const effectiveStats = useMemo(() => providedEffectiveStats ?? calculateEffectiveStats(format, left, right, field), [providedEffectiveStats, format, left, right, field]);
   const leftOutcomes = useMemo(() => calculateMoves(format, left, right, field), [format, left, right, field]);
   const rightOutcomes = useMemo(() => calculateMoves(format, right, left, field, true), [format, left, right, field]);
   const leftSpeed = effectiveStats.left?.spe ?? null;
