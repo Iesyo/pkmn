@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  foreignKey,
   index,
   integer,
   sqliteTable,
@@ -242,3 +243,65 @@ export const replayAnalysisChunks = sqliteTable("replay_analysis_chunks", {
   part: integer("part").notNull(),
   payload: text("payload").notNull(),
 }, table => [primaryKey({columns:[table.analysisId, table.part]})]);
+
+// Public competitive corpus; deliberately separate from owned/scouting teams.
+export const metaRegulations = sqliteTable("meta_regulations", {
+  id:text("id").primaryKey().notNull(), label:text("label").notNull(), sheetGid:text("sheet_gid").notNull().default(""),
+  catalogFetchedAt:text("catalog_fetched_at"), featuredAvailable:integer("featured_available").notNull().default(0),
+});
+export const metaPastes = sqliteTable("meta_pastes", {
+  hash:text("hash").primaryKey().notNull(), raw:text("raw").notNull(), fetchedAt:text("fetched_at").notNull(),
+});
+export const metaPasteUrls = sqliteTable("meta_paste_urls", {
+  url:text("url").primaryKey().notNull(), pasteHash:text("paste_hash").references(()=>metaPastes.hash),
+  attempts:integer("attempts").notNull().default(0), retryAfter:text("retry_after"), lastError:text("last_error"), fetchedAt:text("fetched_at"),
+});
+export const metaPublications = sqliteTable("meta_publications", {
+  regulationId:text("regulation_id").notNull().references(()=>metaRegulations.id), sourceId:text("source_id").notNull(),
+  pasteUrl:text("paste_url").references(()=>metaPasteUrls.url), playerName:text("player_name").notNull(), owner:text("owner").notNull(),
+  tournament:text("tournament").notNull(), rank:text("rank").notNull(), dateShared:text("date_shared").notNull(),
+  featured:integer("featured"), featuredCategory:text("featured_category"), hasPublishedPoints:integer("has_published_points").notNull(),
+  metadataJson:text("metadata_json").notNull(), firstSeenAt:text("first_seen_at").notNull(), lastSeenAt:text("last_seen_at").notNull(),
+},table=>[
+  primaryKey({columns:[table.regulationId,table.sourceId]}),
+  index("meta_publications_paste_idx").on(table.pasteUrl),index("meta_publications_date_idx").on(table.regulationId,table.dateShared),
+]);
+export const metaPublicationPastes = sqliteTable("meta_publication_pastes",{
+  regulationId:text("regulation_id").notNull(),sourceId:text("source_id").notNull(),
+  pasteUrl:text("paste_url").notNull().references(()=>metaPasteUrls.url),firstSeenAt:text("first_seen_at").notNull(),lastSeenAt:text("last_seen_at").notNull(),
+},table=>[
+  primaryKey({columns:[table.regulationId,table.sourceId,table.pasteUrl]}),
+  foreignKey({columns:[table.regulationId,table.sourceId],foreignColumns:[metaPublications.regulationId,metaPublications.sourceId]}),
+]);
+export const metaPublicationRoster = sqliteTable("meta_publication_roster",{
+  regulationId:text("regulation_id").notNull(),sourceId:text("source_id").notNull(),slot:integer("slot").notNull(),
+  species:text("species").notNull(),speciesId:text("species_id").notNull(),
+},table=>[
+  primaryKey({columns:[table.regulationId,table.sourceId,table.slot]}),
+  foreignKey({columns:[table.regulationId,table.sourceId],foreignColumns:[metaPublications.regulationId,metaPublications.sourceId]}),
+  index("meta_roster_species_idx").on(table.regulationId,table.speciesId),
+]);
+export const metaTeams = sqliteTable("meta_teams",{
+  regulationId:text("regulation_id").notNull().references(()=>metaRegulations.id),
+  pasteHash:text("paste_hash").notNull().references(()=>metaPastes.hash),parserVersion:integer("parser_version").notNull(),
+  status:text("status",{enum:["parsed","error"]}).notNull(),error:text("error"),parsedAt:text("parsed_at").notNull(),
+},table=>[primaryKey({columns:[table.regulationId,table.pasteHash]})]);
+export const metaSets = sqliteTable("meta_sets",{
+  regulationId:text("regulation_id").notNull(),pasteHash:text("paste_hash").notNull(),slot:integer("slot").notNull(),
+  species:text("species").notNull(),speciesId:text("species_id").notNull(),item:text("item"),ability:text("ability"),nature:text("nature"),
+  level:integer("level"),teraType:text("tera_type"),pointsKind:text("points_kind",{enum:["SP","EV"]}),pointsRaw:text("points_raw"),
+  hp:integer("hp"),atk:integer("atk"),def:integer("def"),spa:integer("spa"),spd:integer("spd"),spe:integer("spe"),
+  pointsValid:integer("points_valid").notNull(),movesCount:integer("moves_count").notNull(),
+},table=>[
+  primaryKey({columns:[table.regulationId,table.pasteHash,table.slot]}),
+  foreignKey({columns:[table.regulationId,table.pasteHash],foreignColumns:[metaTeams.regulationId,metaTeams.pasteHash]}).onDelete("cascade"),
+  index("meta_sets_species_idx").on(table.regulationId,table.speciesId),
+]);
+export const metaSetMoves = sqliteTable("meta_set_moves",{
+  regulationId:text("regulation_id").notNull(),pasteHash:text("paste_hash").notNull(),slot:integer("slot").notNull(),
+  position:integer("position").notNull(),move:text("move").notNull(),moveId:text("move_id").notNull(),
+},table=>[
+  primaryKey({columns:[table.regulationId,table.pasteHash,table.slot,table.position]}),
+  foreignKey({columns:[table.regulationId,table.pasteHash,table.slot],foreignColumns:[metaSets.regulationId,metaSets.pasteHash,metaSets.slot]}).onDelete("cascade"),
+  index("meta_moves_id_idx").on(table.regulationId,table.moveId),
+]);
