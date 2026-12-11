@@ -50,6 +50,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { parseShowdownPaste } from "@/lib/paste";
 import { getSpriteUrl } from "@/lib/pokemon-data";
+import type { MetaCohort } from "@/lib/meta-analytics-types";
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 import type { PokemonSet } from "@/lib/types";
 import {
@@ -233,7 +234,12 @@ function LoadingState() {
   );
 }
 
-export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (request: TournamentTeamBuilderImport) => void }) {
+type AnalyticsScope={regulation:string;cohort:MetaCohort;species:string;name:string};
+
+export function VgcPastesScoutingBrowser({ onImportTeam, analyticsScope }: { onImportTeam: (request: TournamentTeamBuilderImport) => void; analyticsScope?:AnalyticsScope }) {
+  const analyticsRegulation=analyticsScope?.regulation;
+  const analyticsCohort=analyticsScope?.cohort;
+  const analyticsSpecies=analyticsScope?.species;
   const [data, setData] = useState<VgcPastesScoutingResponse | null>(null);
   const [formatId, setFormatId] = useState<string>("latest");
   const [pokemon, setPokemon] = useState<string[]>([]);
@@ -276,10 +282,14 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
         if (filters.hasPaste) params.set("hasPaste", "1");
         if (filters.hasReplica) params.set("hasReplica", "1");
         if (filters.featuredOnly) params.set("featuredOnly", "1");
-        const response = await fetch(`/api/vgcpastes-scouting?${params.toString()}`, { cache: "no-store", signal: controller.signal });
+        const endpoint=analyticsRegulation&&analyticsCohort&&analyticsSpecies
+          ? "/api/meta-analytics/teams?"+new URLSearchParams({regulation:analyticsRegulation,cohort:analyticsCohort,species:analyticsSpecies,page:String(page)})
+          : `/api/vgcpastes-scouting?${params.toString()}`;
+        const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
         const payload = await readApiPayload(response);
         if (!response.ok) throw new Error(upstreamError(payload));
         if (!isVgcPastesScoutingResponse(payload)) throw new Error("VGCPastes llegó en un formato inesperado.");
+        if(controller.signal.aborted)return;
         setData(payload);
         if (payload.query.page !== page) setPage(payload.query.page);
         const normalizedFilterChanged = payload.query.pokemon.length !== pokemon.length || payload.query.pokemon.some((species, index) => species !== pokemon[index]);
@@ -293,13 +303,14 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
     };
     void load();
     return () => controller.abort();
-  }, [formatId, pokemon, filters, page, reloadKey, dataEpoch]);
+  }, [formatId, pokemon, filters, page, reloadKey, dataEpoch,analyticsRegulation,analyticsCohort,analyticsSpecies]);
 
   // A data refresh is not a page reload; no focus or visibility handler.
   useEffect(() => {
+    if(analyticsRegulation)return;
     const timer = window.setInterval(() => setReloadKey(value => value + 1), 12 * 60 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [analyticsRegulation]);
 
   async function downloadTeamPaste(team: VgcPastesTeam, signal?: AbortSignal) {
     const cacheKey = team.pokepasteUrl;
@@ -463,7 +474,7 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
 
   return (
     <div className="space-y-4">
-      <section className="overflow-hidden rounded-[28px] border border-white/8 bg-slate-900/45 shadow-[0_32px_90px_rgba(0,0,0,0.25)]">
+      {!analyticsScope?<section className="overflow-hidden rounded-[28px] border border-white/8 bg-slate-900/45 shadow-[0_32px_90px_rgba(0,0,0,0.25)]">
         <div className="h-px bg-gradient-to-r from-cyan-300 via-violet-400 to-transparent" />
         <div className="p-5">
           <div><div className="flex items-center gap-2"><Search className="size-5 text-cyan-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-cyan-200">VGCPastes Repository</p></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Archivo de equipos por formato</h1><p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">Explora equipos públicos, filtra cores y guarda referencias en tu biblioteca personal.</p></div>
@@ -474,19 +485,19 @@ export function VgcPastesScoutingBrowser({ onImportTeam }: { onImportTeam: (requ
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-slate-500"><span className="inline-flex items-center gap-1.5"><Users className="size-3.5 text-cyan-300" /><strong className="text-slate-300">{data.pagination.totalItems}</strong> resultados</span><span>{data.pagination.totalAvailable} equipos en {data.format.label}</span>{pokemon.length ? <Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">Core AND · {filterLabel}</Badge> : null}{competitiveActive ? <Badge variant="outline" className="border-violet-300/15 bg-violet-300/7 text-[9px] text-violet-200">Filtros · {activeFilterCount}</Badge> : null}<span className="font-mono text-slate-600">{pageLabel}</span></div>
         </div>
-      </section>
+      </section>:null}
 
       {error ? <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-amber-300/15 bg-amber-300/7 px-4 py-3 text-xs text-amber-100"><span className="flex items-center gap-2"><AlertTriangle className="size-4" />{error}</span><Button type="button" variant="ghost" size="sm" onClick={() => setReloadKey((value) => value + 1)} className="text-amber-100"><RefreshCw className="size-3.5" />Reintentar</Button></div> : null}
       {importError ? <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-300/15 bg-rose-300/7 px-4 py-3 text-xs text-rose-200"><AlertTriangle className="size-4" />{importError}</div> : null}
       {libraryNotice ? <div role="status" className="flex items-center gap-2 rounded-xl border border-violet-300/15 bg-violet-300/7 px-4 py-3 text-xs text-violet-100"><BookmarkPlus className="size-4" />{libraryNotice}</div> : null}
 
       <section>
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">Equipos publicados</p><h2 className="mt-1 text-lg font-black text-white">{data.format.label}{filterLabel ? ` · ${filterLabel}` : ""}</h2></div><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={loading || data.pagination.page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}><ChevronLeft className="size-3.5" />Anterior</Button><span className="min-w-24 text-center font-mono text-[10px] text-slate-500">{pageLabel}</span><Button type="button" variant="outline" size="sm" disabled={loading || data.pagination.totalPages === 0 || data.pagination.page >= data.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Siguiente<ChevronRight className="size-3.5" /></Button></div></div>
-        {data.teams.length ? <div className="grid gap-3 xl:grid-cols-2">{data.teams.map((team) => <TeamCard key={team.id} team={team} formatLabel={data.format.label} importing={importingTeamId === team.id} importDisabled={Boolean(importingTeamId)} saving={savingTeamId === team.id} saved={savedTeamIds.has(team.id)} onInspect={() => void inspectTeam(team)} onImport={() => void importTeam(team)} onSave={() => void saveTeam(team)} />)}</div> : <div className="rounded-2xl border border-white/7 bg-slate-950/45 px-6 py-16 text-center"><Search className="mx-auto size-8 text-slate-700" /><h3 className="mt-3 text-sm font-black text-white">No hay equipos con esos filtros</h3><p className="mt-1 text-xs text-slate-600">Quita un Pokémon o limpia algún filtro competitivo.</p></div>}
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">{analyticsScope?"Pastes y equipos publicados":"Equipos publicados"}</p><h2 className="mt-1 text-lg font-black text-white">{analyticsScope?`${analyticsScope.name} · ${data.pagination.totalItems} equipos`:data.format.label+(filterLabel ? ` · ${filterLabel}` : "")}</h2></div><div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" disabled={loading || data.pagination.page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}><ChevronLeft className="size-3.5" />Anterior</Button><span className="min-w-24 text-center font-mono text-[10px] text-slate-500">{pageLabel}</span><Button type="button" variant="outline" size="sm" disabled={loading || data.pagination.totalPages === 0 || data.pagination.page >= data.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Siguiente<ChevronRight className="size-3.5" /></Button></div></div>
+        {data.teams.length ? <div className="grid gap-3 xl:grid-cols-2">{data.teams.map((team) => <TeamCard key={team.id} team={team} formatLabel={data.format.label} importing={importingTeamId === team.id} importDisabled={Boolean(importingTeamId)} saving={savingTeamId === team.id} saved={savedTeamIds.has(team.id)} onInspect={() => void inspectTeam(team)} onImport={() => void importTeam(team)} onSave={() => void saveTeam(team)} />)}</div> : <div className="rounded-2xl border border-white/7 bg-slate-950/45 px-6 py-16 text-center"><Search className="mx-auto size-8 text-slate-700" /><h3 className="mt-3 text-sm font-black text-white">No hay equipos con esos filtros</h3><p className="mt-1 text-xs text-slate-600">{analyticsScope?"No hay publicaciones para esta muestra.":"Quita un Pokémon o limpia algún filtro competitivo."}</p></div>}
         {data.pagination.totalPages > 1 ? <div className="mt-4 flex items-center justify-end gap-2"><Button type="button" variant="ghost" size="sm" disabled={loading || data.pagination.page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}><ChevronLeft className="size-3.5" />Anterior</Button><span className="font-mono text-[10px] text-slate-600">{pageLabel}</span><Button type="button" variant="ghost" size="sm" disabled={loading || data.pagination.page >= data.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Siguiente<ChevronRight className="size-3.5" /></Button></div> : null}
       </section>
 
-      <footer className="rounded-2xl border border-white/7 bg-slate-950/45 px-4 py-3 text-[10px] leading-5 text-slate-600">Datos de <a href={data.source.url} target="_blank" rel="noreferrer" className="font-semibold text-cyan-300 hover:text-cyan-200">{data.source.label}</a>. La app pagina y filtra en el servidor; el PokéPaste sólo se descarga al inspeccionar, guardar o importar.</footer>
+      {!analyticsScope?<footer className="rounded-2xl border border-white/7 bg-slate-950/45 px-4 py-3 text-[10px] leading-5 text-slate-600">Datos de <a href={data.source.url} target="_blank" rel="noreferrer" className="font-semibold text-cyan-300 hover:text-cyan-200">{data.source.label}</a>. La app pagina y filtra en el servidor; el PokéPaste sólo se descarga al inspeccionar, guardar o importar.</footer>:null}
 
       <Dialog open={Boolean(inspectorTeam)} onOpenChange={(open) => { if (!open) closeInspector(); }}>
         <DialogContent className="max-h-[92vh] overflow-y-auto border-white/10 bg-slate-950 text-slate-200 sm:max-w-6xl">
