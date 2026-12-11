@@ -9,8 +9,8 @@ export async function GET() {
   try { return json(await metaCorpusStatus()); }
   catch (error) { console.error("Meta corpus status",error); return json({error:"No se pudo consultar el corpus. Comprueba las migraciones."},503); }
 }
-// Phase one: explicit, bounded ingest. A later phase integrates this with the
-// global refresh and historical backfill UI; no network traffic on GET.
+// Bounded ingest used by the global refresh and explicit maintenance calls.
+// GET never downloads or mutates the corpus.
 export async function POST(request:Request) {
   if (busy) return json({error:"Hay una sincronización del corpus en curso."},409);
   let payload:{format?:unknown;refreshCatalog?:unknown};
@@ -26,7 +26,7 @@ export async function POST(request:Request) {
     const expired=!last || !Number.isFinite(Date.parse(last)) || Date.now()-Date.parse(last)>=VGCPASTES_SOURCE_CACHE_TTL_MS;
     if (payload.refreshCatalog===true || expired) {
       const source=await loadVgcPastesFormat(id,{force:payload.refreshCatalog===true});
-      await recordMetaCatalog(source);
+      if (await metaCatalogFetchedAt(id)!==source.fetchedAt) await recordMetaCatalog(source);
     }
     return json(await advanceMetaCorpus(id));
   } catch(error) {
