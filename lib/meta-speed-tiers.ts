@@ -5,9 +5,12 @@ import { calculateStat, EV_STATS, NATURES, parseEvs } from "./team-builder";
 import type { PokemonSet } from "./types";
 
 export const META_SPEED_TTL = 12 * 60 * 60 * 1000;
-export type SpeedObservation = { species: string; speed: number };
-export type SpeedDistribution = { species: string; total: number; tiers: { speed: number; count: number; cumulative: number }[] };
+// v1 stored speeds without held items, so those observations cannot be migrated losslessly.
+export const META_SPEED_INDEX_VERSION = 2;
+export type SpeedObservation = { species: string; speed: number; scarf?: boolean };
+export type SpeedDistribution = { species: string; total: number; scarfCount: number; tiers: { speed: number; count: number; cumulative: number }[] };
 export type MetaSpeedIndex = {
+  version: typeof META_SPEED_INDEX_VERSION;
   regulation: string; fetchedAt: string; expiresAt: number;
   eligible: number; processed: number; failed: number; usable: number;
   distributions: SpeedDistribution[]; warning: string;
@@ -39,6 +42,16 @@ export function championsSpeed(species: string, points: number, nature: string):
   } catch { return null; }
 }
 
+export function hasChoiceScarf(item: string) {
+  return item.toLowerCase().replace(/[^a-z0-9]/g, "") === "choicescarf";
+}
+
+// Unconditional held-item multiplier; round down on half points. No
+// assumed weather, Tailwind, status, boosts or conditional ability effects.
+export function observedItemSpeed(speed: number, item: string) {
+  return hasChoiceScarf(item) ? Math.floor(speed * 3 / 2) : speed;
+}
+
 export function ownSpeed(set: PokemonSet, mega = false) {
   return championsSpeed(mega ? getMegaForm(set) ?? set.species : set.species, parseEvs(set.evs).Spe, set.nature);
 }
@@ -53,7 +66,7 @@ export function observationsFromPaste(raw: string): SpeedObservation[] {
     if (points === null || set.level !== 50) continue;
     const speed = championsSpeed(set.species, points, set.nature);
     if (speed === null) continue;
-    observations.push({ species: set.species, speed });
+    observations.push({ species: set.species, speed: observedItemSpeed(speed, set.item), scarf: hasChoiceScarf(set.item) });
     const mega = getMegaForm(set);
     if (mega && mega !== set.species) {
       const transformed = championsSpeed(mega, points, set.nature);
@@ -65,7 +78,9 @@ export function observationsFromPaste(raw: string): SpeedObservation[] {
 
 export function buildSpeedDistributions(samples: readonly SpeedObservation[]): SpeedDistribution[] {
   const groups = new Map<string, Map<number, number>>();
-  for (const { species, speed } of samples) {
+  const scarves = new Map<string, number>();
+  for (const { species, speed, scarf } of samples) {
+    if (scarf) scarves.set(species, (scarves.get(species) ?? 0) + 1);
     const counts = groups.get(species) ?? new Map<number, number>();
     counts.set(speed, (counts.get(speed) ?? 0) + 1);
     groups.set(species, counts);
@@ -73,7 +88,7 @@ export function buildSpeedDistributions(samples: readonly SpeedObservation[]): S
   return [...groups].map(([species, counts]) => {
     let total = 0;
     const tiers = [...counts].sort(([a], [b]) => a - b).map(([speed, count]) => ({ speed, count, cumulative: total += count }));
-    return { species, total, tiers };
+    return { species, total, scarfCount: scarves.get(species) ?? 0, tiers };
   }).sort((a, b) => b.total - a.total || a.species.localeCompare(b.species));
 }
 
