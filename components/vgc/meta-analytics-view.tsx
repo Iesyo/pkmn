@@ -3,6 +3,8 @@
 import { useEffect,useMemo,useState } from "react";
 import Image from "next/image";
 import { BarChart3, Search, Loader2 } from "lucide-react";
+import { VgcPastesScoutingBrowser } from "@/components/vgc/vgcpastes-scouting-browser";
+import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
 import type { MetaCohort,MetaDetail,MetaOverview,MetaRegulation,MetaSpread } from "@/lib/meta-analytics-types";
@@ -37,7 +39,7 @@ function Spreads({rows,denominator,total}:{rows:MetaSpread[];denominator:number;
   </section>;
 }
 
-export function MetaAnalyticsView(){
+export function MetaAnalyticsView({onImportTeam}:{onImportTeam:(request:TournamentTeamBuilderImport)=>void}){
   const {epoch}=useGlobalDataRefresh();
   const [regulations,setRegulations]=useState<MetaRegulation[]>([]);
   const [regulation,setRegulation]=useState("");
@@ -125,9 +127,10 @@ export function MetaAnalyticsView(){
           {([["moves","Movimientos (4 únicos) · Top 10"],["items","Objetos · Top 10"],["abilities","Habilidades"],["natures","Naturalezas"],["tera","Teratipos"]] as const).filter(([key])=>key!=="tera"||coverage.tera>0).map(([key,title])=><Frequencies key={key} title={title} rows={detail.fields.filter(x=>x.kind===key).slice(0,key==="moves"||key==="items"?TOP_FREQUENCY_LIMIT:undefined)} denominator={coverage[key]} total={coverage.sets}/>)}
           <Spreads rows={detail.spreads} denominator={coverage.points} total={coverage.sets}/>
         </div>
-        <section className={card}><div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-bold text-slate-100">Combinaciones publicadas</h3><span className="text-[10px] text-slate-500">{number(coverage.complete_sets)}/{number(coverage.sets)} observ.</span></div>
-          {!detail.combinations.length?<p className="text-xs text-slate-500">Sin combinaciones con puntos, naturaleza, habilidad, objeto y cuatro movimientos conocidos.</p>:<div className="grid gap-2 lg:grid-cols-2">{detail.combinations.map((row,i)=><article key={i} className="rounded-lg border border-white/8 bg-white/[0.025] p-3 text-xs text-slate-300"><div className="flex justify-between gap-2"><strong className="text-slate-100">{row.species} · {row.item||"Sin objeto"}</strong><span className="font-mono text-cyan-200">{pct(row.count,coverage.complete_sets)}</span></div><p className="mt-1 text-slate-400">{row.ability} · {row.nature}</p><p className="mt-2 font-mono text-[10px]">{row.kind}: {stats.map((s,index)=>row[s]+" "+statLabels[index]).join(" / ")}</p><p className="mt-2">{row.moves}</p></article>)}</div>}
-        </section><p className="text-[10px] leading-relaxed text-slate-500">Cada publicación cuenta una vez para presencia y compañeros. Formas Mega explícitas agrupadas por base; no se deduce activación por objeto. Los detalles de sets agrupan las formas publicadas de la especie; sus porcentajes usan solo las observaciones conocidas del campo. No se imputan puntos ni movimientos. Las listas muestran las opciones más frecuentes.</p></>:null}
+        </>:null}
+        {selected?<VgcPastesScoutingBrowser key={JSON.stringify([regulation,cohort,species])} analyticsScope={{regulation,cohort,species,name:selected.name}} onImportTeam={onImportTeam}/>:null}
+        {detail&&coverage?<>
+        <p className="text-[10px] leading-relaxed text-slate-500">Cada publicación cuenta una vez para presencia y compañeros. Formas Mega explícitas agrupadas por base; no se deduce activación por objeto. Los detalles de sets agrupan las formas publicadas de la especie; sus porcentajes usan solo las observaciones conocidas del campo. No se imputan puntos ni movimientos. Las listas muestran las opciones más frecuentes.</p></>:null}
       </div>
     </div></>:null}
   </section>;
