@@ -137,7 +137,7 @@ test("changing turns starts playback only for normal replay navigation",()=>{
  const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
  assert.ok(dialog.includes("useState<number|null>(null)"));
- assert.ok(dialog.includes("if(n===turn||!available.includes(n))return;setAutoPlayTurn(practice?null:n);"));
+ assert.ok(dialog.includes("if(n===turn||!available.includes(n))return;setAutoPlayTurn(practice||n===0?null:n);"));
  assert.ok(dialog.includes("selected={turn} onSelect={chooseTurn}"));
  assert.ok(dialog.includes("autoPlay={!practice&&autoPlayTurn===turn}"));
  assert.ok(dialog.includes("if(s===side)return;setAutoPlayTurn(null);setSide(s)"));
@@ -249,4 +249,15 @@ test("individual policy recommendations share the field header without inventing
  assert.ok(dialog.includes("decisionOverlay={decisionOverlay}")&&!dialog.includes("focus&&!decisionOverlay?"));
  assert.ok(dialog.includes('{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}'));
  assert.ok(scene.includes('aria-label="Cabecera del análisis"')&&scene.includes('{decisionOverlay}'));
+});
+
+
+test("Replay Analyzer opens at preview and retains turn navigation",()=>{
+ const dialog=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
+ const scene=readFileSync(new URL("../components/vgc/replay-turn-scene.tsx",import.meta.url),"utf8");
+ assert.ok(dialog.includes("const available=[0,...replayTurns(r)]")&&dialog.includes("useState(0)"));
+ assert.ok(dialog.includes("opening?<div><ReplayOpeningPreview")&&dialog.includes("onStart={()=>chooseTurn(available[1])}"));
+ assert.ok(dialog.includes("practice||n===0?null:n")&&dialog.includes("!opening&&hidden"));
+ assert.ok(dialog.includes("projectReplayPreview(r.playback_log")&&dialog.includes("No traídos")&&dialog.includes("No vistos"));
+ assert.ok(scene.includes('turn===0?<strong className="text-lg">Vista previa')&&scene.includes('available[0]===0?"Vista previa":"Primer turno"'));
 });
