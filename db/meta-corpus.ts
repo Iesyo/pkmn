@@ -1,5 +1,6 @@
 import { getDatabase } from "./raw";
 import { META_PARSER_VERSION, metaId, parseMetaPaste, type MetaSet } from "@/lib/meta-corpus-parser.mjs";
+import { observedMegaIdentity } from "@/lib/meta-mega-identity.mjs";
 import type { VgcPastesFormat, VgcPastesTeam } from "@/lib/vgcpastes-scouting";
 
 type Catalog = { format: VgcPastesFormat; teams: VgcPastesTeam[]; featuredAvailable: boolean; fetchedAt: string };
@@ -33,8 +34,8 @@ export async function recordMetaCatalog(source: Catalog) {
       if (url) statements.push(db.prepare(`INSERT INTO meta_publication_pastes(regulation_id,source_id,paste_url,first_seen_at,last_seen_at)
         VALUES (?,?,?,?,?) ON CONFLICT(regulation_id,source_id,paste_url) DO UPDATE SET last_seen_at=excluded.last_seen_at`).bind(id,team.id,url,now,now));
       for (const [index,species] of team.pokemon.entries()) {
-        statements.push(db.prepare(`INSERT INTO meta_publication_roster(regulation_id,source_id,slot,species,species_id) VALUES (?,?,?,?,?)
-          ON CONFLICT(regulation_id,source_id,slot) DO UPDATE SET species=excluded.species,species_id=excluded.species_id`).bind(id,team.id,index+1,species,metaId(species)));
+        statements.push(db.prepare(`INSERT INTO meta_publication_roster(regulation_id,source_id,slot,species,species_id,base_species_id,mega_form_id) VALUES (?,?,?,?,?,?,?)
+          ON CONFLICT(regulation_id,source_id,slot) DO UPDATE SET species=excluded.species,species_id=excluded.species_id,base_species_id=excluded.base_species_id,mega_form_id=excluded.mega_form_id`).bind(id,team.id,index+1,species,metaId(species),observedMegaIdentity(species,metaId).baseSpeciesId,observedMegaIdentity(species,metaId).megaFormId));
       }
     }
     await db.batch(statements);
@@ -77,7 +78,29 @@ async function contentHash(raw: string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),byte=>byte.toString(16).padStart(2,"0")).join("");
 }
 
-async function readOrArchivePaste(entry: Pending) {
+const downloads=new Map<string,Promise<{hash:string;raw:string}|null>>();
+function readOrArchivePaste(entry:Pending) {
+  const pending=downloads.get(entry.url);
+  if (pending) return pending;
+  const next=archivePaste(entry).finally(()=>{if(downloads.get(entry.url)===next) downloads.delete(entry.url);});
+  downloads.set(entry.url,next);
+  return next;
+}
+
+// Only URLs already registered by the public VGCPastes catalogue are
+// persisted. Imports from an arbitrary user-provided URL remain private.
+export async function readSharedMetaPaste(url:string):Promise<string> {
+  if (!/^https:\/\/pokepast\.es\/[a-z0-9]+$/i.test(url)) throw new Error("URL de PokéPaste inválida.");
+  const db=await getDatabase();
+  const entry=await db.prepare("SELECT url,paste_hash,attempts,retry_after FROM meta_paste_urls WHERE url=?").bind(url).first<Pending & {retry_after:string|null}>();
+  if (!entry) return downloadPaste(url);
+  if (!entry.paste_hash && entry.retry_after && entry.retry_after>new Date().toISOString()) throw new Error("PokéPaste pendiente de reintento.");
+  const archived=await readOrArchivePaste(entry);
+  if (!archived) throw new Error("PokéPaste no disponible; se reintentará.");
+  return archived.raw;
+}
+
+async function archivePaste(entry: Pending) {
   const db=await getDatabase();
   // Re-read the URL to handle another regulation having already downloaded it.
   const existing=await db.prepare("SELECT p.hash,p.raw FROM meta_paste_urls u JOIN meta_pastes p ON p.hash=u.paste_hash WHERE u.url=?")
@@ -116,10 +139,11 @@ async function normalizeArchivedPaste(regulationId:string,hash:string,raw:string
   ];
   for (const set of sets) {
     const points=set.points;
-    statements.push(db.prepare(`INSERT INTO meta_sets(regulation_id,paste_hash,slot,species,species_id,item,ability,nature,level,tera_type,points_kind,points_raw,hp,atk,def,spa,spd,spe,points_valid,moves_count)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    const identity=observedMegaIdentity(set.species,metaId);
+    statements.push(db.prepare(`INSERT INTO meta_sets(regulation_id,paste_hash,slot,species,species_id,item,ability,nature,level,tera_type,points_kind,points_raw,hp,atk,def,spa,spd,spe,points_valid,moves_count,base_species_id,mega_form_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(regulationId,hash,set.slot,set.species,set.speciesId,set.item,set.ability,set.nature,set.level,set.teraType,set.pointsKind,set.pointsRaw,
-        points?.hp??null,points?.atk??null,points?.def??null,points?.spa??null,points?.spd??null,points?.spe??null,Number(Boolean(points)),set.moves.length));
+        points?.hp??null,points?.atk??null,points?.def??null,points?.spa??null,points?.spd??null,points?.spe??null,Number(Boolean(points)),set.moves.length,identity.baseSpeciesId,identity.megaFormId));
     for (const [index,move] of set.moves.entries()) statements.push(db.prepare("INSERT INTO meta_set_moves(regulation_id,paste_hash,slot,position,move,move_id) VALUES (?,?,?,?,?,?)")
       .bind(regulationId,hash,set.slot,index+1,move,metaId(move)));
   }
@@ -129,7 +153,7 @@ async function normalizeArchivedPaste(regulationId:string,hash:string,raw:string
 export async function advanceMetaCorpus(regulationId:string) {
   const db=await getDatabase(),now=new Date().toISOString();
   const pending=await db.prepare(`SELECT DISTINCT u.url,u.paste_hash,u.attempts
-    FROM meta_publications p JOIN meta_paste_urls u ON u.url=p.paste_url
+    FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url
     LEFT JOIN meta_teams t ON t.regulation_id=p.regulation_id AND t.paste_hash=u.paste_hash
     WHERE p.regulation_id=? AND (
       (u.paste_hash IS NULL AND (u.retry_after IS NULL OR u.retry_after<=?))
@@ -149,12 +173,25 @@ export async function metaCorpusStatus() {
   const db=await getDatabase();
   const result=await db.prepare(`SELECT r.id,r.label,r.catalog_fetched_at,r.featured_available,
     (SELECT COUNT(*) FROM meta_publications p WHERE p.regulation_id=r.id) AS publications,
-    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publications p WHERE p.regulation_id=r.id) AS urls,
-    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publications p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NOT NULL) AS downloaded,
-    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publications p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NULL AND u.last_error IS NOT NULL) AS download_errors,
+    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p WHERE p.regulation_id=r.id) AS urls,
+    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url LEFT JOIN meta_teams t ON t.regulation_id=p.regulation_id AND t.paste_hash=u.paste_hash WHERE p.regulation_id=r.id AND ((u.paste_hash IS NULL AND (u.retry_after IS NULL OR u.retry_after<=?)) OR (u.paste_hash IS NOT NULL AND (t.parser_version IS NULL OR t.parser_version<>?)))) AS pending,
+    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NOT NULL) AS downloaded,
+    (SELECT COUNT(DISTINCT p.paste_url) FROM meta_publication_pastes p JOIN meta_paste_urls u ON u.url=p.paste_url WHERE p.regulation_id=r.id AND u.paste_hash IS NULL AND u.last_error IS NOT NULL) AS download_errors,
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS parsed_teams,
     (SELECT COUNT(*) FROM meta_teams t WHERE t.regulation_id=r.id AND t.parser_version=? AND t.status='error') AS parse_errors,
     (SELECT COUNT(*) FROM meta_sets s JOIN meta_teams t ON t.regulation_id=s.regulation_id AND t.paste_hash=s.paste_hash WHERE s.regulation_id=r.id AND t.parser_version=? AND t.status='parsed') AS observed_sets
-    FROM meta_regulations r ORDER BY r.id DESC`).bind(META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION).all();
+    FROM meta_regulations r ORDER BY r.id DESC`).bind(new Date().toISOString(),META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION,META_PARSER_VERSION).all();
   return {regulations:result.results};
+}
+
+// A fresh completed catalogue survives process restarts. Historical rows
+// remain in the corpus; the active listing is exactly the completed snapshot.
+export async function readMetaCatalog(formatId:string) {
+  const db=await getDatabase();
+  const row=await db.prepare("SELECT label,sheet_gid,catalog_fetched_at,featured_available FROM meta_regulations WHERE id=?").bind(formatId).first<{label:string;sheet_gid:string;catalog_fetched_at:string|null;featured_available:number}>();
+  if (!row?.catalog_fetched_at) return null;
+  const rows=await db.prepare("SELECT metadata_json,featured,featured_category FROM meta_publications WHERE regulation_id=? AND last_seen_at=? ORDER BY source_id").bind(formatId,row.catalog_fetched_at).all<{metadata_json:string;featured:number|null;featured_category:string|null}>();
+  if (!rows.results.length) return null;
+  const teams=rows.results.map(entry=>({...JSON.parse(entry.metadata_json) as VgcPastesTeam,featured:entry.featured===null?undefined:Boolean(entry.featured),featuredCategory:entry.featured_category??undefined}));
+  return {format:{id:formatId,label:row.label,gid:row.sheet_gid},teams,featuredAvailable:Boolean(row.featured_available),fetchedAt:row.catalog_fetched_at};
 }
