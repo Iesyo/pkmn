@@ -182,6 +182,15 @@ export function createDamageDraft(set: PokemonSet): DamagePokemonDraft {
   };
 }
 
+export function createCalculatorSession(source: PokemonSet) {
+  return {
+    left: createDamageDraft(source),
+    right: createDamageDraft(source),
+    field: defaultDamageField(),
+    opponentSetSelectionId: null,
+  };
+}
+
 export function generationForFormat(format: string): GenerationNum {
   if (format === "champions") return 0;
   const parsed = Number(format.match(/^gen([6-9])$/)?.[1] ?? 9);
