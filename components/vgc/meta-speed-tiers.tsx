@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Gauge, RefreshCw } from "lucide-react";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
 import { resolveBattleSpeciesName, type DamagePokemonDraft } from "@/lib/damage-calculator";
-import { compareSpeed, type MetaSpeedIndex } from "@/lib/meta-speed-tiers";
+import { compareSpeed, META_SPEED_INDEX_VERSION, type MetaSpeedIndex } from "@/lib/meta-speed-tiers";
 import { parseEvs } from "@/lib/team-builder";
 import { cn } from "@/lib/utils";
 
@@ -12,13 +12,13 @@ let cached: MetaSpeedIndex | null = null;
 let pending: Promise<MetaSpeedIndex> | null = null;
 const endpoint = "/api/meta-speed-tiers";
 function loadIndex(force: boolean) {
-  if (!force && cached?.regulation === CHAMPIONS_REGULATION && cached.expiresAt > Date.now() && cached.processed === cached.eligible) return Promise.resolve(cached);
+  if (!force && cached?.version === META_SPEED_INDEX_VERSION && cached.regulation === CHAMPIONS_REGULATION && cached.expiresAt > Date.now() && cached.processed === cached.eligible) return Promise.resolve(cached);
   if (pending) return pending;
   pending = fetch(endpoint, { method: force ? "POST" : "GET", cache: "no-store" })
     .then(async response => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo cargar VGCPastes.");
-      if (data.regulation !== CHAMPIONS_REGULATION || !Array.isArray(data.distributions)) throw new Error("Índice incompatible con la regulación instalada.");
+      if (data.version !== META_SPEED_INDEX_VERSION || data.regulation !== CHAMPIONS_REGULATION || !Array.isArray(data.distributions)) throw new Error("Índice incompatible con la regulación instalada.");
       cached = data as MetaSpeedIndex;
       return cached;
     }).finally(() => { pending = null; });
@@ -117,7 +117,7 @@ export function MetaSpeedTiers({ draft, speed, trickRoom, format, enabled }: { d
         <p className="text-[9px] text-slate-500">{points} SP · {nature || "Naturaleza sin declarar"}</p>
         <p className="mt-1 text-[9px] text-cyan-300/80">Speed de la calculadora{trickRoom ? " · Trick Room activo" : ""}</p>
         {speed === null && selected.species ? <p className="mt-1 text-[9px] text-slate-500">Completa el cruce en la calculadora para obtener la Speed efectiva.</p> : null}
-        <p className="mt-1 text-[8px] text-slate-500">Rivales de VGCPastes sin modificadores; formas Mega separadas. No considera prioridad de movimientos.</p>
+        <p className="mt-1 text-[8px] text-slate-500">Rivales de VGCPastes con Choice Scarf incluido; sin modificadores de campo ni habilidades condicionales. Formas Mega separadas.</p>
       </div>
       {index ? <p className="mt-2 text-[9px] text-slate-500">{index.usable} pastes útiles · {index.processed}/{index.eligible} revisados{index.failed ? " · "+index.failed+" fallidos" : ""} · {new Date(index.fetchedAt).toLocaleDateString("es-MX")}</p> : null}
       {loading ? <p role="status" className="mt-2 text-[10px] text-cyan-300">Indexando pastes por lotes… {index ? index.processed+"/"+index.eligible : ""}</p> : null}
@@ -133,12 +133,13 @@ export function MetaSpeedTiers({ draft, speed, trickRoom, format, enabled }: { d
         <div className="mt-3 flex justify-between text-[9px]"><span className="text-emerald-300">{trickRoom ? "Antes en TR" : "Superas"}</span><span className="text-amber-300">Empate</span><span className="text-rose-300">Después</span></div>
         <input value={query} onChange={e=>{setQuery(e.target.value);setLimit(12);}} placeholder="Buscar Pokémon…" aria-label="Buscar Pokémon rival" className="mt-2 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-[10px]" />
         <div className="mt-2 space-y-2">
-          {matching.slice(0,limit).map(d => <div key={d.species} title={d.wins+" antes · "+d.ties+" empates · "+d.losses+" después"}>
+          {matching.slice(0,limit).map(d => <div key={d.species} title={d.wins+" antes · "+d.ties+" empates · "+d.losses+" después · "+d.scarfCount+" Choice Scarf de "+d.total}>
             <div className="flex justify-between gap-1 text-[10px]"><span className="truncate font-semibold">{d.species}</span><b className="text-emerald-300">{percent(d.wins,d.total)}%</b></div>
             <div className="mt-0.5 flex h-1.5 overflow-hidden rounded-full bg-slate-800">
               <div className="bg-emerald-400" style={{width:100*d.wins/d.total+"%"}}/><div className="bg-amber-400" style={{width:100*d.ties/d.total+"%"}}/><div className="bg-rose-400" style={{width:100*d.losses/d.total+"%"}}/>
             </div>
             <div className="mt-0.5 flex justify-between text-[8px] text-slate-500"><span>{d.tiers[0].speed}–{d.tiers[d.tiers.length-1].speed} Spe</span><span>n={d.total} · empate {percent(d.ties,d.total)}%</span></div>
+            {d.scarfCount > 0 ? <p className="text-[8px] text-slate-500">Scarf: {percent(d.scarfCount,d.total)}% ({d.scarfCount}/{d.total})</p> : null}
           </div>)}
           {matching.length > limit ? <button type="button" className="text-[10px] text-cyan-300" onClick={()=>setLimit(v=>v+24)}>Mostrar más ({matching.length-limit})</button> : null}
         </div>
