@@ -275,11 +275,11 @@ export const metaPublicationPastes = sqliteTable("meta_publication_pastes",{
 ]);
 export const metaPublicationRoster = sqliteTable("meta_publication_roster",{
   regulationId:text("regulation_id").notNull(),sourceId:text("source_id").notNull(),slot:integer("slot").notNull(),
-  species:text("species").notNull(),speciesId:text("species_id").notNull(),
+  species:text("species").notNull(),speciesId:text("species_id").notNull(),baseSpeciesId:text("base_species_id").notNull().default(""),megaFormId:text("mega_form_id"),
 },table=>[
   primaryKey({columns:[table.regulationId,table.sourceId,table.slot]}),
   foreignKey({columns:[table.regulationId,table.sourceId],foreignColumns:[metaPublications.regulationId,metaPublications.sourceId]}),
-  index("meta_roster_species_idx").on(table.regulationId,table.speciesId),
+  index("meta_roster_species_idx").on(table.regulationId,table.speciesId),index("meta_publication_roster_base_idx").on(table.regulationId,table.baseSpeciesId),
 ]);
 export const metaTeams = sqliteTable("meta_teams",{
   regulationId:text("regulation_id").notNull().references(()=>metaRegulations.id),
@@ -288,14 +288,14 @@ export const metaTeams = sqliteTable("meta_teams",{
 },table=>[primaryKey({columns:[table.regulationId,table.pasteHash]})]);
 export const metaSets = sqliteTable("meta_sets",{
   regulationId:text("regulation_id").notNull(),pasteHash:text("paste_hash").notNull(),slot:integer("slot").notNull(),
-  species:text("species").notNull(),speciesId:text("species_id").notNull(),item:text("item"),ability:text("ability"),nature:text("nature"),
+  species:text("species").notNull(),speciesId:text("species_id").notNull(),baseSpeciesId:text("base_species_id").notNull().default(""),megaFormId:text("mega_form_id"),item:text("item"),ability:text("ability"),nature:text("nature"),
   level:integer("level"),teraType:text("tera_type"),pointsKind:text("points_kind",{enum:["SP","EV"]}),pointsRaw:text("points_raw"),
   hp:integer("hp"),atk:integer("atk"),def:integer("def"),spa:integer("spa"),spd:integer("spd"),spe:integer("spe"),
   pointsValid:integer("points_valid").notNull(),movesCount:integer("moves_count").notNull(),
 },table=>[
   primaryKey({columns:[table.regulationId,table.pasteHash,table.slot]}),
   foreignKey({columns:[table.regulationId,table.pasteHash],foreignColumns:[metaTeams.regulationId,metaTeams.pasteHash]}).onDelete("cascade"),
-  index("meta_sets_species_idx").on(table.regulationId,table.speciesId),
+  index("meta_sets_species_idx").on(table.regulationId,table.speciesId),index("meta_sets_base_idx").on(table.regulationId,table.baseSpeciesId),
 ]);
 export const metaSetMoves = sqliteTable("meta_set_moves",{
   regulationId:text("regulation_id").notNull(),pasteHash:text("paste_hash").notNull(),slot:integer("slot").notNull(),
