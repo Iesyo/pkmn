@@ -57,3 +57,6 @@ __pycache__/
 /data/*.db
 /data/*.db-*
 /data/champions-jobs/
+
+# Unsynced Replay Analyzer results: local recovery data, never source control.
+/data/openvgc-replay-results/

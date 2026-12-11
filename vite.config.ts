@@ -42,7 +42,7 @@ export default defineConfig(async (): Promise<UserConfig> => {
       watch: {
         // The Python queue creates and moves temporary files here. Watching
         // them on Windows can throw EBUSY and terminate the Vite server.
-        ignored: (path) => /(?:^|[/\\])data[/\\]champions-jobs(?:[/\\]|$)/i.test(path),
+        ignored: (path) => /(?:^|[/\\])data[/\\](?:champions-jobs|openvgc-replay-results)(?:[/\\]|$)/i.test(path),
         ...(isCodexSeatbeltSandbox ? { useFsEvents: false, usePolling: true } : {}),
       },
     },

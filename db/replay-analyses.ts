@@ -10,7 +10,7 @@ const active = (job: Job) => job.phase === "queued" || job.phase === "running";
 
 async function runtime(path: string, init?: RequestInit) {
   try {
-    return await fetch(BASE + path, { ...init, cache: "no-store", signal: AbortSignal.timeout(30_000) });
+    return await fetch(BASE + path, { ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(30_000) });
   } catch {
     throw new DomainError("Battle Lab local no responde. El análisis guardado no se ha eliminado.", 503);
   }
@@ -62,7 +62,7 @@ async function record(db: D1Database, row: Row, job: Job) {
     ]);
     const committed = await db.prepare("SELECT status FROM replay_analyses WHERE id=?").bind(row.id).first<{status:string}>();
     if (committed?.status === "completed") {
-      try { await runtime("/" + row.id + "/ack", { method: "POST" }); } catch { /* durable D1 commit already succeeded */ }
+      try { await runtime("/" + row.id + "/ack", { method: "POST", signal: AbortSignal.timeout(2000) }); } catch { /* durable D1 commit already succeeded */ }
     }
   } else {
     await db.prepare("UPDATE replay_analyses SET status=?,state_json=? WHERE id=? AND status='pending'").bind(job.phase,JSON.stringify(job),row.id).run();
@@ -92,7 +92,13 @@ export async function getReplayAnalysis(matchId: string) {
   await matchReplay(db, matchId);
   const pending = await latest(db, matchId, "pending");
   if (!pending) return resolved(db, matchId);
-  const response = await runtime("/" + pending.id);
+  let response: Response;
+  try { response = await runtime("/" + pending.id); }
+  catch (error) {
+    const saved = await latest(db,matchId,"completed");
+    if (saved) return {...await savedEnvelope(db,saved,"El motor no responde; se muestra el último análisis guardado."),recovering:true};
+    throw error;
+  }
   let job: Job;
   if (response.status === 404) {
     if (Date.now() - Date.parse(pending.created_at) < 60_000)
