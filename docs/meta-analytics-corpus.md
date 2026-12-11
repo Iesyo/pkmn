@@ -1,0 +1,25 @@
+# Meta Analytics — fase 1: corpus histórico
+
+## Contrato de datos
+- El corpus público es independiente de `teams`, `team_versions`, Mis pastes y los equipos del usuario.
+- `meta_regulations` registra el catálogo descubierto por formato. El catálogo de Scouting no activa una regulación de combate.
+- `meta_publications` identifica la publicación por (regulation_id, source_id), no por contenido. Featured es una clasificación del mismo registro, nunca otra muestra. Se conserva una clasificación previa cuando Featured no está disponible.
+- `meta_publication_roster` conserva las seis especies anunciadas aun cuando no exista URL o el paste no pueda procesarse. `meta_publication_pastes` conserva los vínculos de URL históricos.
+- `meta_paste_urls` conserva descargas/reintentos por URL canónica; `meta_pastes` deduplica texto original por SHA-256. Una URL exitosa no se vuelve a descargar (contrato de enlaces inmutables de la fase 1). Un cambio de URL se conserva como nuevo vínculo.
+- `meta_teams` representa una interpretación versionada por regulación y hash; `meta_sets` y `meta_set_moves` conservan observaciones estructuradas. Faltantes se mantienen como NULL, incluidos nivel y objeto no indicado. Los valores explícitos se preservan; el formato determina cómo interpretar EVs en Champions, SP no se interpreta como EV.
+- Un parse fallido queda registrado con versión y error y conserva el raw. Al cambiar la versión del parser se reprocesa el texto guardado.
+- No se eliminan publicaciones que desaparecen del listado. La fase 1 conserva el último metadato/roster y el historial de URL; no es un historial completo de cada corrección de metadatos.
+
+## API de primera fase
+Aplicar `0013_meta_corpus.sql` mediante el mecanismo de migración existente (npm run dev en ROG lo ejecuta).
+- GET /api/meta-corpus: solo lectura local; estado de regulaciones, publicaciones, URLs únicas, descargas, errores y sets.
+- POST /api/meta-corpus con JSON `{"format":"champions-m-d"}`: registra el catálogo si falta o caducó (12 h), procesa hasta 12 URLs pendientes, concurrencia 3, persiste progreso por URL y normaliza. Repetir para continuar. `latest` descubre la regulación publicada más reciente; también se puede seleccionar un formato histórico soportado.
+- `refreshCatalog:true` fuerza una revisión del listado, no la redescarga de pastes exitosos.
+- Descargas fallidas tienen backoff de 15 min a 12 h. Errores de parsing no se reintentan hasta una nueva versión del parser.
+- No lanzar sincronizaciones masivas por cada navegación. Esta fase usa un endpoint explícito y un solo proceso de ingesta por instancia; la coordinación persistente multiinstancia, sincronización completa histórica/global y vistas agregadas son fases posteriores.
+
+## Próximas fases
+Integrar el repositorio de lectura de raw en todos los consumidores existentes (Speed Tiers, Scouting, War Room, importación y optimizador), migrar los cachés sin perder resultados, conectar Actualizar bases y añadir progreso de sincronización histórico. Después crear agregados con denominadores de cobertura y cohortes: publicaciones, equipos únicos, General/Featured, torneos y ventanas de fecha. No confundir frecuencia de publicación con uso en batallas ni estimar SP ausentes. Validar nombres y formas contra el catálogo histórico cuando se incorporen estadísticas.
+
+## Verificación
+`node --test tests/meta-corpus.test.mjs` comprueba parser y migración SQLite. Antes de carga real: comprobar compilación TypeScript, build, rutas HTTP y política de acceso de las fuentes. No se incorpora una descarga masiva automática en esta fase.
