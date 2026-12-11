@@ -143,9 +143,9 @@ function Curve({r,selected,onSelect,side,practice}:{r:Report;selected:number;onS
   </div>;
 }
 
-function ActionLine({action}:{action?:string}){
+function ActionLine({action,compact=false}:{action?:string;compact?:boolean}){
   if(!action)return <span>—</span>;
-  return <span className="inline-flex flex-wrap items-center gap-1.5">{action.split(" · ").map((part,i)=>{const colon=part.indexOf(": "),mon=colon>=0?part.slice(0,colon):"",move=colon>=0?part.slice(colon+2):part;return <span key={i} className="inline-flex flex-wrap items-center gap-1">{mon&&<span className="font-medium text-slate-300">{mon}</span>}<span className="rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[11px]">{move}</span></span>})}</span>;
+  return <span className={"inline-flex flex-wrap items-center "+(compact?"gap-x-1.5 gap-y-0":"gap-1.5")}>{action.split(" · ").map((part,i)=>{const colon=part.indexOf(": "),mon=colon>=0?part.slice(0,colon):"",move=colon>=0?part.slice(colon+2):part;return <span key={i} className={"inline-flex min-w-0 flex-wrap items-baseline "+(compact?"gap-x-1 gap-y-0":"gap-1")}>{mon&&<span className={compact?"font-semibold text-slate-700":"font-medium text-slate-300"}>{mon}</span>}<span className={compact?"rounded bg-slate-700/[0.07] px-1 text-[11px] leading-[14px] font-medium":"rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[11px]"}>{move}</span></span>})}</span>;
 }
 function LookAhead({t,note}:{t:Turn;note?:string}){
   const m=t.matrix;
@@ -181,10 +181,10 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const position=focus?.win, other:Side=side==="p1"?"p2":"p1";
   const g=grade(focus,r.review?.band);
   const search=focus?.search;
-  const decisionOverlay=!hidden&&search&&!search.skipped?<section aria-label="Comparación de jugadas" className="space-y-1 text-slate-100">
-    {[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-[#8a9885]/70 bg-[#28352e]/90"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-[#a9bb97]/80 bg-[#40573e]/95"}].map(item=><div key={item.label} className={"rounded-md border px-2 py-1.5 text-xs shadow-sm "+item.cls}>
-      <div className="mb-1 flex items-baseline justify-between gap-2"><strong>{item.label}</strong><strong className="font-mono tabular-nums">{pct(item.value)}</strong></div>
-      <div className="min-w-0 break-words"><ActionLine action={item.action}/></div>
+  const decisionOverlay=!hidden&&search&&!search.skipped?<section aria-label="Comparación de jugadas" className="space-y-0.5 text-slate-800">
+    {[{label:"Tu jugada",action:search.played,value:search.played_win,cls:"border-slate-500/20 bg-white/45"},{label:"Mejor alternativa",action:search.best,value:search.best_win,cls:"border-[#7c9271]/30 bg-[#c8d9ba]/55"}].map(item=><div key={item.label} className={"rounded border px-1.5 py-0.5 text-[11px] leading-[14px] "+item.cls}>
+      <div className="flex items-baseline justify-between gap-1"><strong>{item.label}</strong><strong className="shrink-0 font-mono tabular-nums">{pct(item.value)}</strong></div>
+      <div className="min-w-0 break-words"><ActionLine action={item.action} compact/></div>
     </div>)}
   </section>:undefined;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
