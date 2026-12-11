@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { Database, Minus, Plus } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider";
 import { getDisplayedEffectiveStat, type DamageStat, type EffectiveStatValues } from "@/lib/damage-calculator";
 import type { BaseStats } from "@/lib/showdown-data";
-import { EV_STATS, calculateStat, getNatureEffect, getStatRules, parseEvs, serializeEvs } from "@/lib/team-builder";
+import { EV_STATS, calculateStat, getNatureEffect, getStatRules, getStatPointMarkers, parseEvs, serializeEvs } from "@/lib/team-builder";
 import type { PokemonSet } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,8 @@ export function PokemonStatEditor({
   effectiveStats,
   tailwind = false,
   stableHeight = false,
+  battleAbility = pokemon.ability,
+  fireType = pokemon.types.some(type => type.toLowerCase() === "fire"),
 }: {
   pokemon: PokemonSet;
   format: string;
@@ -53,9 +56,24 @@ export function PokemonStatEditor({
   effectiveStats?: EffectiveStatValues | null;
   tailwind?: boolean;
   stableHeight?: boolean;
+  battleAbility?: string;
+  fireType?: boolean;
 }) {
   const values = parseEvs(pokemon.evs);
   const rules = getStatRules(format);
+  const hasSubstitute = pokemon.moves.some(move => move.name.toLowerCase().replace(/[^a-z0-9]/g, "") === "substitute");
+  const { hp, atk, def, spa, spd, spe } = baseStats ?? {};
+  // Depend on scalar base stats and set properties, never the allocation or boosts.
+  const statMarkers = useMemo(() => getStatPointMarkers(
+    hp === undefined || atk === undefined || def === undefined || spa === undefined || spd === undefined || spe === undefined
+      ? null : { hp, atk, def, spa, spd, spe },
+    pokemon.level, pokemon.nature, format, pokemon.item, battleAbility, fireType, hasSubstitute,
+  ), [hp, atk, def, spa, spd, spe, pokemon.level, pokemon.nature, format, pokemon.item, battleAbility, fireType, hasSubstitute]);
+  const sliderMarkers = useMemo(() => Object.fromEntries(EV_STATS.map(stat => [stat, (statMarkers[stat] ?? []).map(marker => ({
+    value: marker.value,
+    title: marker.value + " SP · " + marker.statValue + " " + stat + " · " + marker.reasons.join(" · "),
+    className: stat === "HP" ? (marker.reasons.length > 1 ? "bg-emerald-200 w-[5px]" : "bg-emerald-400/80 w-[2px]") : "bg-rose-400 w-[3px]",
+  }))])), [statMarkers]);
   const total = Object.values(values).reduce((sum, value) => sum + value, 0);
   const showBoosts = boosts !== undefined && onBoostChange !== undefined;
   const gridColumns = showBoosts
@@ -114,7 +132,7 @@ export function PokemonStatEditor({
               <span className="text-center text-[10px] font-bold text-slate-500">{baseStats[{ HP: "hp", Atk: "atk", Def: "def", SpA: "spa", SpD: "spd", Spe: "spe" }[stat] as keyof BaseStats]}</span>
               <div className="flex min-w-0 items-center gap-1.5">
                 <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-md bg-white/5 text-slate-400 hover:bg-cyan-300/10 hover:text-cyan-200 disabled:opacity-30" disabled={values[stat] <= 0} onClick={() => setAllocation(stat, values[stat] - rules.step)} aria-label={`Restar ${rules.shortLabel} de ${stat}`}><Minus className="size-3" /></Button>
-                <Slider value={[values[stat]]} min={0} max={rules.perStatMax} step={rules.step} onValueChange={(next) => setAllocation(stat, next[0] ?? 0)} aria-label={`${rules.label} de ${stat}`} className={cn("min-w-0", nature === "plus" && "[&_[data-slot=slider-range]]:bg-rose-400 [&_[data-slot=slider-thumb]]:border-rose-400", nature === "minus" && "[&_[data-slot=slider-range]]:bg-cyan-400 [&_[data-slot=slider-thumb]]:border-cyan-400")} />
+                <Slider markers={sliderMarkers[stat]} value={[values[stat]]} min={0} max={rules.perStatMax} step={rules.step} onValueChange={(next) => setAllocation(stat, next[0] ?? 0)} aria-label={`${rules.label} de ${stat}`} className={cn("min-w-0", nature === "plus" && "[&_[data-slot=slider-range]]:bg-rose-400 [&_[data-slot=slider-thumb]]:border-rose-400", nature === "minus" && "[&_[data-slot=slider-range]]:bg-cyan-400 [&_[data-slot=slider-thumb]]:border-cyan-400")} />
                 <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-md bg-white/5 text-slate-400 hover:bg-cyan-300/10 hover:text-cyan-200 disabled:opacity-30" disabled={values[stat] >= rules.perStatMax || total >= rules.totalMax} onClick={() => setAllocation(stat, values[stat] + rules.step)} aria-label={`Sumar ${rules.shortLabel} a ${stat}`}><Plus className="size-3" /></Button>
               </div>
               <Input aria-label={`${rules.shortLabel} de ${stat}`} type="number" min={0} max={rules.perStatMax} step={rules.step} value={values[stat]} onChange={(event) => setAllocation(stat, Number(event.target.value) || 0)} className="h-7 border-white/8 bg-black/25 px-1 text-center text-[10px]" />
