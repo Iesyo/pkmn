@@ -318,3 +318,8 @@ export const replayPreviewMatrices=sqliteTable("replay_preview_matrices",{
   jobId:text("job_id").notNull().unique(),status:text("status",{enum:["pending","completed","error","cancelled"]}).notNull(),
   payload:text("payload"),createdAt:text("created_at").notNull(),
 });
+
+export const matchSeriesEvidence=sqliteTable("match_series_evidence",{
+  matchId:text("match_id").primaryKey().notNull().references(()=>matches.id,{onDelete:"cascade"}),
+  seriesId:text("series_id"),game:integer("game"),checkedAt:text("checked_at").notNull(),
+});
