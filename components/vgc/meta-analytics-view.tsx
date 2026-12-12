@@ -7,7 +7,7 @@ import { VgcPastesScoutingBrowser } from "@/components/vgc/vgcpastes-scouting-br
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
-import { normalizeMetaFilterValue,type MetaFilter,type MetaFilterKind } from "@/lib/meta-analytics-filters";
+import { normalizeMetaFilterValue,readMetaFilters,type MetaFilter,type MetaFilterKind } from "@/lib/meta-analytics-filters";
 import type { MetaCohort,MetaDetail,MetaOverview,MetaRegulation,MetaSpread } from "@/lib/meta-analytics-types";
 
 const card="rounded-2xl border border-white/8 bg-slate-950/60 p-4";
@@ -18,6 +18,30 @@ const stats=["hp","atk","def","spa","spd","spe"] as const;
 const TOP_FREQUENCY_LIMIT=10;
 const statLabels=["HP","Atk","Def","SpA","SpD","Spe"];
 type ActiveFilter=MetaFilter & {label:string};
+type AnalyticsSelection={regulation:string;cohort:MetaCohort;species:string;query:string;activeFilters:ActiveFilter[]};
+const SELECTION_KEY="pkmn:meta-analytics:selection:v1";
+const DEFAULT_SELECTION:AnalyticsSelection={regulation:"",cohort:"all",species:"",query:"",activeFilters:[]};
+
+function readSelection():AnalyticsSelection{
+  try{
+    const raw=JSON.parse(sessionStorage.getItem(SELECTION_KEY)??"null");
+    if(!raw||typeof raw!=="object")return DEFAULT_SELECTION;
+    const regulation=typeof raw.regulation==="string"?raw.regulation:"";
+    const species=typeof raw.species==="string"?raw.species:"";
+    const cohort:MetaCohort=raw.cohort==="featured"||raw.cohort==="events"?raw.cohort:"all";
+    const query=typeof raw.query==="string"?raw.query:"";
+    let activeFilters:ActiveFilter[]=[];
+    if(regulation&&species&&Array.isArray(raw.activeFilters)){
+      try{
+        activeFilters=readMetaFilters(JSON.stringify(raw.activeFilters)).map(filter=>{
+          const saved=raw.activeFilters.find((f:ActiveFilter)=>f.kind===filter.kind&&f.value===filter.value);
+          return {...filter,label:typeof saved?.label==="string"?saved.label:filter.value};
+        });
+      }catch{/* Invalid saved filters must not prevent opening the view. */}
+    }
+    return {regulation,cohort,species,query,activeFilters};
+  }catch{return DEFAULT_SELECTION;}
+}
 type FrequencyRow={id?:string;name:string;count:number};
 const filterLabels:Record<MetaFilterKind,string>={form:"Forma",partner:"Compañero",moves:"Movimiento",items:"Objeto",abilities:"Habilidad",natures:"Naturaleza",tera:"Teratipo",spread:"SP/EV"};
 const spreadValue=(row:MetaSpread)=>[row.kind,...stats.map(key=>row[key])].join(":");
@@ -46,15 +70,25 @@ function Spreads({rows,denominator,total,onSelect,isSelected}:{rows:MetaSpread[]
 }
 
 export function MetaAnalyticsView({onImportTeam}:{onImportTeam:(request:TournamentTeamBuilderImport)=>void}){
+  const [initial,setInitial]=useState<AnalyticsSelection|null>(null);
+  useEffect(()=>{setInitial(readSelection());},[]);
+  // Read the browser snapshot before mounting the querying view (also avoids SSR hydration mismatches).
+  return initial?<MetaAnalyticsContent onImportTeam={onImportTeam} initial={initial}/>:null;
+}
+
+function MetaAnalyticsContent({onImportTeam,initial}:{onImportTeam:(request:TournamentTeamBuilderImport)=>void;initial:AnalyticsSelection}){
   const {epoch}=useGlobalDataRefresh();
   const [regulations,setRegulations]=useState<MetaRegulation[]>([]);
-  const [regulation,setRegulation]=useState("");
-  const [cohort,setCohort]=useState<MetaCohort>("all");
+  const [regulation,setRegulation]=useState(initial.regulation);
+  const [cohort,setCohort]=useState<MetaCohort>(initial.cohort);
   const [overview,setOverview]=useState<MetaOverview|null>(null);
-  const [species,setSpecies]=useState("");
+  const [species,setSpecies]=useState(initial.species);
   const [detail,setDetail]=useState<MetaDetail|null>(null);
-  const [query,setQuery]=useState("");
-  const [activeFilters,setActiveFilters]=useState<ActiveFilter[]>([]);
+  const [query,setQuery]=useState(initial.query);
+  const [activeFilters,setActiveFilters]=useState<ActiveFilter[]>(initial.activeFilters);
+  useEffect(()=>{
+    try{sessionStorage.setItem(SELECTION_KEY,JSON.stringify({regulation,cohort,species,query,activeFilters}));}catch{/* Storage may be unavailable. */}
+  },[regulation,cohort,species,query,activeFilters]);
   const filterKey=useMemo(()=>JSON.stringify(activeFilters.map(({kind,value})=>({kind,value})).sort((a,b)=>a.kind.localeCompare(b.kind)||a.value.localeCompare(b.value))),[activeFilters]);
   const isActive=(kind:MetaFilterKind,value:string)=>activeFilters.some(x=>x.kind===kind&&x.value===normalizeMetaFilterValue(kind,value));
   function toggleFilter(kind:MetaFilterKind,raw:string,label:string){
@@ -82,26 +116,30 @@ export function MetaAnalyticsView({onImportTeam}:{onImportTeam:(request:Tourname
       if(c.signal.aborted)return;
       const sorted=[...data.regulations].sort((a,b)=>Number(b.id.startsWith("champions-"))-Number(a.id.startsWith("champions-"))||b.id.localeCompare(a.id));
       setRegulations(sorted);
-      setRegulation(current=>sorted.some(x=>x.id===current)?current:sorted.find(x=>x.catalog_fetched_at)?.id??sorted[0]?.id??"");
+      const next=sorted.some(x=>x.id===regulation)?regulation:sorted.find(x=>x.catalog_fetched_at)?.id??sorted[0]?.id??"";
+      if(regulation&&next!==regulation){setActiveFilters([]);setSpecies("");}
+      setRegulation(next);
     }).catch(error=>{if(!c.signal.aborted)setListError(error.message);}).finally(()=>{if(!c.signal.aborted)setListLoading(false);});
     return ()=>c.abort();
   },[epoch]);
 
   useEffect(()=>{
-    if(!regulation)return;
+    if(!regulation||!regulations.some(x=>x.id===regulation))return;
     const c=new AbortController();
     setOverview(null);setDetail(null);setOverviewLoading(true);setOverviewError("");
     getData<MetaOverview>(new URLSearchParams({regulation,cohort}),c.signal).then(data=>{
       if(c.signal.aborted)return;
       setOverview(data);
-      setSpecies(current=>data.species.some(x=>x.id===current)?current:data.species[0]?.id??"");
-    }).catch(error=>{if(!c.signal.aborted){setOverviewError(error.message);setSpecies("");}}).finally(()=>{if(!c.signal.aborted)setOverviewLoading(false);});
+      const next=data.species.some(x=>x.id===species)?species:data.species[0]?.id??"";
+      if(next!==species)setActiveFilters([]);
+      setSpecies(next);
+    }).catch(error=>{if(!c.signal.aborted){setOverviewError(error.message);}}).finally(()=>{if(!c.signal.aborted)setOverviewLoading(false);});
     return ()=>c.abort();
-  },[regulation,cohort,epoch]);
+  },[regulation,cohort,epoch,regulations]);
 
   useEffect(()=>{
     setDetail(null);setDetailError("");
-    if(!regulation||!species||!overview){setDetailLoading(false);return;}
+    if(!regulation||!species||!overview?.species.some(x=>x.id===species)){setDetailLoading(false);return;}
     const c=new AbortController();setDetailLoading(true);
     getData<MetaDetail>(new URLSearchParams({regulation,cohort,species,filters:filterKey}),c.signal).then(data=>{if(!c.signal.aborted)setDetail(data);}).catch(error=>{if(!c.signal.aborted)setDetailError(error.message);}).finally(()=>{if(!c.signal.aborted)setDetailLoading(false);});
     return ()=>c.abort();
