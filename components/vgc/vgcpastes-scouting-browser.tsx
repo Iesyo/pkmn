@@ -247,7 +247,20 @@ export function VgcPastesScoutingBrowser({ onImportTeam, analyticsScope }: { onI
   const [filterDraft, setFilterDraft] = useState<CompetitiveFilters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<CompetitiveFilters>(EMPTY_FILTERS);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
-  const [page, setPage] = useState(1);
+  // Analytics is remounted for each distinct filter scope; remember only the last scope's page.
+  const analyticsPageScope=analyticsRegulation?JSON.stringify([analyticsRegulation,analyticsCohort,analyticsSpecies,analyticsFilters]):null;
+  const analyticsPageKey="pkmn:meta-analytics:page:v1";
+  const [page, setPage] = useState(()=>{
+    if(!analyticsPageScope||typeof window==="undefined")return 1;
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(analyticsPageKey)??"null");
+      return saved?.scope===analyticsPageScope&&Number.isSafeInteger(saved.page)&&saved.page>0?saved.page:1;
+    }catch{return 1;}
+  });
+  useEffect(()=>{
+    if(!analyticsPageScope)return;
+    try{sessionStorage.setItem(analyticsPageKey,JSON.stringify({scope:analyticsPageScope,page}));}catch{/* Storage may be unavailable. */}
+  },[analyticsPageScope,page]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
