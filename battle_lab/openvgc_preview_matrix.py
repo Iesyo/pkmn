@@ -136,12 +136,24 @@ def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress):
         if len(team) != 6 or any(len(s.get("moves") or []) != 4 or not s.get("ability") for s in team):
             raise ValueError("El motor no devolvió seis sets completos.")
         teams.append(team)
+    from openvgc_preview_cache import CACHE_PATH, canonical_teams, file_digest, fingerprint, simulate_cached
+    from pathlib import Path
+    import vgc_engine
+    from vgc_suite import __version__
     public = public_playback_log(raw)
+    teams, swapped = canonical_teams(teams)
+    side_order = ("p2", "p1") if swapped else ("p1", "p2")
+    root = Path(checkpoint).resolve().parent.parent
+    progress("preview_matrix", "Verificando identidad de equipos y modelo")
+    cache_key = fingerprint(teams, fmt, file_digest(checkpoint), GAMES, SEED, {
+        "engine_version": __version__, "engine_binary": file_digest(vgc_engine.__file__),
+        "pins": file_digest(root / "suite" / "pins.json"), "device": str(agent.dev),
+    })
     progress("preview_matrix", "Priorizando selecciones de cuatro Pokémon", 0, 1)
     token = SHEETS_OPEN.set(True)
     try:
         picks = []
-        for i, side in enumerate(("p1", "p2")):
+        for i, side in enumerate(side_order):
             mine, foe = teams[i], teams[1-i]
             probs = head_view(agent, mine, foe, fmt)
             seqs = head_orders(agent, mine, foe, fmt)
@@ -151,24 +163,34 @@ def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress):
         total = len(cells) * GAMES
         start = time.monotonic()
         last = [0.0]
+        baseline = [None]
         def report(done, n):
             now = time.monotonic()
             if now - last[0] < 1 and done < n:
                 return
             last[0] = now
-            eta = (now - start) * (n - done) / done if done else None
-            msg = "Matriz de selección · %s/%s partidas" % (done, n)
+            if baseline[0] is None:
+                baseline[0] = done
+            new_done = done - baseline[0]
+            eta = (now - start) * (n - done) / new_done if new_done > 0 else None
+            msg = "Matriz de selección · %s/%s partidas · %s cruces reutilizados" % (done, n, baseline[0] // GAMES)
             if eta is not None:
                 msg += " · ~%ds restantes" % max(0, eta)
             progress("preview_matrix", msg, done, n)
         progress("preview_matrix", "Simulando matriz de selección", 0, total)
-        points, played = play_cells(agent, teams[0], teams[1], cells, GAMES, SEED, fmt=fmt, tally=True, progress=report)
+        points, played, reused = simulate_cached(CACHE_PATH, cache_key, cells, GAMES,
+            lambda missing, cb: play_cells(agent, teams[0], teams[1], missing, GAMES, SEED, fmt=fmt, tally=True, progress=cb), report)
     finally:
         SHEETS_OPEN.reset(token)
     matrix, counts = summarize_cells(points, played, rows, cols)
+    if swapped:
+        rows, cols = cols, rows
+        matrix = [[None if v is None else round(1-v, 4) for v in col] for col in zip(*matrix)]
+        counts = [list(col) for col in zip(*counts)]
     if not any(v is not None for row in matrix for v in row):
         raise ValueError("Ningún cruce completó todas sus simulaciones.")
     return {"version": 1, "method": "fast_self_play", "checkpoint": str(checkpoint.name),
             "games_per_cell": GAMES, "seed": SEED, "rows": rows, "columns": cols,
+            "cache_fingerprint": cache_key, "reused_cells": reused, "simulated_cells": len(cells)-reused,
             "matrix": matrix, "counts": counts, "evidence": evidence,
             "coverage": {"p1": sum(x["probability"] for x in rows), "p2": sum(x["probability"] for x in cols)}}
