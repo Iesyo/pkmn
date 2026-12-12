@@ -1,0 +1,69 @@
+import {getDatabase} from "./raw";
+import {DomainError} from "./queries";
+const BASE="http://127.0.0.1:8765/openvgc-replay";
+type State={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;result?:{report?:{preview_matrix?:unknown}};completed?:number;total?:number;elapsedSeconds?:number};
+type Row={job_id:string;status:string;payload:string|null;created_at:string};
+async function config(db:D1Database,matchId:string,analysisId:string){
+  const row=await db.prepare("SELECT config_json FROM replay_analyses WHERE id=? AND match_id=? AND status='completed'").bind(analysisId,matchId).first<{config_json:string}>();
+  if(!row)throw new DomainError("No existe ese análisis guardado.",404);
+  return JSON.parse(row.config_json);
+}
+async function rowFor(db:D1Database,analysisId:string){
+  return db.prepare("SELECT job_id,status,payload,created_at FROM replay_preview_matrices WHERE analysis_id=?").bind(analysisId).first<Row>();
+}
+async function runtime(path:string,init?:RequestInit){
+  try{return await fetch(BASE+path,{...init,cache:"no-store",signal:init?.signal??AbortSignal.timeout(30000)});}
+  catch{throw new DomainError("Battle Lab local no responde.",503);}
+}
+async function finish(db:D1Database,analysisId:string,row:Row,state:State){
+  if(state.phase==="queued"||state.phase==="running")return state;
+  if(state.phase==="completed"&&!state.result?.report?.preview_matrix)throw new DomainError("Resultado de matriz inválido.",502);
+  await db.prepare("UPDATE replay_preview_matrices SET status=?,payload=? WHERE analysis_id=? AND job_id=? AND status='pending'").bind(state.phase,JSON.stringify(state),analysisId,row.job_id).run();
+  const saved=await rowFor(db,analysisId);
+  if(saved?.job_id===row.job_id&&saved.status==="completed"){
+    try{await runtime("/"+row.job_id+"/ack",{method:"POST",signal:AbortSignal.timeout(2000)});}catch{/* persisted */}
+  }
+  return saved?.payload?JSON.parse(saved.payload) as State:state;
+}
+async function readState(response:Response,id:string){
+  const data=await response.json() as State & {detail?:string};
+  if(!response.ok)throw new DomainError(typeof data.detail==="string"?data.detail:"No se pudo iniciar la matriz.",response.status);
+  if(data.id!==id||!["queued","running","completed","error","cancelled"].includes(data.phase))throw new DomainError("Respuesta de matriz inválida.",502);
+  return data;
+}
+export async function getPreviewMatrix(matchId:string,analysisId:string){
+  const db=await getDatabase();await config(db,matchId,analysisId);
+  const row=await rowFor(db,analysisId);
+  if(!row)return null;
+  if(row.status!=="pending")return row.payload?JSON.parse(row.payload) as State:null;
+  const response=await runtime("/"+row.job_id);
+  if(response.status===404){
+    if(Date.now()-Date.parse(row.created_at)<60000)return {id:row.job_id,phase:"queued",message:"Iniciando matriz"} as State;
+    return finish(db,analysisId,row,{id:row.job_id,phase:"error",message:"La matriz se interrumpió; puedes volver a calcularla."});
+  }
+  return finish(db,analysisId,row,await readState(response,row.job_id));
+}
+export async function startPreviewMatrix(matchId:string,analysisId:string){
+  const db=await getDatabase(),settings=await config(db,matchId,analysisId);
+  const prior=await rowFor(db,analysisId);
+  if(prior?.status==="pending"||prior?.status==="completed")return getPreviewMatrix(matchId,analysisId);
+  const id=crypto.randomUUID().replace(/-/g,"").slice(0,16),created_at=new Date().toISOString();
+  await db.prepare("INSERT INTO replay_preview_matrices(analysis_id,job_id,status,created_at) VALUES (?,?,'pending',?) ON CONFLICT(analysis_id) DO UPDATE SET job_id=excluded.job_id,status='pending',payload=NULL,created_at=excluded.created_at WHERE replay_preview_matrices.status IN ('error','cancelled')").bind(analysisId,id,created_at).run();
+  const row=await rowFor(db,analysisId);
+  if(!row||row.job_id!==id)return getPreviewMatrix(matchId,analysisId);
+  const response=await runtime("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...settings,previewOnly:true,jobId:id})});
+  if(!response.ok){
+    let message="No se pudo iniciar la matriz.";
+    try{const body=await response.json() as {detail?:string};if(typeof body.detail==="string")message=body.detail;}catch{}
+    return finish(db,analysisId,row,{id,phase:"error",message});
+  }
+  return finish(db,analysisId,row,await readState(response,id));
+}
+export async function cancelPreviewMatrix(matchId:string,analysisId:string){
+  const db=await getDatabase();await config(db,matchId,analysisId);
+  const row=await rowFor(db,analysisId);
+  if(!row||row.status!=="pending")return getPreviewMatrix(matchId,analysisId);
+  const response=await runtime("/"+row.job_id+"/cancel",{method:"POST"});
+  if(response.status===404)return finish(db,analysisId,row,{id:row.job_id,phase:"cancelled",message:"Matriz cancelada."});
+  return finish(db,analysisId,row,await readState(response,row.job_id));
+}
