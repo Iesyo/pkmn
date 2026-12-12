@@ -42,3 +42,12 @@ test("opening field and matrix share the same desktop row and navigation stays o
  assert.ok(report.indexOf('</aside>')<report.indexOf('{opening&&<div className="grid gap-3',report.indexOf('</aside>')));
  assert.ok(report.includes('onStart={()=>chooseTurn(available[1])}/></div>:r.playback_log?'));
 });
+
+
+test("adaptive matrix publishes preliminary estimates without persisting running state",()=>{
+ const matrix=read("battle_lab/openvgc_preview_matrix.py"),worker=read("battle_lab/openvgc_audit.py"),db=read("db/replay-preview-matrices.ts"),ui=read("components/vgc/replay-analyzer-dialog.tsx");
+ assert.ok(matrix.includes("run_adaptive(CACHE_PATH,cache_key")&&matrix.includes("partial=preliminary"));
+ assert.ok(worker.includes('state["result"]={"report":{"preview_matrix":partial_matrix}}'));
+ assert.ok(db.includes('if(state.phase==="queued"||state.phase==="running")return state'));
+ assert.ok(ui.includes("Preliminar · {state.message}")&&ui.includes("data.min_games_per_cell")&&ui.includes("0.65:1"));
+});
