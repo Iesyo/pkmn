@@ -13,6 +13,7 @@ test("only official BO3 protocol establishes series identity",()=>{
  assert.equal(parseBestOfThree(line(1)+"\n"+line(2)),null);
  assert.equal(parseBestOfThree(line(4)),null);
  assert.equal(parseBestOfThree(line(1,"https://example.com")),null);
+ assert.equal(parseBestOfThree(line(1,"game-bestof3-gen9championsvgc2026regmd-123-privatepw")),null);
 });
 test("group distinct games of one series, never group by opponent or missing evidence",()=>{
  const matches=[{id:"b"},{id:"x"},{id:"a"},{id:"y"}];
