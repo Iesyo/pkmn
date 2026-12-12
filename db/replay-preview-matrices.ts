@@ -1,6 +1,7 @@
 import {getDatabase} from "./raw";
 import {DomainError} from "./queries";
 const BASE="http://127.0.0.1:8765/openvgc-replay";
+const LAUNCH="http://127.0.0.1:8765/openvgc-preview-matrix";
 type State={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;result?:{report?:{preview_matrix?:unknown}};completed?:number;total?:number;elapsedSeconds?:number};
 type Row={job_id:string;status:string;payload:string|null;created_at:string};
 async function config(db:D1Database,matchId:string,analysisId:string){
@@ -9,18 +10,24 @@ async function config(db:D1Database,matchId:string,analysisId:string){
   return JSON.parse(row.config_json);
 }
 async function rowFor(db:D1Database,analysisId:string){
-  return db.prepare("SELECT job_id,status,payload,created_at FROM replay_preview_matrices WHERE analysis_id=?").bind(analysisId).first<Row>();
+  try{return await db.prepare("SELECT job_id,status,payload,created_at FROM replay_preview_matrices WHERE analysis_id=?").bind(analysisId).first<Row>();}
+  catch(error){
+    if(String(error).includes("no such table")&&String(error).includes("replay_preview_matrices"))
+      throw new DomainError("Falta la migración 0017 en SQLite. Detén la web e inicia con npm run dev para aplicar las migraciones.",503);
+    throw error;
+  }
 }
 async function runtime(path:string,init?:RequestInit){
-  try{return await fetch(BASE+path,{...init,cache:"no-store",signal:init?.signal??AbortSignal.timeout(30000)});}
+  try{return await fetch(path==="launch"?LAUNCH:BASE+path,{...init,cache:"no-store",signal:init?.signal??AbortSignal.timeout(30000)});}
   catch{throw new DomainError("Battle Lab local no responde.",503);}
 }
 async function finish(db:D1Database,analysisId:string,row:Row,state:State){
   if(state.phase==="queued"||state.phase==="running")return state;
-  if(state.phase==="completed"&&!state.result?.report?.preview_matrix)throw new DomainError("Resultado de matriz inválido.",502);
+  const returnedWrongReport=state.phase==="completed"&&!state.result?.report?.preview_matrix;
+  if(returnedWrongReport)state={id:row.job_id,phase:"error",message:"Battle Lab devolvió un análisis normal, no una matriz. Reinicia Battle Lab con la versión actualizada y pulsa Calcular matriz."};
   await db.prepare("UPDATE replay_preview_matrices SET status=?,payload=? WHERE analysis_id=? AND job_id=? AND status='pending'").bind(state.phase,JSON.stringify(state),analysisId,row.job_id).run();
   const saved=await rowFor(db,analysisId);
-  if(saved?.job_id===row.job_id&&saved.status==="completed"){
+  if(saved?.job_id===row.job_id&&(saved.status==="completed"||(returnedWrongReport&&saved.status==="error"))){
     try{await runtime("/"+row.job_id+"/ack",{method:"POST",signal:AbortSignal.timeout(2000)});}catch{/* persisted */}
   }
   return saved?.payload?JSON.parse(saved.payload) as State:state;
@@ -51,8 +58,9 @@ export async function startPreviewMatrix(matchId:string,analysisId:string){
   await db.prepare("INSERT INTO replay_preview_matrices(analysis_id,job_id,status,created_at) VALUES (?,?,'pending',?) ON CONFLICT(analysis_id) DO UPDATE SET job_id=excluded.job_id,status='pending',payload=NULL,created_at=excluded.created_at WHERE replay_preview_matrices.status IN ('error','cancelled')").bind(analysisId,id,created_at).run();
   const row=await rowFor(db,analysisId);
   if(!row||row.job_id!==id)return getPreviewMatrix(matchId,analysisId);
-  const response=await runtime("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...settings,previewOnly:true,jobId:id})});
+  const response=await runtime("launch",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...settings,previewOnly:true,jobId:id})});
   if(!response.ok){
+    if(response.status===404)return finish(db,analysisId,row,{id,phase:"error",message:"Battle Lab está ejecutando una versión anterior. Reinicia su proceso Python antes de calcular la matriz."});
     let message="No se pudo iniciar la matriz.";
     try{const body=await response.json() as {detail?:string};if(typeof body.detail==="string")message=body.detail;}catch{}
     return finish(db,analysisId,row,{id,phase:"error",message});
