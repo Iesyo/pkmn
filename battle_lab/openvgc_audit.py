@@ -99,10 +99,17 @@ def worker(root, folder):
     request = read_json(folder / "request.json")
     start = time.monotonic()
 
-    def progress(stage, message, done=0, total=0):
-        write_json(folder / "state.json", {"phase": "running", "stage": stage,
-                   "message": str(message), "completed": float(done or 0), "total": float(total or 0),
-                   "elapsedSeconds": round(time.monotonic() - start, 1)})
+    partial_matrix = None
+    def progress(stage, message, done=0, total=0, partial=None):
+        nonlocal partial_matrix
+        if partial is not None:
+            partial_matrix = partial
+        state={"phase": "running", "stage": stage,
+               "message": str(message), "completed": float(done or 0), "total": float(total or 0),
+               "elapsedSeconds": round(time.monotonic() - start, 1)}
+        if partial_matrix is not None:
+            state["result"]={"report":{"preview_matrix":partial_matrix}}
+        write_json(folder / "state.json",state)
 
     try:
         progress("loading", "Cargando motor y modelo de M-D")
@@ -136,6 +143,8 @@ def worker(root, folder):
             preview = report.get("preview_matrix")
             finished = sum(sum(row) for row in preview.get("counts", [])) if preview else len(report.get("turns", []))
             expected = len(preview.get("rows", [])) * len(preview.get("columns", [])) * preview.get("games_per_cell", 0) if preview else finished
+            if preview and preview.get("method") == "fast_self_play_adaptive":
+                expected = finished
             state = {"phase": "completed", "stage": "done", "message": "Matriz terminada" if preview else "Análisis terminado",
                      "completed": finished, "total": expected,
                      "elapsedSeconds": round(time.monotonic() - start, 1)}
