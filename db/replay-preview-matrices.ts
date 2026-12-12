@@ -64,6 +64,9 @@ export async function cancelPreviewMatrix(matchId:string,analysisId:string){
   const row=await rowFor(db,analysisId);
   if(!row||row.status!=="pending")return getPreviewMatrix(matchId,analysisId);
   const response=await runtime("/"+row.job_id+"/cancel",{method:"POST"});
-  if(response.status===404)return finish(db,analysisId,row,{id:row.job_id,phase:"cancelled",message:"Matriz cancelada."});
+  if(response.status===404){
+    if(Date.now()-Date.parse(row.created_at)<60000)return {id:row.job_id,phase:"queued",message:"Iniciando matriz; espera a que el motor confirme el trabajo para cancelarlo."} as State;
+    return finish(db,analysisId,row,{id:row.job_id,phase:"cancelled",message:"Matriz cancelada."});
+  }
   return finish(db,analysisId,row,await readState(response,row.job_id));
 }
