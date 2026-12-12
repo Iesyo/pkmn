@@ -16,11 +16,14 @@ const wranglerCli = resolve(
 );
 const viteCli = resolve(projectRoot, "node_modules", "vite", "bin", "vite.js");
 const wranglerState = resolve(projectRoot, ".wrangler");
+// Use exactly the same D1 persistence directory for Wrangler and Vite.
+const persistState = resolve(projectRoot, process.env.PKMN_PERSIST_PATH?.trim() || ".wrangler/state");
 
 await mkdir(resolve(wranglerState, "logs"), { recursive: true });
 
 const localEnvironment = {
   ...process.env,
+  PKMN_PERSIST_PATH: persistState,
   WRANGLER_WRITE_LOGS: "false",
   WRANGLER_LOG_PATH: resolve(wranglerState, "logs"),
   MINIFLARE_REGISTRY_PATH: resolve(wranglerState, "registry"),
@@ -170,7 +173,7 @@ await run(
     "--config",
     "wrangler.local.jsonc",
     "--persist-to",
-    ".wrangler/state",
+    persistState,
   ],
   { ...localEnvironment, CI: "true" },
 );
