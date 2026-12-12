@@ -16,3 +16,16 @@ test("opening matrix runs without rerunning the report and is only visible in op
  assert.ok(db.includes("previewOnly:true")&&db.includes("status='pending'")&&db.includes('"/ack"'));
  assert.ok(worker.indexOf('if request.get("previewOnly")')<worker.indexOf('progress("positions"'));
 });
+
+
+test("old runtime cannot silently launch a normal replay for an opening matrix",()=>{
+ const db=read("db/replay-preview-matrices.ts"),api=read("battle_lab/openvgc_audit.py"),ui=read("components/vgc/replay-analyzer-dialog.tsx"),dev=read("scripts/dev.mjs");
+ assert.ok(db.includes('const LAUNCH="http://127.0.0.1:8765/openvgc-preview-matrix"'));
+ assert.ok(db.includes('runtime("launch"')&&api.includes('@app.post("/openvgc-preview-matrix")'));
+ assert.ok(api.includes('request.model_copy(update={"previewOnly": True})'));
+ assert.ok(db.includes('if(returnedWrongReport)state={id:row.job_id,phase:"error"'));
+ assert.ok(!db.includes('throw new DomainError("Resultado de matriz inválido."'));
+ assert.ok(db.includes("Falta la migración 0017"));
+ assert.ok(ui.includes('!running&&(error||state?.phase==="error"')&&ui.includes("if(running)timer=setTimeout(poll,3000)"));
+ assert.ok(dev.includes("PKMN_PERSIST_PATH: persistState")&&dev.includes('"--persist-to",\n    persistState'));
+});
