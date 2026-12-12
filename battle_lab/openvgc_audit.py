@@ -134,7 +134,7 @@ def worker(root, folder):
                       "format": report["format"], "checkpoint": checkpoint.name, "device": str(device),
                       "mode": request["mode"], "report": report}
             state = {"phase": "completed", "stage": "done", "message": "Análisis terminado",
-                     "completed": len(report["turns"]), "total": len(report["turns"]),
+                     "completed": len(report.get("turns", [])), "total": len(report.get("turns", [])),
                      "elapsedSeconds": round(time.monotonic() - start, 1)}
             # Durable staging before announcing completion, independent of browser polling.
             if request.get("archive_id"):
@@ -260,6 +260,7 @@ def install_routes(app, service):
         paste_p1: str = Field(default="", max_length=16000)
         paste_p2: str = Field(default="", max_length=16000)
         matrix: bool = True
+        previewOnly: bool = False
         jobId: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
 
     jobs = {}
