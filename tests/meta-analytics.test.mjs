@@ -153,3 +153,17 @@ test("conditional statistics and publication pages share AND filters on the same
     assert.equal(results([["form","garchompmega"]])[1][0].id,"garchompmega");
   }finally{db.close();}
 });
+
+test("Scouting opens analytics and restores the complete browser selection before querying",async()=>{
+  const [scouting,view,browser]=await Promise.all(["components/vgc/scouting-view.tsx","components/vgc/meta-analytics-view.tsx","components/vgc/vgcpastes-scouting-browser.tsx"].map(path=>readFile(new URL("../"+path,import.meta.url),"utf8")));
+  assert.match(scouting,/useState<ScoutingMode>\("analytics"\)/);
+  assert.match(view,/setInitial\(readSelection\(\)\)/);
+  assert.match(view,/initial\?<MetaAnalyticsContent/);
+  for(const field of ["regulation","cohort","species","query","activeFilters"])assert.ok(view.includes("initial."+field),field);
+  assert.match(view,/JSON\.stringify\(\{regulation,cohort,species,query,activeFilters\}\)/);
+  assert.match(view,/readMetaFilters\(JSON\.stringify\(raw\.activeFilters\)\)/);
+  assert.match(view,/if\(next!==species\)setActiveFilters\(\[\]\)/);
+  assert.match(view,/if\(regulation&&next!==regulation\)\{setActiveFilters\(\[\]\);setSpecies\(""\);\}/);
+  assert.match(browser,/saved\?\.scope===analyticsPageScope&&Number\.isSafeInteger\(saved\.page\)/);
+  assert.match(browser,/if\(!analyticsPageScope\)return;/);
+});
