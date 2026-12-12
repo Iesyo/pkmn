@@ -339,6 +339,12 @@ def install_routes(app, service):
         data["archive_id"] = job_id
         return spawn(root, python, data, "", "replay", job_id=job_id)
 
+    @app.post("/openvgc-preview-matrix")
+    async def launch_preview_matrix(request: ReplayRequest):
+        # A distinct endpoint prevents older runtimes from silently treating a
+        # preview request as a normal replay review (Pydantic ignores extras).
+        return await launch_replay(request.model_copy(update={"previewOnly": True}))
+
     def spawn(root, python, data, team_key, kind, job_id=None):
         for old in list(jobs.values()):
             if old["process"].poll() is not None and len(jobs) >= 8:
