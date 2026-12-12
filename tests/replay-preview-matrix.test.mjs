@@ -11,7 +11,7 @@ test("opening matrix is independent and cascades with its analysis revision",()=
 });
 test("opening matrix runs without rerunning the report and is only visible in opening",()=>{
  const ui=read("components/vgc/replay-analyzer-dialog.tsx"),db=read("db/replay-preview-matrices.ts"),worker=read("battle_lab/openvgc_replay.py");
- assert.ok(ui.includes("opening?(!practice&&<PreviewMatrixPanel")&&ui.includes("opening&&!practice"));
+ assert.ok(ui.includes("opening?(!practice&&<div")&&ui.includes("<PreviewMatrixPanel {...previewMatrix} side={side}/>")&&ui.includes("opening&&!practice"));
  assert.ok(ui.includes('if(!next&&enabled)next=await request("POST")'));
  assert.ok(db.includes("previewOnly:true")&&db.includes("status='pending'")&&db.includes('"/ack"'));
  assert.ok(worker.indexOf('if request.get("previewOnly")')<worker.indexOf('progress("positions"'));
@@ -28,4 +28,17 @@ test("old runtime cannot silently launch a normal replay for an opening matrix",
  assert.ok(db.includes("Falta la migración 0017"));
  assert.ok(ui.includes('!running&&(error||state?.phase==="error"')&&ui.includes("if(running)timer=setTimeout(poll,3000)"));
  assert.ok(dev.includes("PKMN_PERSIST_PATH: persistState")&&dev.includes('"--persist-to",\n    persistState'));
+});
+
+
+test("opening field and matrix share the same desktop row and navigation stays outside it",()=>{
+ const ui=read("components/vgc/replay-analyzer-dialog.tsx");
+ assert.ok(ui.includes('opening?"items-stretch":"items-start"'));
+ assert.ok(ui.includes('{opening&&<div className="grid gap-3')&&ui.includes('{!opening&&perspectiveControls}'));
+ assert.ok(ui.includes('className={opening?"hidden sm:block":"mb-12 hidden sm:block"}'));
+ assert.ok(ui.includes('xl:absolute xl:inset-y-0 xl:left-3 xl:right-0'));
+ assert.ok(ui.includes('xl:max-h-none xl:flex-1')&&ui.includes('min-h-full min-w-full border-collapse'));
+ const report=ui.slice(ui.indexOf("function ReplayReport("),ui.indexOf("type SavedConfig"));
+ assert.ok(report.indexOf('</aside>')<report.indexOf('{opening&&<div className="grid gap-3',report.indexOf('</aside>')));
+ assert.ok(report.includes('onStart={()=>chooseTurn(available[1])}/></div>:r.playback_log?'));
 });
