@@ -30,6 +30,12 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(calls,[])
             self.assertEqual((p2,n2),(p,n))
             self.assertEqual(stats2["cached_samples"],3280)
+            # A different real pick retains previous refinements and adds only missing mandatory cells.
+            rows[0]["actual"]=False; rows[9]["actual"]=True
+            _,n3,s3=run()
+            self.assertTrue(all(new>=old for old,new in zip(n,n3)))
+            self.assertTrue(all(n3[90+j]==64 for j in range(10)))
+            self.assertLessEqual(s3["simulated_samples"],480)
     def test_legacy_and_truncated(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"cells.db"
