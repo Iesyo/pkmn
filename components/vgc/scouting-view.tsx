@@ -45,7 +45,7 @@ export function ScoutingView({
 }: {
   onTournamentTeamImport: (request: TournamentTeamBuilderImport) => void;
 }) {
-  const [mode, setMode] = useState<ScoutingMode>("repository");
+  const [mode, setMode] = useState<ScoutingMode>("analytics");
   const modeSwitcher = <ScoutingModeSwitcher mode={mode} onChange={setMode} />;
 
   if (mode === "analytics") {
