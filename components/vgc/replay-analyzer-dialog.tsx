@@ -205,14 +205,14 @@ function PreviewPickIcons({pick}:{pick:PreviewPick}){
     {[pick.lead,pick.back].map((group,i)=><span key={i} className={"inline-flex "+(i?"border-l border-slate-400/40 pl-0.5":"")}>{group.map((n,j)=><ReplaySprite key={j} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span>)}
   </span>;
 }
-function PreviewMatrixPanel({state,error,side,onRetry,onCancel}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void}){
+function PreviewMatrixPanel({state,error,side,onRetry,onCancel,mutating}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void;mutating:boolean}){
   const data=state?.result?.report?.preview_matrix;
   if(data?.skipped)return <section className="rounded border border-white/10 p-3 text-xs text-slate-300"><strong>Matriz de selección</strong><p className="mt-2">{data.skipped}</p></section>;
   if(!data?.rows||!data.columns||!data.matrix){
     const running=state?.phase==="queued"||state?.phase==="running";
     return <section className="space-y-2 rounded border border-white/10 p-3 text-xs"><strong>Matriz de selección</strong><p className="text-slate-300">{error||state?.message||"Preparando matriz..."}</p>
-      {running&&<><Progress value={state.total?100*(state.completed??0)/state.total:0}/><p>{Math.round(state.elapsedSeconds??0)} s transcurridos</p><Button size="sm" variant="outline" onClick={onCancel}>Cancelar</Button></>}
-      {(error||state?.phase==="error"||state?.phase==="cancelled")&&<Button size="sm" variant="outline" onClick={onRetry}>Calcular matriz</Button>}
+      {running&&state&&<><Progress value={state.total?Math.min(100,100*(state.completed??0)/state.total):undefined}/><p>{state.total?Math.floor(100*(state.completed??0)/state.total)+"% · "+(state.completed??0)+"/"+state.total:"Preparando motor…"} · {Math.round(state.elapsedSeconds??0)} s transcurridos</p><Button size="sm" variant="outline" disabled={mutating} onClick={onCancel}>Cancelar</Button></>}
+      {!running&&(error||state?.phase==="error"||state?.phase==="cancelled")&&<Button size="sm" variant="outline" disabled={mutating} onClick={onRetry}>Calcular matriz</Button>}
     </section>;
   }
   const rows=side==="p1"?data.rows:data.columns,cols=side==="p1"?data.columns:data.rows;
@@ -230,11 +230,11 @@ function PreviewMatrixPanel({state,error,side,onRetry,onCancel}:{state:PreviewJo
   </section>;
 }
 function usePreviewMatrix(api:string,enabled:boolean){
-  const [state,setState]=useState<PreviewJob|null>(null),[error,setError]=useState(""),[refresh,setRefresh]=useState(0);
+  const [state,setState]=useState<PreviewJob|null>(null),[error,setError]=useState(""),[refresh,setRefresh]=useState(0),[mutating,setMutating]=useState(false);
   const running=state?.phase==="queued"||state?.phase==="running";
   const track=enabled||running;
   useEffect(()=>{
-    if(!track)return;
+    if(!track||mutating)return;
     let stopped=false,timer:ReturnType<typeof setTimeout>;
     const request=async(method:string)=>{
       const response=await fetch(api,{method,cache:"no-store"});
@@ -250,14 +250,16 @@ function usePreviewMatrix(api:string,enabled:boolean){
         if(stopped)return;
         setState(next);setError("");
         if(next?.phase==="queued"||next?.phase==="running")timer=setTimeout(poll,1500);
-      }catch(e){if(!stopped)setError(e instanceof Error?e.message:String(e));}
+      }catch(e){if(!stopped){setError(e instanceof Error?e.message:String(e));if(running)timer=setTimeout(poll,3000);}}
     };
     void poll();return()=>{stopped=true;clearTimeout(timer);};
-  },[api,track,refresh,enabled]);
+  },[api,track,refresh,enabled,mutating,running]);
   async function mutate(method:string){
-    try{setError("");const response=await fetch(api,{method});const body=await response.json();if(!response.ok)throw new Error(body.error??"Error de matriz");setState(body);setRefresh(n=>n+1);}catch(e){setError(e instanceof Error?e.message:String(e));}
+    if(mutating)return;
+    setMutating(true);
+    try{setError("");const response=await fetch(api,{method});const body=await response.json();if(!response.ok)throw new Error(body.error??"Error de matriz");setState(body);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setMutating(false);setRefresh(n=>n+1);}
   }
-  return {state,error,onRetry:()=>void mutate("POST"),onCancel:()=>void mutate("DELETE")};
+  return {state,error,mutating,onRetry:()=>void mutate("POST"),onCancel:()=>void mutate("DELETE")};
 }
 
 function ReplayReport({job,ownSide,matchId}:{job:Job;ownSide:Side|null;matchId:string}){
