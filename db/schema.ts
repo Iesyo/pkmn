@@ -312,3 +312,9 @@ export const metaAnalyticsCache=sqliteTable("meta_analytics_cache",{
   regulationId:text("regulation_id").notNull().references(()=>metaRegulations.id,{onDelete:"cascade"}),cohort:text("cohort",{enum:["all","featured","events"]}).notNull(),speciesId:text("species_id").notNull(),
   revision:integer("revision").notNull(),algorithm:integer("algorithm").notNull(),payload:text("payload").notNull(),builtAt:text("built_at").notNull(),
 },table=>[primaryKey({columns:[table.regulationId,table.cohort,table.speciesId]})]);
+
+export const replayPreviewMatrices=sqliteTable("replay_preview_matrices",{
+  analysisId:text("analysis_id").primaryKey().notNull().references(()=>replayAnalyses.id,{onDelete:"cascade"}),
+  jobId:text("job_id").notNull().unique(),status:text("status",{enum:["pending","completed","error","cancelled"]}).notNull(),
+  payload:text("payload"),createdAt:text("created_at").notNull(),
+});
