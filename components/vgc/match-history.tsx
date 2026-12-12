@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import {groupBestOfThree,type SeriesEvidence} from "@/lib/match-series";
 import { ExternalLink, History, ListFilter, LoaderCircle, PencilLine, Save, Trash2, Trophy } from "lucide-react";
 
 import {
@@ -182,6 +183,25 @@ function MatchHistoryTable({
 }) {
   const isChampions = version.format === "champions";
   const formatter = showFullDate ? fullDateFormatter : dateFormatter;
+  const [series,setSeries]=useState<Record<string,SeriesEvidence|null>>({});
+  const seriesIds=version.demo?"":matches.filter(isShowdownReplay).map(m=>m.id).join(",");
+  useEffect(()=>{
+    if(!seriesIds)return;
+    let stopped=false;
+    const ids=seriesIds.split(",");
+    async function load(){
+      for(let i=0;i<ids.length&&!stopped;i+=10){
+        try{
+          const response=await fetch("/api/matches/series",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ids:ids.slice(i,i+10)})});
+          if(!response.ok)continue;
+          const payload=await response.json() as {evidence:Record<string,SeriesEvidence|null>};
+          if(!stopped)setSeries(old=>({...old,...payload.evidence}));
+        }catch{/* Keep the ordinary history available if Showdown is unavailable. */}
+      }
+    }
+    void load();return()=>{stopped=true;};
+  },[seriesIds]);
+  const groups=useMemo(()=>groupBestOfThree(matches,series),[matches,series]);
 
   return (
     <Table>
@@ -199,11 +219,22 @@ function MatchHistoryTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {matches.map((match, index) => (
+        {groups.map(group=><Fragment key={group.key}>
+          {group.seriesId&&<TableRow className="border-white/10 bg-white/[0.035] hover:bg-white/[0.035]">
+            <TableCell colSpan={showOrigin?9:8} className="py-2">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <Badge variant="outline" className="border-violet-300/30 text-violet-200">BO3</Badge>
+                <strong className="text-slate-200">{group.games[0].match.opponentName}</strong>
+                <span className="font-mono text-slate-300">{group.games.filter(g=>g.match.result==="win").length}–{group.games.filter(g=>g.match.result==="loss").length}</span>
+                <span className="text-slate-500">{group.games.length} partidas registradas</span>
+              </div>
+            </TableCell>
+          </TableRow>}
+          {group.games.map(({match,index,game})=>(
           <TableRow key={match.id} className="border-white/6 text-[10px] hover:bg-white/[0.025]">
             <TableCell className="py-2.5">
               <div className="flex min-w-max items-center gap-2">
-                <span className="font-mono text-slate-600">{String(index + 1).padStart(2, "0")}</span>
+                <span className="font-mono text-slate-600">{game?("Game "+game):String(index + 1).padStart(2, "0")}</span>
                 <Badge className={match.result === "win" ? "border-emerald-300/20 bg-emerald-300/10 text-emerald-200" : "border-rose-300/20 bg-rose-300/10 text-rose-200"} variant="outline">
                   {match.result === "win" ? "WIN" : "LOSS"}
                 </Badge>
@@ -255,7 +286,8 @@ function MatchHistoryTable({
             </TableCell>
             <TableCell><MatchNotesDialog match={match} onSaved={!version.demo ? onNotesSaved : undefined} /></TableCell>
           </TableRow>
-        ))}
+          ))}
+        </Fragment>)}
       </TableBody>
     </Table>
   );
