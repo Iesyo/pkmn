@@ -133,8 +133,11 @@ def worker(root, folder):
             result = {"engine": "openVGCengine", "version": VERSION,
                       "format": report["format"], "checkpoint": checkpoint.name, "device": str(device),
                       "mode": request["mode"], "report": report}
-            state = {"phase": "completed", "stage": "done", "message": "Análisis terminado",
-                     "completed": len(report.get("turns", [])), "total": len(report.get("turns", [])),
+            preview = report.get("preview_matrix")
+            finished = sum(sum(row) for row in preview.get("counts", [])) if preview else len(report.get("turns", []))
+            expected = len(preview.get("rows", [])) * len(preview.get("columns", [])) * preview.get("games_per_cell", 0) if preview else finished
+            state = {"phase": "completed", "stage": "done", "message": "Matriz terminada" if preview else "Análisis terminado",
+                     "completed": finished, "total": expected,
                      "elapsedSeconds": round(time.monotonic() - start, 1)}
             # Durable staging before announcing completion, independent of browser polling.
             if request.get("archive_id"):
