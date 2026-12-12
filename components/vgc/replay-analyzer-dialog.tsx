@@ -197,7 +197,69 @@ function ReplayOpeningPreview({r,side,practice,onStart,canStart}:{r:Report;side:
   </div>;
 }
 
-function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
+type PreviewPick={lead:string[];back:string[];probability:number;actual:boolean};
+type PreviewMatrix={skipped?:string;rows?:PreviewPick[];columns?:PreviewPick[];matrix?:(number|null)[][];counts?:number[][];games_per_cell?:number;coverage?:Record<Side,number>;evidence?:Record<Side,string>};
+type PreviewJob={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;completed?:number;total?:number;elapsedSeconds?:number;result?:{report?:{preview_matrix?:PreviewMatrix}}};
+function PreviewPickIcons({pick}:{pick:PreviewPick}){
+  return <span className="inline-flex shrink-0 items-center gap-0.5" title={"Lead: "+pick.lead.join(" + ")+" · Back: "+pick.back.join(" + ")}>
+    {[pick.lead,pick.back].map((group,i)=><span key={i} className={"inline-flex "+(i?"border-l border-slate-400/40 pl-0.5":"")}>{group.map((n,j)=><ReplaySprite key={j} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span>)}
+  </span>;
+}
+function PreviewMatrixPanel({state,error,side,onRetry,onCancel}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void}){
+  const data=state?.result?.report?.preview_matrix;
+  if(data?.skipped)return <section className="rounded border border-white/10 p-3 text-xs text-slate-300"><strong>Matriz de selección</strong><p className="mt-2">{data.skipped}</p></section>;
+  if(!data?.rows||!data.columns||!data.matrix){
+    const running=state?.phase==="queued"||state?.phase==="running";
+    return <section className="space-y-2 rounded border border-white/10 p-3 text-xs"><strong>Matriz de selección</strong><p className="text-slate-300">{error||state?.message||"Preparando matriz..."}</p>
+      {running&&<><Progress value={state.total?100*(state.completed??0)/state.total:0}/><p>{Math.round(state.elapsedSeconds??0)} s transcurridos</p><Button size="sm" variant="outline" onClick={onCancel}>Cancelar</Button></>}
+      {(error||state?.phase==="error"||state?.phase==="cancelled")&&<Button size="sm" variant="outline" onClick={onRetry}>Calcular matriz</Button>}
+    </section>;
+  }
+  const rows=side==="p1"?data.rows:data.columns,cols=side==="p1"?data.columns:data.rows;
+  const matrix=data.matrix,cell=(i:number,j:number)=>{const v=side==="p1"?matrix[i]?.[j]:matrix[j]?.[i];return v==null?null:side==="p1"?v:1-v;};
+  const weight=cols.reduce((n,c)=>n+c.probability,0);
+  const scores=rows.map((_,i)=>cols.every((_,j)=>cell(i,j)!=null)&&weight>0?cols.reduce((n,c,j)=>n+c.probability*cell(i,j)!,0)/weight:null);
+  const sorted=rows.map((_,i)=>i).sort((a,b)=>(scores[b]??-1)-(scores[a]??-1));
+  const color=(v:number|null)=>v==null?"#e2e8e4":v>=.5?"rgba(110,151,91,"+(0.12+(v-.5)*1.25)+")":"rgba(194,113,94,"+(0.12+(.5-v)*1.25)+")";
+  return <section aria-label="Matriz de selección" className="rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] p-2 text-slate-800">
+    <h3 className="text-sm font-bold">Matriz de selección</h3><p className="text-[10px] text-slate-600">Victoria estimada por self-play Fast · {data.games_per_cell} partidas/cruce · cobertura rival {pct(data.coverage?.[side==="p1"?"p2":"p1"])}</p>
+    <div className="mt-2 max-h-[62vh] overflow-auto"><table className="border-collapse text-[10px]"><thead className="sticky top-0 z-20 bg-[#e2e8e4]"><tr><th className="sticky left-0 z-30 bg-[#e2e8e4] px-1 text-left">Tu selección</th><th className="px-1">Win</th>{cols.map((c,j)=><th key={j} className={"min-w-[60px] border border-slate-400/25 p-0.5 "+(c.actual?"outline outline-2 -outline-offset-2 outline-[#52684c]":"")}><div className="flex flex-col items-center"><span className="inline-flex">{c.lead.map((n,k)=><ReplaySprite key={k} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span><span className="inline-flex">{c.back.map((n,k)=><ReplaySprite key={k} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span><span>{pct(c.probability)}{c.actual?" · Real":""}</span></div></th>)}</tr></thead>
+    <tbody>{sorted.map(i=><tr key={i} className={rows[i].actual?"outline outline-2 -outline-offset-2 outline-[#52684c]":""}><th className="sticky left-0 z-10 border border-slate-400/25 bg-[#e2e8e4] px-1 text-left"><PreviewPickIcons pick={rows[i]}/>{rows[i].actual&&<span className="block">Real</span>}</th><td className="border border-slate-400/25 px-1 text-center font-bold">{pct(scores[i])}</td>{cols.map((c,j)=>{const v=cell(i,j);return <td key={j} style={{backgroundColor:color(v)}} className={"border border-slate-400/25 px-1 text-center tabular-nums "+(c.actual?"outline outline-1 -outline-offset-1 outline-[#52684c]":"")}>{v==null?"—":Math.round(v*100)}</td>;})}</tr>)}</tbody></table></div>
+    <p className="mt-2 text-[10px] text-slate-600">Win ponderado por la distribución de selecciones evaluadas del rival; no es una garantía. {Object.values(data.evidence??{}).includes("inferred_spreads")?"SP/naturalezas no publicados inferidos. ":""}— indica cruce incompleto. Recuadro: selección real confirmada.</p>
+  </section>;
+}
+function usePreviewMatrix(api:string,enabled:boolean){
+  const [state,setState]=useState<PreviewJob|null>(null),[error,setError]=useState(""),[refresh,setRefresh]=useState(0);
+  const running=state?.phase==="queued"||state?.phase==="running";
+  const track=enabled||running;
+  useEffect(()=>{
+    if(!track)return;
+    let stopped=false,timer:ReturnType<typeof setTimeout>;
+    const request=async(method:string)=>{
+      const response=await fetch(api,{method,cache:"no-store"});
+      const body=await response.json();
+      if(!response.ok)throw new Error(body.error??body.detail??"No se pudo consultar la matriz.");
+      return body as PreviewJob|null;
+    };
+    const poll=async()=>{
+      try{
+        let next=await request("GET");
+        if(stopped)return;
+        if(!next&&enabled)next=await request("POST");
+        if(stopped)return;
+        setState(next);setError("");
+        if(next?.phase==="queued"||next?.phase==="running")timer=setTimeout(poll,1500);
+      }catch(e){if(!stopped)setError(e instanceof Error?e.message:String(e));}
+    };
+    void poll();return()=>{stopped=true;clearTimeout(timer);};
+  },[api,track,refresh,enabled]);
+  async function mutate(method:string){
+    try{setError("");const response=await fetch(api,{method});const body=await response.json();if(!response.ok)throw new Error(body.error??"Error de matriz");setState(body);setRefresh(n=>n+1);}catch(e){setError(e instanceof Error?e.message:String(e));}
+  }
+  return {state,error,onRetry:()=>void mutate("POST"),onCancel:()=>void mutate("DELETE")};
+}
+
+function ReplayReport({job,ownSide,matchId}:{job:Job;ownSide:Side|null;matchId:string}){
   const result=job.result!,r=result.report;
   const available=[0,...replayTurns(r)];
   const [turn,setTurn]=useState(0);
@@ -205,6 +267,7 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
   const [autoPlayTurn,setAutoPlayTurn]=useState<number|null>(null);
   const [side,setSide]=useState<Side>(()=>ownSide&&r.turns.some(t=>t.side===ownSide)?ownSide:r.turns[0]?.side??"p1");
   const [practice,setPractice]=useState(false),[revealed,setRevealed]=useState(false);
+  const previewMatrix=usePreviewMatrix("/api/matches/"+encodeURIComponent(matchId)+"/analysis/"+encodeURIComponent(job.id)+"/preview-matrix",opening&&!practice);
   const focus=r.turns.find(t=>t.turn===turn&&t.side===side);
   const hidden=practice&&!revealed;
   const chooseTurn=(n:number)=>{if(n===turn||!available.includes(n))return;setAutoPlayTurn(practice||n===0?null:n);setTurn(n);setRevealed(false);};
@@ -244,10 +307,12 @@ function ReplayReport({job,ownSide}:{job:Job;ownSide:Side|null}){
 
       </main>
       <aside className="min-w-0 space-y-3 border-white/10 xl:max-h-[76vh] xl:overflow-y-auto xl:border-l xl:pl-3">
-        {!opening&&<Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>}
+        {opening?(!practice&&<PreviewMatrixPanel {...previewMatrix} side={side}/>):<>
+        <Curve r={r} selected={turn} onSelect={chooseTurn} side={side} practice={hidden}/>
         <RivalPaste key={other} r={r} side={other}/>
-        {!opening&&!hidden&&<>
+        {!hidden&&<>
           <details className="border-y border-white/10 py-2 text-xs"><summary className="cursor-pointer text-slate-300">Log del turno</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto text-slate-400">{events.map((e,j)=><p key={j}>{e.text?.replace(/⟦(?:us|them|p1|p2)\|([^⟧]+)⟧/g,"$1")}</p>)}</div></details>
+        </>}
         </>}
       </aside>
     </div>
@@ -363,5 +428,5 @@ export function ReplayAnalyzerDialog({match,version}:{match:MatchRecord;version:
   </details>
   <div className="flex gap-2"><Button disabled={busy} onClick={()=>void start()}>{starting&&<LoaderCircle className="size-4 animate-spin"/>}{job?.result?"Reanalizar partida":"Analizar partida"}</Button>{active(job)&&<Button variant="outline" onClick={()=>void cancel()}>Cancelar</Button>}</div>
   {error&&<p className="text-xs text-rose-300">{error}</p>}{job&&<div className="space-y-2 text-xs text-slate-300"><p>{job.message} · {job.elapsedSeconds??0} s{job.total&&job.completed!=null?" · "+job.completed+"/"+job.total:""}</p>{job.total&&job.completed!=null?<Progress value={Math.min(100,100*job.completed/job.total)}/>:active(job)?<LoaderCircle className="size-4 animate-spin"/>:null}</div>}
-  </div></details>{loaded&&job?.result&&<ReplayReport key={job.id} job={job} ownSide={savedOwnSide??preview?.ownSide??null}/>}</DialogContent></Dialog>
+  </div></details>{loaded&&job?.result&&<ReplayReport key={job.id} job={job} matchId={match.id} ownSide={savedOwnSide??preview?.ownSide??null}/>}</DialogContent></Dialog>
 }
