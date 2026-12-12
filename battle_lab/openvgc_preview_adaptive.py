@@ -16,8 +16,8 @@ REFINE_LIMIT = 35
 REFINE_SEED_OFFSET = 50000
 
 
-def cached_full(path, key, cells):
-    """Read compatible legacy 64-game cells without simulating a miss."""
+def cached_batch(path, key, cells, games):
+    """Read complete cached batches without simulating a miss."""
     if not Path(path).is_file():
         return {}
     with closing(sqlite3.connect(path, timeout=30)) as db:
@@ -27,8 +27,8 @@ def cached_full(path, key, cells):
         for i, (a,b) in enumerate(cells):
             row = db.execute("SELECT points,games FROM cells WHERE fingerprint=? AND cell=?",
                              (key,stable([list(a),list(b)]))).fetchone()
-            if row and row[1] == MAX_GAMES and 0 <= row[0] <= MAX_GAMES:
-                result[i] = (float(row[0]),MAX_GAMES)
+            if row and row[1] == games and 0 <= row[0] <= games:
+                result[i] = (float(row[0]),games)
         return result
 
 
@@ -59,7 +59,7 @@ def refine_indices(points, counts, rows, cols, limit=REFINE_LIMIT):
 
 def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish):
     """simulate(cells, n, seed, callback) returns points and finished counts."""
-    legacy=cached_full(path,key,cells)
+    legacy=cached_batch(path,key,cells,MAX_GAMES)
     points=[0.]*len(cells)
     counts=[0]*len(cells)
     cached_samples=0
@@ -87,8 +87,7 @@ def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish):
         w,finished,reused_count=simulate_cached(path,key+cache_suffix,[cells[i] for i in indices],n,fresh,tick)
         cached_samples+=reused_count*n
         simulated_samples+=len(indices)*n-reused_count*n
-        # simulate_cached returns complete hits first through the lookup, but
-        # not their indices; report sample totals rather than guessing identities.
+        # Only complete batches enter the displayed estimate.
         for i,win,num in zip(indices,w,finished):
             if num==n and math.isfinite(win) and 0<=win<=n:
                 points[i]+=win
@@ -96,7 +95,15 @@ def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish):
 
     base=[i for i,n in enumerate(counts) if n==0]
     batch(base,BASE_GAMES,seed,"Fase 1/2 · Evaluación general",":adaptive-v1-base16")
-    selected=refine_indices(points,counts,rows,cols)
+    # Preserve already refined cells even when the next BO3 game changes its real pick.
+    extra = cached_batch(path,key+":adaptive-v1-extra48",cells,MAX_GAMES-BASE_GAMES)
+    for i,(w,n) in extra.items():
+        if counts[i]==BASE_GAMES:
+            points[i]+=w
+            counts[i]+=n
+            cached_samples+=n
+    remaining_budget=max(0,REFINE_LIMIT-sum(n==MAX_GAMES for n in counts))
+    selected=refine_indices(points,counts,rows,cols,remaining_budget)
     publish(points,counts,len(selected),cached_samples,simulated_samples)
     batch(selected,MAX_GAMES-BASE_GAMES,seed+REFINE_SEED_OFFSET,
           "Fase 2/2 · Refinamiento",":adaptive-v1-extra48")
