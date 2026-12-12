@@ -1,0 +1,18 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+test("opening matrix is independent and cascades with its analysis revision",()=>{
+ const db=new DatabaseSync(":memory:");db.exec("PRAGMA foreign_keys=ON; CREATE TABLE replay_analyses(id TEXT PRIMARY KEY); INSERT INTO replay_analyses VALUES ('a'),('b');");db.exec(read("drizzle/0017_replay_preview_matrices.sql"));
+ db.exec("INSERT INTO replay_preview_matrices VALUES ('a','job1','completed','{}','now'); INSERT INTO replay_preview_matrices VALUES ('b','job2','pending',NULL,'now');");
+ assert.throws(()=>db.exec("INSERT INTO replay_preview_matrices VALUES ('a','job3','pending',NULL,'now')"));
+ db.exec("DELETE FROM replay_analyses WHERE id='a'");assert.equal(db.prepare("SELECT count(*) n FROM replay_preview_matrices").get().n,1);db.close();
+});
+test("opening matrix runs without rerunning the report and is only visible in opening",()=>{
+ const ui=read("components/vgc/replay-analyzer-dialog.tsx"),db=read("db/replay-preview-matrices.ts"),worker=read("battle_lab/openvgc_replay.py");
+ assert.ok(ui.includes("opening?(!practice&&<PreviewMatrixPanel")&&ui.includes("opening&&!practice"));
+ assert.ok(ui.includes('if(!next&&enabled)next=await request("POST")'));
+ assert.ok(db.includes("previewOnly:true")&&db.includes("status='pending'")&&db.includes('"/ack"'));
+ assert.ok(worker.indexOf('if request.get("previewOnly")')<worker.indexOf('progress("positions"'));
+});
