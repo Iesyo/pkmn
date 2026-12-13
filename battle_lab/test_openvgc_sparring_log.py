@@ -77,6 +77,24 @@ class PublicLogTest(unittest.TestCase):
         self.assertTrue(any("Saldo de PS -35%" in e["text"] for e in entries))
         self.assertEqual(entries[0]["kind"],"critical")
 
+    def test_flinch_is_prevented_action_not_miss_or_damage(self):
+        a=fixture()
+        raw=[(4,4,"Secret selected move","flinch",0.,0,False),
+             (0,4,"","flinch",0.,0,False),
+             (6,6,"Hidden","flinch",0.,0,False),
+             (0,4,"Psychic","miss",0.,0,False)]
+        details=project_details(raw,{0:"p1a",4:"p2a"},a)
+        self.assertEqual([d["kind"] for d in details],["flinch","miss"])
+        self.assertEqual(details[0]["slot"],details[0]["target"])
+        self.assertEqual(details[0]["move"],"")
+        self.assertIsNone(details[0]["amount"])
+        self.assertIsNone(details[0]["percent"])
+        entries=resolution_log(a,[dict(a,details=details)],a,[])
+        self.assertEqual([e["kind"] for e in entries],["flinch","miss"])
+        self.assertIn("Heatran (rival) retrocedió (FLINCH) y no pudo actuar",entries[0]["text"])
+        self.assertNotIn("Secret selected move",str(details))
+        self.assertNotIn("Hidden",str(details))
+
     def test_miss_protect_immune_and_hidden_identity(self):
         a=fixture()
         raw=[(0,4,"Psychic","miss",0.,0,False),
