@@ -31,6 +31,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         rivalLabel: str = Field(default="", max_length=160)
         matchFormat: Literal["bo1", "bo3"] = "bo1"
         bringMode: Literal["head", "value"] = "head"
+        turnMode: Literal["fast", "search_opening"] = "fast"
 
     class SavedVersion(BaseModel):
         id: str = Field(min_length=1, max_length=160)
@@ -108,6 +109,8 @@ def install_sparring_routes(app, service, snapshot, jobs):
     async def launch(request: Start):
         if openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None:
             raise HTTPException(409, "Termina primero la simulación activa.")
+        if request.turnMode == "search_opening" and VERSION != "0.3.2":
+            raise HTTPException(422, "Search de apertura requiere OpenVGC 0.3.2 activo.")
         try:
             root, python = installation()
             six_blocks(request.teamPaste)
