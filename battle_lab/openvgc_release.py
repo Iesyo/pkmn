@@ -47,7 +47,9 @@ def selected():
     # Explicit version is used by candidate validation and inherited workers.
     version = os.environ.get("OPENVGCENGINE_VERSION") or read_state()["active"]
     spec = release(version)
-    root = Path(os.environ.get("OPENVGCENGINE_ROOT") or root_for(version)).expanduser()
+    state = read_state()
+    managed_root = state.get("root") if version == state["active"] else None
+    root = Path(os.environ.get("OPENVGCENGINE_ROOT") or managed_root or root_for(version)).expanduser()
     return version, spec, root
 
 
@@ -148,31 +150,57 @@ def candidate_env(version):
     return env
 
 
-def candidate_identity(version):
+def verified_files(version):
     directory = HOME / version
     root = root_for(version)
     record = json.loads((directory / "verified.json").read_text(encoding="utf-8"))
     spec = release(version)
     if record["version"] != version or record["zipSha256"] != spec["sha256"]:
         raise ValueError("Registro de descarga incompatible")
+    expected_names = {"models/" + spec["checkpoint"], "models/reply_policy.pt", "models/preview_head.pt", "suite/pins.json"}
+    if set(record["files"]) != expected_names or digest(directory / "release.zip") != spec["sha256"]:
+        raise ValueError("Registro de integridad incompleto")
     for name, expected in record["files"].items():
         if digest(root / name) != expected:
             raise ValueError("Archivo modificado: " + name)
+    return record
+
+
+def candidate_python(version):
+    root = root_for(version)
+    python = next((p for p in (root / ".venv/Scripts/python.exe", root / "venv/Scripts/python.exe",
+                              root / "python/python.exe", root / ".venv/bin/python", root / "venv/bin/python", root / "python/bin/python3") if p.is_file()), None)
+    if python is None:
+        raise ValueError("Ejecuta setup.cmd primero")
+    return python
+
+
+def candidate_identity(version):
+    root = root_for(version)
+    record = verified_files(version)
     trace = root / "sparring-trace" / ("vgc_engine.pyd" if os.name == "nt" else "vgc_engine.so")
-    return {**record, "traceSha256": digest(trace)}
+    python = candidate_python(version)
+    command = [str(python), "-c", "import vgc_engine as v; import hashlib; from pathlib import Path; assert v.OBS_VERSION=="+str(release(version)["obsVersion"])+"; print(hashlib.sha256(Path(v.__file__).read_bytes()).hexdigest())"]
+    native = subprocess.check_output(command, env=candidate_env(version), cwd=root, text=True).strip().splitlines()[-1]
+    if not re.fullmatch(r"[0-9a-f]{64}", native):
+        raise ValueError("No se pudo identificar el binario nativo")
+    sources = sorted((REPO / "battle_lab").glob("openvgc_*.py")) + sorted((REPO / "scripts").glob("*openvgc*.py")) + [MANIFEST]
+    return {**record, "traceSha256": digest(trace), "nativeSha256": native,
+            "integration": {str(p.relative_to(REPO)): digest(p) for p in sources}}
 
 
 def validate(version):
     root = root_for(version)
-    python = next((p for p in (root / ".venv/Scripts/python.exe", root / "venv/Scripts/python.exe",
-                              root / "python/python.exe", root / ".venv/bin/python") if p.is_file()), None)
-    if python is None:
-        raise ValueError("Ejecuta setup.cmd primero")
+    validated = HOME / version / "validated.json"
+    validated.unlink(missing_ok=True)
+    verified_files(version)
+    python = candidate_python(version)
     env = candidate_env(version)
     commands = [
         [str(python), str(REPO / "scripts/build-openvgc-sparring-trace.py")],
         [str(python), str(REPO / "scripts/openvgc-rewind-smoke.py")],
         [str(python), str(REPO / "battle_lab/openvgc_sparring_policy.py"), "--smoke"],
+        [str(python), str(REPO / "battle_lab/openvgc_sparring_search_smoke.py")],
     ]
     for i, command in enumerate(commands, 1):
         print(f"[{i}/{len(commands)}] {Path(command[1]).name}", flush=True)
@@ -180,6 +208,20 @@ def validate(version):
     identity = candidate_identity(version)
     atomic_json(HOME / version / "validated.json", identity)
     print("Smokes locales aprobados. Falta comprobar Fast/Search, BO3, replays y benchmark en la aplicación.", flush=True)
+
+
+def require_validated(version):
+    validated = json.loads((HOME / version / "validated.json").read_text(encoding="utf-8"))
+    if validated != candidate_identity(version):
+        raise ValueError("La validación no corresponde a los archivos actuales")
+
+
+def run_candidate(version, command):
+    if not command:
+        raise ValueError("Indica el comando habitual de Battle Lab después de --")
+    require_stopped()
+    require_validated(version)
+    subprocess.run(command, cwd=REPO, env=candidate_env(version), check=True)
 
 
 def require_stopped():
@@ -194,19 +236,25 @@ def activate(version):
     state = read_state()
     if version == state["active"]:
         return
-    validated = json.loads((HOME / version / "validated.json").read_text(encoding="utf-8"))
-    if validated != candidate_identity(version):
-        raise ValueError("La validación no corresponde a los archivos actuales")
-    atomic_json(STATE, {"active": version, "previous": state["active"]})
+    require_validated(version)
+    current_root = selected()[2].resolve()
+    atomic_json(STATE, {"active": version, "root": str(root_for(version).resolve()),
+                        "previous": state["active"], "previousRoot": str(current_root)})
 
 
 def rollback():
     require_stopped()
     state = read_state()
     previous = state.get("previous")
-    if not previous or not root_for(previous).is_dir():
+    if not previous:
         raise ValueError("No hay instalación previa disponible")
-    atomic_json(STATE, {"active": previous, "previous": state["active"]})
+    prior_root = Path(state.get("previousRoot") or root_for(previous))
+    if not prior_root.is_dir():
+        raise ValueError("No hay instalación previa disponible")
+    if previous != catalog()["default"]:
+        require_validated(previous)
+    atomic_json(STATE, {"active": previous, "root": str(prior_root), "previous": state["active"],
+                        "previousRoot": str(selected()[2].resolve())})
 
 
 def main():
@@ -215,12 +263,15 @@ def main():
     sub.add_parser("status")
     sub.add_parser("check")
     sub.add_parser("rollback")
+    run = sub.add_parser("run-candidate")
+    run.add_argument("version", choices=list(catalog()["releases"]))
+    run.add_argument("launcher", nargs=argparse.REMAINDER)
     for action in ("prepare", "validate", "activate"):
         p = sub.add_parser(action)
         p.add_argument("version", choices=list(catalog()["releases"]))
         if action == "activate":
-            p.add_argument("--accept-local-smokes", action="store_true", required=True,
-                           help="Promoción explícita para pruebas de integración; no certifica benchmark")
+            p.add_argument("--confirm-integration", action="store_true", required=True,
+                           help="Confirma pruebas reales de aplicación y benchmark antes de promover")
     args = parser.parse_args()
     if args.command == "status":
         version, spec, root = selected()
@@ -230,6 +281,8 @@ def main():
         print(json.dumps(check_latest(), indent=2))
     elif args.command == "rollback":
         rollback()
+    elif args.command == "run-candidate":
+        run_candidate(args.version, args.launcher[1:] if args.launcher[:1] == ["--"] else args.launcher)
     else:
         globals()[args.command](args.version)
 
