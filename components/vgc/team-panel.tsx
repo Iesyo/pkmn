@@ -37,7 +37,7 @@ const accentStyles = {
   },
 } as const;
 
-function SummaryMetric({ icon: Icon, label, value, detail, className }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string; detail: string; className: string }) {
+export function SummaryMetric({ icon: Icon, label, value, detail, className }: { icon: React.ComponentType<{ className?: string }>; label: string; value: string; detail: string; className: string }) {
   return (
     <div className={cn("rounded-xl border p-3", className)}>
       <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500"><Icon className="size-3" />{label}</div>
