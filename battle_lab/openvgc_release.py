@@ -1,0 +1,238 @@
+"""Pinned OpenVGC releases. No automatic activation or upstream code execution on check."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+
+REPO = Path(__file__).resolve().parents[1]
+MANIFEST = Path(__file__).with_name("openvgc_releases.json")
+HOME = REPO / ".battle-lab-runtime" / "openvgc"
+STATE = HOME / "active.json"
+UPSTREAM = "https://github.com/HibikiDev/openVGCengine"
+API = "https://api.github.com/repos/HibikiDev/openVGCengine/releases/latest"
+LEGACY_ROOT = Path(r"D:\Descargas\openVGCengine-0.3.0-20261206-dcbae72-win64\openVGCengine")
+
+
+def catalog():
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+
+
+def read_state():
+    if not STATE.exists():
+        return {"active": catalog()["default"], "previous": None}
+    return json.loads(STATE.read_text(encoding="utf-8"))
+
+
+def release(version):
+    return catalog()["releases"][version]
+
+
+def root_for(version):
+    return LEGACY_ROOT if version == catalog()["default"] else HOME / version / "openVGCengine"
+
+
+def selected():
+    # Explicit version is used by candidate validation and inherited workers.
+    version = os.environ.get("OPENVGCENGINE_VERSION") or read_state()["active"]
+    spec = release(version)
+    root = Path(os.environ.get("OPENVGCENGINE_ROOT") or root_for(version)).expanduser()
+    return version, spec, root
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def atomic_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def check_latest(active=None):
+    active = active or selected()[0]
+    req = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json", "User-Agent": "LikeNoOneEverWas"})
+    with urllib.request.urlopen(req, timeout=10) as response:
+        data = json.load(response)
+    tag = data.get("tag_name", "")
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or data.get("draft") or data.get("prerelease"):
+        raise ValueError("Release upstream no reconocida")
+    version = tag[1:]
+    return {"active": active, "checkpoint": release(active)["checkpoint"],
+            "latest": version, "available": tuple(map(int, version.split("."))) > tuple(map(int, active.split("."))),
+            "supported": version in catalog()["releases"], "url": UPSTREAM + "/releases/tag/" + tag}
+
+
+def extract_safe(archive, target):
+    # Never extract over an existing installation; reject traversal, symlinks,
+    # Windows alternate data streams and ambiguous path aliases.
+    with zipfile.ZipFile(archive) as z:
+        seen = set()
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/")
+            parts = name.rstrip("/").split("/")
+            if (not parts or any(p in ("", ".", "..") or ":" in p or p.endswith((" ", ".")) for p in parts)
+                    or stat.S_ISLNK(info.external_attr >> 16)):
+                raise ValueError("Ruta no permitida en ZIP: " + name)
+            key = "/".join(parts).casefold()
+            if key in seen:
+                raise ValueError("Ruta duplicada en ZIP: " + name)
+            seen.add(key)
+        z.extractall(target)
+
+
+def prepare(version):
+    if os.name != "nt":
+        raise ValueError("Este manifiesto prepara paquetes Windows x64")
+    spec = release(version)
+    if not spec.get("asset"):
+        raise ValueError("No hay paquete de instalación fijado para esa versión")
+    HOME.mkdir(parents=True, exist_ok=True)
+    destination = HOME / version
+    if destination.exists():
+        raise ValueError("La versión ya existe; se conserva sin sobrescribir")
+    with tempfile.TemporaryDirectory(dir=HOME, prefix="download-") as temp:
+        temp = Path(temp)
+        archive = temp / "release.zip"
+        req = urllib.request.Request(UPSTREAM + "/releases/download/v" + version + "/" + spec["asset"],
+                                     headers={"User-Agent": "LikeNoOneEverWas"})
+        print("Descargando release " + version, flush=True)
+        with urllib.request.urlopen(req, timeout=60) as response, archive.open("wb") as f:
+            shutil.copyfileobj(response, f, length=1024 * 1024)
+        if digest(archive) != spec["sha256"]:
+            raise ValueError("SHA256 del ZIP no coincide")
+        unpack = temp / "unpack"
+        unpack.mkdir()
+        extract_safe(archive, unpack)
+        root = unpack / "openVGCengine"
+        if not (root / "models" / spec["checkpoint"]).is_file() or not (root / "setup.cmd").is_file():
+            raise ValueError("Estructura de release inesperada")
+        # Record the actual weights and pins from the verified official archive.
+        files = ["models/" + spec["checkpoint"], "models/reply_policy.pt", "models/preview_head.pt", "suite/pins.json"]
+        atomic_json(unpack / "verified.json", {"version": version, "zipSha256": spec["sha256"],
+                     "files": {name: digest(root / name) for name in files}})
+        archive.rename(unpack / "release.zip")
+        unpack.rename(destination)
+    print("Preparada sin activar: " + str(root_for(version)), flush=True)
+    print("Ejecuta setup.cmd dentro de esa carpeta antes de validar.", flush=True)
+
+
+def candidate_env(version):
+    env = dict(os.environ)
+    env.update(OPENVGCENGINE_VERSION=version, OPENVGCENGINE_ROOT=str(root_for(version)))
+    env.pop("OPENVGCENGINE_PYTHON", None)
+    return env
+
+
+def candidate_identity(version):
+    directory = HOME / version
+    root = root_for(version)
+    record = json.loads((directory / "verified.json").read_text(encoding="utf-8"))
+    spec = release(version)
+    if record["version"] != version or record["zipSha256"] != spec["sha256"]:
+        raise ValueError("Registro de descarga incompatible")
+    for name, expected in record["files"].items():
+        if digest(root / name) != expected:
+            raise ValueError("Archivo modificado: " + name)
+    trace = root / "sparring-trace" / ("vgc_engine.pyd" if os.name == "nt" else "vgc_engine.so")
+    return {**record, "traceSha256": digest(trace)}
+
+
+def validate(version):
+    root = root_for(version)
+    python = next((p for p in (root / ".venv/Scripts/python.exe", root / "venv/Scripts/python.exe",
+                              root / "python/python.exe", root / ".venv/bin/python") if p.is_file()), None)
+    if python is None:
+        raise ValueError("Ejecuta setup.cmd primero")
+    env = candidate_env(version)
+    commands = [
+        [str(python), str(REPO / "scripts/build-openvgc-sparring-trace.py")],
+        [str(python), str(REPO / "scripts/openvgc-rewind-smoke.py")],
+        [str(python), str(REPO / "battle_lab/openvgc_sparring_policy.py"), "--smoke"],
+    ]
+    for i, command in enumerate(commands, 1):
+        print(f"[{i}/{len(commands)}] {Path(command[1]).name}", flush=True)
+        subprocess.run(command, env=env, cwd=root, check=True)
+    identity = candidate_identity(version)
+    atomic_json(HOME / version / "validated.json", identity)
+    print("Smokes locales aprobados. Falta comprobar Fast/Search, BO3, replays y benchmark en la aplicación.", flush=True)
+
+
+def require_stopped():
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        if s.connect_ex(("127.0.0.1", 8765)) == 0:
+            raise ValueError("Detén Battle Lab antes de cambiar la versión activa")
+
+
+def activate(version):
+    require_stopped()
+    state = read_state()
+    if version == state["active"]:
+        return
+    validated = json.loads((HOME / version / "validated.json").read_text(encoding="utf-8"))
+    if validated != candidate_identity(version):
+        raise ValueError("La validación no corresponde a los archivos actuales")
+    atomic_json(STATE, {"active": version, "previous": state["active"]})
+
+
+def rollback():
+    require_stopped()
+    state = read_state()
+    previous = state.get("previous")
+    if not previous or not root_for(previous).is_dir():
+        raise ValueError("No hay instalación previa disponible")
+    atomic_json(STATE, {"active": previous, "previous": state["active"]})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("status")
+    sub.add_parser("check")
+    sub.add_parser("rollback")
+    for action in ("prepare", "validate", "activate"):
+        p = sub.add_parser(action)
+        p.add_argument("version", choices=list(catalog()["releases"]))
+        if action == "activate":
+            p.add_argument("--accept-local-smokes", action="store_true", required=True,
+                           help="Promoción explícita para pruebas de integración; no certifica benchmark")
+    args = parser.parse_args()
+    if args.command == "status":
+        version, spec, root = selected()
+        print(json.dumps({"active": version, "checkpoint": spec["checkpoint"], "root": str(root),
+                          "previous": read_state().get("previous")}, indent=2))
+    elif args.command == "check":
+        print(json.dumps(check_latest(), indent=2))
+    elif args.command == "rollback":
+        rollback()
+    else:
+        globals()[args.command](args.version)
+
+
+if __name__ == "__main__":
+    main()
