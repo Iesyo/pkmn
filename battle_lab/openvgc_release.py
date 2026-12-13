@@ -7,11 +7,9 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import socket
 import stat
 import subprocess
-import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -222,6 +220,25 @@ def require_validated(version):
         raise ValueError("La validación no corresponde a los archivos actuales")
 
 
+def benchmark(version, games, teams=None):
+    require_stopped()
+    require_validated(version)
+    current, spec, root = selected()
+    if current == version:
+        raise ValueError("Ejecuta el benchmark antes de activar el candidato")
+    baseline = (root / "models" / spec["checkpoint"]).resolve()
+    if not baseline.is_file():
+        raise ValueError("No se encontró el checkpoint estable: " + str(baseline))
+    output = HOME / version / "benchmark.json"
+    output.unlink(missing_ok=True)
+    command = [str(candidate_python(version)), str(REPO / "battle_lab/openvgc_release_benchmark.py"),
+               "--baseline", str(baseline), "--out", str(output), "--games", str(games),
+               "--identity", digest(HOME / version / "validated.json")]
+    if teams:
+        command.extend(["--teams", str(Path(teams).resolve())])
+    subprocess.run(command, cwd=root_for(version), env=candidate_env(version), check=True)
+
+
 def run_candidate(version, command):
     if not command:
         raise ValueError("Indica el comando habitual de Battle Lab después de --")
@@ -246,6 +263,14 @@ def activate(version):
     if os.environ.get("OPENVGCENGINE_VERSION") or os.environ.get("OPENVGCENGINE_ROOT") or os.environ.get("OPENVGCENGINE_PYTHON"):
         raise ValueError("Quita las variables OPENVGCENGINE_* de esta terminal antes de activar")
     current_root = selected()[2].resolve()
+    baseline = current_root / "models" / release(state["active"])["checkpoint"]
+    if not baseline.is_file():
+        raise ValueError("No se encontró el baseline para rollback")
+    report = json.loads((HOME / version / "benchmark.json").read_text(encoding="utf-8"))
+    if (report["validatedIdentitySha256"] != digest(HOME / version / "validated.json")
+            or report["baselineSha256"] != digest(baseline) or report["candidateVersion"] != version
+            or report["games"] < 4 or sum(report["counts"].values()) != report["games"]):
+        raise ValueError("El benchmark no corresponde a las versiones actuales")
     atomic_json(STATE, {"active": version, "root": str(root_for(version).resolve()),
                         "previous": state["active"], "previousRoot": str(current_root)})
 
@@ -273,6 +298,10 @@ def main():
     sub.add_parser("status")
     sub.add_parser("check")
     sub.add_parser("rollback")
+    bench = sub.add_parser("benchmark")
+    bench.add_argument("version", choices=list(catalog()["releases"]))
+    bench.add_argument("--games", type=int, default=32)
+    bench.add_argument("--teams", type=Path)
     run = sub.add_parser("run-candidate")
     run.add_argument("version", choices=list(catalog()["releases"]))
     run.add_argument("launcher", nargs=argparse.REMAINDER)
@@ -291,6 +320,8 @@ def main():
         print(json.dumps(check_latest(), indent=2))
     elif args.command == "rollback":
         rollback()
+    elif args.command == "benchmark":
+        benchmark(args.version, args.games, args.teams)
     elif args.command == "run-candidate":
         run_candidate(args.version, args.launcher[1:] if args.launcher[:1] == ["--"] else args.launcher)
     else:
