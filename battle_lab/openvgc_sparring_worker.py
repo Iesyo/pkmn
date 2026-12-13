@@ -54,9 +54,11 @@ def run(folder):
     from openvgc_sparring_policy import FastPolicy
     from openvgc_sparring_session import Session, StaleRevision
     from openvgc_sparring_history import HistoryStore, completed_record
+    from openvgc_sparring_series import SparringSeries
 
     state_file = folder / "state.json"
     request = retry_locked(lambda: read_json(folder / "request.json"))
+    series = SparringSeries(request.get("matchFormat", "bo1"))
     next_command = 0
     session = None
     next_revision = 0
@@ -84,6 +86,10 @@ def run(folder):
             return
         try:
             record = completed_record(session, request, game_id, bot.checkpoint, evaluations)
+            if series.mode == "bo3":
+                score = series.view(position["status"])
+                record.update(series_id=series.id, game_number=series.game, match_format=series.mode,
+                              series_score={"human": score["humanWins"], "rival": score["rivalWins"]})
             history.save(json_safe(record))
             saved_node = position["node"]
             archive_id, archive_error = game_id, None
@@ -93,8 +99,12 @@ def run(folder):
             archive_error = "No se pudo guardar la partida en el historial local."
 
     def publish(phase, **fields):
+        position = fields.get("battle")
+        if position is None and session is not None:
+            position = session.player_request()
+        score = series.view(position["status"] if position is not None else None)
         retry_locked(lambda: write_json(state_file, {"phase": phase, "engine": "openVGCengine",
-                                "version": VERSION, "format": FORMAT, **fields}))
+                                "version": VERSION, "format": FORMAT, "series": score, **fields}))
 
     try:
         publish("running", stage="loading", message="Cargando modelo Fast")
@@ -147,10 +157,30 @@ def run(folder):
                     evaluation = None
                     session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring),
                                       initial_revision=next_revision, assisted=restarted or preview_hint is not None)
+                elif op == "next_game":
+                    position = session.player_request()
+                    if command.get("revision") != position["revision"]:
+                        raise StaleRevision("stale next game request")
+                    if not series.view(position["status"])["canContinue"]:
+                        raise ValueError("La serie no admite otra partida.")
+                    # Choose before committing the score; if inference fails, keep current game.
+                    new_bring = bot.choose_bring(rival, team)
+                    series.advance(position["status"])
+                    rival_bring = new_bring
+                    next_revision = position["revision"] + 1
+                    session = None
+                    restarted = False
+                    hint = preview_hint = evaluation = None
+                    evaluations = {}
+                    archive_id = archive_error = saved_node = None
+                    game_id = None
                 elif op == "preview":
-                    revision = session.player_request()["revision"]
+                    position = session.player_request()
+                    revision = position["revision"]
                     if command.get("revision") != revision:
                         raise StaleRevision("stale preview request")
+                    if series.mode == "bo3" and position["status"] in (0, 1, 2):
+                        raise ValueError("Usa Siguiente partida para continuar la serie.")
                     archive_error = None
                     next_revision = revision + 1
                     restarted = True

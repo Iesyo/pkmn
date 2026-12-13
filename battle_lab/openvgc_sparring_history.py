@@ -99,6 +99,8 @@ class HistoryStore:
             sheets = r.get("visible_sheets", {})
             result.append({**{k:r[k] for k in ("id","played_at","rival_label","result","turns","assisted")},
                            "team_version_label":r.get("team_version_label",""), "is_draft":draft, "draft_inferred":inferred,
+                           "series_id":r.get("series_id"), "game_number":r.get("game_number"),
+                           "match_format":r.get("match_format","bo1"), "series_score":r.get("series_score"),
                            "own_species":[m["species"] for m in sheets.get("p1", [])],
                            "rival_species":[m["species"] for m in sheets.get("p2", [])]})
         return result

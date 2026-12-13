@@ -28,6 +28,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         teamName: str = Field(default="", max_length=160)
         teamVersionLabel: str = Field(default="", max_length=80)
         rivalLabel: str = Field(default="", max_length=160)
+        matchFormat: Literal["bo1", "bo3"] = "bo1"
 
     class SavedVersion(BaseModel):
         id: str = Field(min_length=1, max_length=160)
@@ -78,7 +79,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         return {"deleted": True, "id": game_id}
 
     class Command(BaseModel):
-        op: Literal["start", "advance", "undo", "rewind", "preview", "preview_hint", "hint", "save", "close"]
+        op: Literal["start", "advance", "undo", "rewind", "preview", "preview_hint", "hint", "save", "next_game", "close"]
         revision: StrictInt | None = None
         node: StrictInt | None = None
         bring: list[StrictInt] | None = Field(default=None, max_length=4)
@@ -156,6 +157,10 @@ def install_sparring_routes(app, service, snapshot, jobs):
             elif stage == "battle":
                 if request.op in ("start", "preview_hint") or request.revision != state.get("battle", {}).get("revision"):
                     raise HTTPException(409, "Actualiza la posición de combate.")
+                if request.op == "next_game" and not state.get("series", {}).get("canContinue"):
+                    raise HTTPException(409, "La serie no admite otra partida.")
+                if request.op == "preview" and state.get("series", {}).get("mode") == "bo3" and state.get("battle", {}).get("status") in (0,1,2):
+                    raise HTTPException(409, "Usa Siguiente partida para continuar la serie.")
                 if request.op == "save" and state.get("battle", {}).get("status") not in (0,1,2):
                     raise HTTPException(409, "Solo puedes guardar una partida terminada.")
                 if request.op == "hint" and not state.get("battle", {}).get("human_to_move"):
