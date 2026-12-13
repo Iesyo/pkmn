@@ -4,14 +4,16 @@
     "0.3.0": {
       "checkpoint": "ckpt_61000.pt",
       "traceTag": "v0.3.0",
-      "obsVersion": 6
+      "obsVersion": 6,
+      "traceCommit": "e5fda558fa7b095ddced72dd5f189febfd57de37"
     },
     "0.3.2": {
       "checkpoint": "ckpt_75000.pt",
       "traceTag": "v0.3.2",
       "obsVersion": 6,
       "asset": "openVGCengine-0.3.2-20261212-f704d5d-win64.zip",
-      "sha256": "d6300868323c5d613a73d4f8e2867aa2b0a97c66915b92be2c01df2a5848c4b2"
+      "sha256": "d6300868323c5d613a73d4f8e2867aa2b0a97c66915b92be2c01df2a5848c4b2",
+      "traceCommit": "63b7cf5851888f550e06d5fb63c4f15185357b14"
     }
   }
 }
