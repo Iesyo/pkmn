@@ -119,8 +119,9 @@ class OpeningSearch:
     def __init__(self, bot):
         self.bot = bot
         self._spread_cache = {}
+        self._reply_policy = None
 
-    def compare(self, req, own_team, own_bring, played):
+    def compare(self, req, own_team, own_bring, played, *, rival_choice=False):
         import numpy as np
         from vgc_trainer.search import OneStepSearch, guessed_spreads, STATS
         from vgc_trainer.showdown.live_search import RootEnv, spread_source
@@ -151,6 +152,13 @@ class OpeningSearch:
         rival = deepcopy(self._spread_cache[key])
         candidates = None
         values = []
+        if rival_choice:
+            from vgc_suite.core.bundle import live_arm, live_searcher, path
+            from vgc_trainer.model import load_policy
+            arm = live_arm("validate")
+            if self._reply_policy is None:
+                weights = self.bot.torch.load(path("reply_policy"), map_location=self.bot.dev, weights_only=True)
+                self._reply_policy = load_policy(weights, self.bot.dev).eval()
         rejected = Counter()
         for n, foe_bring in enumerate(worlds):
             env = RootEnv([deepcopy(own_team), deepcopy(rival)], FORMAT)
@@ -185,10 +193,14 @@ class OpeningSearch:
             if ms[0][0] != req["actions"] or ms[4][0] != req["gimmick"] or ms[3][0] != req["min_switches"]:
                 rejected["human legal masks"] += 1
                 continue
-            search = OneStepSearch(self.bot.net, env, self.bot.dev, k=K, m=M,
-                                   samples=SAMPLES, seeds=SEEDS, seed=98113+n,
-                                   replies="self", score="value", crn=True, finish_switch=False,
-                                   greedy_column=False, cand_temp=1.5)
+            search = (live_searcher(self.bot.net, env, self.bot.dev, 98113+n,
+                                    self._reply_policy, arm=arm)
+                      if rival_choice else
+                      OneStepSearch(self.bot.net, env, self.bot.dev, k=K, m=M,
+                                    samples=SAMPLES, seeds=SEEDS, seed=98113+n,
+                                    replies="self", score="value", crn=True, finish_switch=False,
+                                    greedy_column=False, cand_temp=1.5))
+            width = search.k
             with self.bot.torch.inference_mode():
                 if candidates is None:
                     c, prior = search._candidates(0, np.array([0]))
@@ -197,7 +209,7 @@ class OpeningSearch:
                         k = action_key(row)
                         if k not in keys and legal(req, k):
                             keys.append(k)
-                        if len(keys) == K:
+                        if len(keys) == width:
                             break
                     if len(keys) < 2:
                         print("Sparring Search: fewer than two legal candidates", flush=True)
@@ -205,8 +217,8 @@ class OpeningSearch:
                     candidates = keys
                 # Identical candidate set in each compatible world, padding is
                 # discarded from the report. Search uses common random seeds.
-                padded = candidates + [candidates[0]] * (K-len(candidates))
-                search.forced = (np.array([padded], np.int32), np.zeros((1,K),np.float32))
+                padded = candidates + [candidates[0]] * (width-len(candidates))
+                search.forced = (np.array([padded], np.int32), np.zeros((1,width),np.float32))
                 _, q, _ = search.evaluate(0, np.array([0]))
                 errors = search.scratch.errors()
                 if errors:
@@ -217,4 +229,63 @@ class OpeningSearch:
         if len(values) != len(worlds) or candidates is None:
             print(f"Sparring Search: compatible worlds {len(values)}/{len(worlds)}; rejected={dict(rejected)}", flush=True)
             return None
+        if rival_choice:
+            vals = np.asarray(values, dtype=float)
+            if not np.isfinite(vals).all():
+                return None
+            index = int(np.argmax(vals.mean(axis=0)))
+            return {"actions": [list(a) for a in candidates[index]], "worlds": len(worlds),
+                    "arm": arm["name"], "elapsedMs": round((perf_counter()-started)*1000, 1)}
         return summarize(req, candidates, values, played, elapsed_ms=(perf_counter()-started)*1000)
+
+
+def rival_opening_request(pool, side, own_sheet, foe_sheet):
+    """Rival perspective allowlist; never pass actual opponent bring or SP."""
+    from openvgc_sparring_session import masks, own_view
+    from openvgc_sparring_view import public_active
+    import numpy as np
+    import vgc_engine as ve
+    state = pool.inspect(0)
+    if state["turn"] != 0 or state["pending"] != "turn":
+        return None
+    ms = masks(pool)
+    if not ms[2][side] or ms[3][side] != 0:
+        return None
+    obs = np.zeros((1, ve.FIELD_FEATURES), np.float32)
+    ids = np.zeros((1, ve.MON_TOKENS, ve.MON_IDS), np.int32)
+    features = np.zeros((1, ve.MON_TOKENS, ve.MON_FEATURES), np.float32)
+    history = np.zeros((1, ve.HISTORY_LEN, ve.EVENT_FIELDS), np.int32)
+    pool.observe(side, obs, ids, features, history)
+    names = {int(ve.lookup("species", m["species"])): m["species"] for m in foe_sheet}
+    return {"node":0, "turn":0, "pending":"turn", "human_to_move":True,
+            "own":own_view(state, side), "field":{f:state["field"].get(f) for f in FIELDS},
+            "opponent":{"active":public_active(ids[0], features[0], names),
+                        "preview":[m["species"] for m in foe_sheet]},
+            "visible_sheets":{"p1":deepcopy(own_sheet), "p2":deepcopy(foe_sheet)},
+            "actions":ms[0][side], "gimmick":ms[4][side], "min_switches":ms[3][side]}
+
+
+def bind_rival_opening(reviewer, fast, own_team, own_bring, foe_sheet, on_decision):
+    """Search independent guessed worlds, fall back outside supported opening."""
+    from openvgc_sparring_policy import public_sheet
+    import traceback
+    own_team, own_bring = deepcopy(own_team), list(own_bring)
+    own_sheet, foe_sheet = public_sheet(own_team), public_sheet(foe_sheet)
+
+    def policy(pool, side):
+        played = fast(pool, side)
+        req = None
+        try:
+            req = rival_opening_request(pool, side, own_sheet, foe_sheet)
+            if req is not None:
+                result = reviewer.compare(req, own_team, own_bring, played, rival_choice=True)
+                if result is not None and legal(req, result["actions"]):
+                    on_decision({"source":"Search", "worlds":result["worlds"],
+                                 "arm":result["arm"], "elapsedMs":result["elapsedMs"]})
+                    return result["actions"]
+        except Exception:
+            traceback.print_exc()
+        on_decision({"source":"Fast", "reason":"opening_unavailable" if req is not None else "outside_opening"})
+        return played
+
+    return policy
