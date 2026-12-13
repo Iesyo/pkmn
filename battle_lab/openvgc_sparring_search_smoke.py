@@ -9,7 +9,9 @@ from time import perf_counter
 
 from openvgc_sparring_policy import FastPolicy
 from openvgc_sparring_session import Session, capture, require_same
-from openvgc_sparring_search import OpeningSearch, legal
+from openvgc_sparring_search import OpeningSearch, legal, rival_opening_request, bind_rival_opening
+from openvgc_sparring_policy import public_sheet
+from openvgc_audit import VERSION
 
 
 def main():
@@ -46,6 +48,36 @@ def main():
     assert results[0] == results[1], "private spread/bring changed public analysis"
     assert bot.calls == calls and bot.torch.equal(state, bot.gen.get_state()), "review consumed rival RNG"
     print(f"PASS: public-only Search, same output across hidden variants; {(perf_counter()-start):.2f}s", flush=True)
+
+
+    if VERSION == "0.3.2":
+        # Rival is p2 exactly as in live worker. Change the human's hidden
+        # reserves and SP while keeping both public opening views identical.
+        reversed_sessions = []
+        for foe, foe_bring in zip(variants, ([0,2,1,3],[0,2,4,5])):
+            actual_teams = [foe, team]
+            brings = [foe_bring, own_bring]
+            reversed_sessions.append(Session(actual_teams, brings, 4242,
+                                             lambda pool, side: chosen))
+        outputs, requests = [], []
+        for session, foe in zip(reversed_sessions, variants):
+            pool = session._restore(0)
+            request = rival_opening_request(pool, 1, public_sheet(team), public_sheet(foe))
+            assert request is not None and legal(request, chosen)
+            requests.append(request)
+            decisions = []
+            policy = bind_rival_opening(reviewer, lambda p,s: chosen, team, own_bring, foe, decisions.append)
+            actions = policy(pool, 1)
+            assert legal(request, actions)
+            assert decisions and decisions[0]["source"] == "Search", "rival Search must actually run"
+            assert decisions[0]["worlds"] == 6
+            require_same(capture(pool), session._nodes[0].state, "rival Search changed live position")
+            outputs.append(actions)
+            print("PASS: p2 rival Search", decisions[0], flush=True)
+        assert requests[0] == requests[1], "private human variants changed rival projection"
+        assert outputs[0] == outputs[1], "private human variants changed Search decision"
+        assert bot.calls == calls and bot.torch.equal(state, bot.gen.get_state()), "Search consumed Fast RNG"
+        print("PASS: actual p2 Search invariant to hidden human SP/reserves", flush=True)
 
 
 if __name__ == "__main__":
