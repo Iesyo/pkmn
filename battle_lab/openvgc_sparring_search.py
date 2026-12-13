@@ -107,6 +107,14 @@ def summarize(req, candidates, values, played, *, elapsed_ms):
             "elapsed_ms":round(elapsed_ms, 1)}
 
 
+def reset_opening_world(env, own_bring, foe_bring, seed=48131):
+    """RootEnv exposes a list; PyO3 reset requires a tuple per team pair."""
+    pair = tuple(env.team_ids)
+    if len(pair) != 2:
+        raise ValueError("Opening Search requires exactly two registered teams")
+    env.pool.reset([0], [pair], [[list(own_bring), list(foe_bring)]], [seed])
+
+
 class OpeningSearch:
     def __init__(self, bot):
         self.bot = bot
@@ -146,7 +154,7 @@ class OpeningSearch:
         rejected = Counter()
         for n, foe_bring in enumerate(worlds):
             env = RootEnv([deepcopy(own_team), deepcopy(rival)], FORMAT)
-            env.pool.reset([0], [env.team_ids], [[list(own_bring), foe_bring]], [48131])
+            reset_opening_world(env, own_bring, foe_bring)
             env.pool.set_open_sheets([0], True)
             env.bring[0] = np.array([own_bring, foe_bring])
             for side in (0,1):
