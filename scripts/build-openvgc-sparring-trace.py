@@ -162,6 +162,9 @@ def main():
         src = Path(temp) / "source"
         subprocess.run(["git", "clone", "--depth", "1", "--branch", RELEASE["traceTag"],
                         "https://github.com/HibikiDev/openVGCengine.git", str(src)], check=True)
+        source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=src, text=True).strip()
+        if source_commit != RELEASE["traceCommit"]:
+            raise RuntimeError("OpenVGC source tag no longer matches the reviewed commit")
         print("[2/4] Apply isolated action-boundary trace", flush=True)
         patch(src)
         print("[3/4] Compile native Python extension (cargo reports progress)", flush=True)
