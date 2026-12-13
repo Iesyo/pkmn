@@ -131,13 +131,18 @@ class HistoryStore:
 
 def completed_record(session, metadata, game_id, checkpoint, evaluations):
     """Export only the committed ancestry and its associated model observations."""
+    if __package__:
+        from .openvgc_release import selected
+    else:
+        from openvgc_release import selected
+    version = selected()[0]
     replay = session.export_public_replay(evaluations)
     final = replay["positions"][-1]
     if final["status"] not in (0,1,2):
         raise ValueError("Battle is not completed")
     return {
         "schema": SCHEMA, "source":"sparring", "id":game_id,
-        "engine":"openVGCengine", "engine_version":"0.3.0",
+        "engine":"openVGCengine", "engine_version":version,
         "format":"gen9championsvgc2026regmd", "checkpoint":checkpoint,
         "team_id":metadata.get("teamId") or None, "is_draft":metadata.get("isDraft"),
         "team_version_id":metadata["teamVersionId"], "team_name":metadata.get("teamName",""),
