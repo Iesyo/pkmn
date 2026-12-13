@@ -49,7 +49,7 @@ class FastPolicy:
         from vgc_trainer.showdown.agent import sheet_tokens
 
         if __version__ != VERSION or CURRENT != FORMAT:
-            raise RuntimeError("Sparring requires OpenVGC v0.3.0 native M-D")
+            raise RuntimeError(f"Sparring requires OpenVGC v{VERSION} native M-D")
         checkpoint = newest_checkpoint().resolve()
         if checkpoint != (root / "models" / CHECKPOINT).resolve():
             raise RuntimeError("Unexpected OpenVGC checkpoint")
