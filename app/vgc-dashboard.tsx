@@ -450,7 +450,7 @@ export function VgcDashboard() {
         {globalRefresh.tournaments || globalRefresh.busy || globalRefresh.results.length ? <div role="status" aria-live="polite" aria-label="Detalle de actualización de bases" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 border-t border-white/5 px-4 py-1.5 text-[10px] text-slate-400">
           {globalRefresh.tournaments ? <Badge variant="outline" title={globalRefresh.tournaments.detail} className={globalRefresh.tournaments.stale ? "border-amber-300/20 bg-amber-300/8 text-amber-200" : "border-white/10 text-slate-400"}>Torneos · {globalRefresh.tournaments.stale ? "Caché de respaldo" : "Disponible"}</Badge> : null}
           {globalRefresh.busy ? <span className="text-cyan-200">Actualizando {globalRefresh.stage}…</span> : globalRefresh.results.length ? <span>{globalRefresh.results.every(result => result.ok) ? "Bases revisadas" : "Actualización parcial"}</span> : null}
-          {globalRefresh.results.filter(result => result.source !== "Showdown" || !result.ok).map(result => <span key={result.source} title={result.detail} className={result.ok ? "text-emerald-300" : "text-amber-300"}>{result.ok ? "✓" : "!"} {result.source}{!result.ok ? ": " + result.detail : ""}</span>)}
+          {globalRefresh.results.filter(result => result.source !== "Showdown" || !result.ok).map(result => <span key={result.source} title={result.detail} className={result.ok ? "text-emerald-300" : "text-amber-300"}>{result.ok ? "✓" : "!"} {result.source}{!result.ok || result.source === "OpenVGCengine" ? ": " + result.detail : ""}</span>)}
         </div> : null}
       </header>
 
