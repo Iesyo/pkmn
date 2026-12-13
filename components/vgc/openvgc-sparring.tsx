@@ -39,7 +39,8 @@ type PublicDetail = {slot:string;target:string;actor_species:string;target_speci
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[];details?:PublicDetail[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
-type Job = {archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
+type PreviewHint = {source:"Fast";options:{bring:number[];probability:number}[]};
+type Job = {previewHint?:PreviewHint|null;archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
@@ -456,7 +457,26 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
       </div>
       <p className="text-xs text-slate-300">Selecciona cuatro en orden: dos leads, dos reservas.</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">{job.preview.own.map((m,i)=>{const rank=bring.indexOf(i);return <button key={i} type="button" disabled={blocked} onClick={()=>setBring(b=>b.includes(i)?b.filter(v=>v!==i):b.length<4?[...b,i]:b)} className={"relative rounded-lg border p-2 text-xs "+(rank>=0?"border-cyan-400 bg-cyan-400/10":"border-white/10")}><Sprite species={m.species}/>{m.species}<span className="block text-[10px] text-slate-400">{m.nature||"—"}</span>{rank>=0&&<span className="absolute right-1 top-1 rounded bg-cyan-500 px-1 text-slate-950">{rank+1}</span>}</button>;})}</div>
-      <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={blocked||bring.length!==4} onClick={()=>void command({op:"start",bring})}>Comenzar combate</Button>
+        {!job.previewHint&&<Button variant="outline" disabled={blocked} onClick={()=>void command({op:"preview_hint"})}><Lightbulb className="mr-1 size-4" aria-hidden="true"/>Pista de leads</Button>}
+      </div>
+      {job.previewHint&&<section className="space-y-2 rounded-lg border border-white/10 bg-slate-950/40 p-3" aria-label="Pistas de Team Preview">
+        <div className="flex items-center gap-2"><Lightbulb className="size-4 text-amber-300" aria-hidden="true"/><h3 className="text-sm font-semibold">Pistas de leads · OpenVGC Fast</h3></div>
+        <div className="grid gap-2 lg:grid-cols-3">
+          {job.previewHint.options.map((option,i)=>{
+            const own=job.preview!.own;
+            if(option.bring.length!==4||new Set(option.bring).size!==4||option.bring.some(n=>!Number.isInteger(n)||!own[n])||!Number.isFinite(option.probability))return null;
+            const selected=bring.length===4&&option.bring.every((n,j)=>n===bring[j]);
+            return <button key={i} type="button" disabled={blocked} aria-pressed={selected} onClick={()=>setBring([...option.bring])} className={"min-w-0 rounded-lg border p-2 text-left text-xs "+(selected?"border-cyan-400 bg-cyan-400/10":"border-white/10 hover:border-cyan-400/50")}>
+              <div className="flex flex-wrap items-center justify-between gap-1"><strong>{i===0?"Primera opción":"Alternativa "+i}</strong><span className="text-cyan-200 tabular-nums">{(option.probability*100).toFixed(1)}% preferencia IA</span></div>
+              <div className="mt-1 grid grid-cols-2 gap-2">{[option.bring.slice(0,2),option.bring.slice(2)].map((picks,j)=><div key={j} className="min-w-0"><p className="text-slate-400">{j===0?"Leads":"Reservas"}</p><div className="grid grid-cols-2 gap-1">{picks.map(n=><div key={n} className="min-w-0 text-center"><Sprite species={own[n].species}/><span className="break-words">{own[n].species}</span></div>)}</div></div>)}</div>
+              <span className="mt-1 block text-slate-400">{selected?"Selección aplicada":"Usar selección"}</span>
+            </button>;
+          })}
+        </div>
+        <p className="text-xs text-slate-400">Preferencia del modelo según la hoja abierta rival, no probabilidad de victoria. Sin simulaciones ni revelar su selección real. Consultar marca la partida como asistida.</p>
+      </section>}
     </div>}
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">

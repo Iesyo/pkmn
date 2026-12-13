@@ -87,6 +87,28 @@ class FastPolicy:
             raise RuntimeError("Model returned invalid bring-four")
         return result
 
+    def preview_hint(self, own, foe):
+        """Top three preview-head outcomes; only the opponent's open sheet.
+
+        No true rival selection, private spreads, rollout or rival RNG use.
+        Probabilities are model selection preferences, not win rates.
+        """
+        from vgc_suite.core.preview_advisor import head_view, head_orders
+        from openvgc_preview_matrix import candidate_options
+        token = self.SHEETS_OPEN.set(True)
+        try:
+            visible = public_sheet(foe)
+            probs = head_view(self, own, visible, FORMAT)
+            orders = head_orders(self, own, visible, FORMAT)
+            options = candidate_options(own, orders, probs, None, limit=3)
+        finally:
+            self.SHEETS_OPEN.reset(token)
+        if not options or any(not 0 <= o["probability"] <= 1 for o in options):
+            raise RuntimeError("Invalid preview hint")
+        return {"source": "Fast", "options": [
+            {"bring": o["bring"], "probability": o["probability"]} for o in options
+        ]}
+
     def position_value(self, pool, side, bring):
         """Value head alone; human observation, no search or rival RNG."""
         import math
@@ -190,6 +212,18 @@ def smoke(device):
     bot = FastPolicy(device=device)
     print(f"Loaded {bot.checkpoint} on {bot.dev}; calc={bot.needs_calc}", flush=True)
     rival_bring = bot.choose_bring(team, team)
+    preview_rng = bot.gen.get_state().clone()
+    preview_calls = bot.calls
+    preview_hint = bot.preview_hint(team, team)
+    assert preview_hint == bot.preview_hint(team, public_sheet(team))
+    assert preview_hint["source"] == "Fast" and len(preview_hint["options"]) == 3
+    assert set(preview_hint) == {"source", "options"}
+    assert all(set(o) == {"bring", "probability"} and len(set(o["bring"])) == 4
+               and all(0 <= i < 6 for i in o["bring"]) for o in preview_hint["options"])
+    assert all(a["probability"] >= b["probability"]
+               for a, b in zip(preview_hint["options"], preview_hint["options"][1:]))
+    assert bot.calls == preview_calls and bot.torch.equal(preview_rng, bot.gen.get_state())
+    print("PASS: preview suggestions use public sheet, preserve rival RNG and return valid ranked picks", flush=True)
     teams = [team, team]
     bring = [[0, 1, 2, 3], rival_bring]
     session = Session(teams, bring, 4242, bot.bind(teams, bring))

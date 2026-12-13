@@ -64,7 +64,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         return record
 
     class Command(BaseModel):
-        op: Literal["start", "advance", "undo", "rewind", "preview", "hint", "save", "close"]
+        op: Literal["start", "advance", "undo", "rewind", "preview", "preview_hint", "hint", "save", "close"]
         revision: StrictInt | None = None
         node: StrictInt | None = None
         bring: list[StrictInt] | None = Field(default=None, max_length=4)
@@ -134,10 +134,13 @@ def install_sparring_routes(app, service, snapshot, jobs):
         stage = state.get("stage")
         if request.op != "close":
             if stage == "preview":
-                if request.op != "start" or request.bring is None or len(request.bring) != 4 or len(set(request.bring)) != 4 or any(not 0 <= i < 6 for i in request.bring):
+                if request.op == "preview_hint":
+                    if request.bring is not None or request.revision is not None or request.node is not None or request.actions is not None:
+                        raise HTTPException(422, "La pista no acepta selecciones ni posiciones.")
+                elif request.op != "start" or request.bring is None or len(request.bring) != 4 or len(set(request.bring)) != 4 or any(not 0 <= i < 6 for i in request.bring):
                     raise HTTPException(422, "Selecciona cuatro Pokémon distintos.")
             elif stage == "battle":
-                if request.op == "start" or request.revision != state.get("battle", {}).get("revision"):
+                if request.op in ("start", "preview_hint") or request.revision != state.get("battle", {}).get("revision"):
                     raise HTTPException(409, "Actualiza la posición de combate.")
                 if request.op == "save" and state.get("battle", {}).get("status") not in (0,1,2):
                     raise HTTPException(409, "Solo puedes guardar una partida terminada.")

@@ -62,6 +62,7 @@ def run(folder):
     next_revision = 0
     restarted = False
     hint = None
+    preview_hint = None
     evaluation = None
     evaluations = {}
     game_id = None
@@ -125,7 +126,16 @@ def run(folder):
                 if op == "close":
                     publish("completed", commandId=cid, stage="closed", archiveId=archive_id)
                     return
-                if session is None:
+                if session is None and op == "preview_hint":
+                    if preview_hint is None:
+                        try:
+                            preview_hint = bot.preview_hint(team, rival)
+                        except Exception:
+                            # Optional coaching cannot prevent a normal battle.
+                            traceback.print_exc(file=sys.stderr)
+                            sys.stderr.flush()
+                            error = "No se pudo calcular la pista de leads. Puedes seleccionar manualmente."
+                elif session is None:
                     if op != "start":
                         raise ValueError("Selecciona primero tus cuatro Pokémon.")
                     human_bring = bring_four(command["bring"])
@@ -136,7 +146,7 @@ def run(folder):
                     hint = None
                     evaluation = None
                     session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring),
-                                      initial_revision=next_revision, assisted=restarted)
+                                      initial_revision=next_revision, assisted=restarted or preview_hint is not None)
                 elif op == "preview":
                     revision = session.player_request()["revision"]
                     if command.get("revision") != revision:
@@ -176,7 +186,8 @@ def run(folder):
                 sys.stderr.flush()
                 error = "El motor rechazó la operación; se conserva la posición anterior."
             if session is None:
-                publish("running", stage="preview", preview=preview, commandId=cid, error=error)
+                publish("running", stage="preview", preview=preview, previewHint=preview_hint,
+                        commandId=cid, error=error)
             else:
                 position = session.player_request()
                 if evaluation is None or evaluation["revision"] != position["revision"]:
