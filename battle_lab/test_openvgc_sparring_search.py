@@ -1,8 +1,9 @@
 """Public opening search regression, no native engine or model required."""
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 from copy import deepcopy
-from battle_lab.openvgc_sparring_search import opening_worlds, legal, summarize, action_key, reset_opening_world
+from battle_lab.openvgc_sparring_search import opening_worlds, legal, summarize, action_key, reset_opening_world, bind_rival_opening
 
 
 def fixture():
@@ -80,6 +81,46 @@ class OpeningReviewTest(unittest.TestCase):
     def test_nonfinite_scores_rejected(self):
         with self.assertRaises(ValueError):
             summarize(fixture(),[((0,0),(0,0)),((4,0),(4,0))],[[0,float("nan")]],((0,0),(0,0)),elapsed_ms=0)
+
+
+class RivalOpeningPolicyTest(unittest.TestCase):
+    def run_policy(self, req, result):
+        decisions, calls = [], []
+        fast = [[0,0],[0,0]]
+        sheet = fixture()["visible_sheets"]["p1"]
+        def compare(request, own, bring, played, *, rival_choice):
+            calls.append((request, own, bring, played, rival_choice))
+            return result
+        reviewer = SimpleNamespace(compare=compare)
+        with patch.dict("sys.modules", {"openvgc_sparring_policy":SimpleNamespace(public_sheet=lambda t: [
+                {k:v for k,v in m.items() if k != "evs"} for m in t])}):
+            with patch("battle_lab.openvgc_sparring_search.rival_opening_request", return_value=req):
+                policy = bind_rival_opening(reviewer, lambda pool, side:fast,
+                    sheet, [0,1,2,3], sheet, decisions.append)
+                choice = policy(object(), 1)
+        return choice, decisions, calls
+
+    def test_search_selection_and_metadata(self):
+        choice, decisions, calls = self.run_policy(fixture(), {
+            "actions":[[4,0],[4,0]], "worlds":6, "arm":"S256n", "elapsedMs":200})
+        self.assertEqual(choice, [[4,0],[4,0]])
+        self.assertEqual(decisions, [{"source":"Search", "worlds":6, "arm":"S256n", "elapsedMs":200}])
+        self.assertTrue(calls[0][-1])
+        self.assertEqual(calls[0][2], [0,1,2,3])
+
+    def test_outside_opening_never_searches(self):
+        choice, decisions, calls = self.run_policy(None, None)
+        self.assertEqual(choice, [[0,0],[0,0]])
+        self.assertEqual(decisions, [{"source":"Fast", "reason":"outside_opening"}])
+        self.assertFalse(calls)
+
+    def test_unsupported_or_illegal_search_falls_back(self):
+        for result in (None, {"actions":[[16,0],[16,0]], "worlds":6,
+                              "arm":"S256n", "elapsedMs":200}):
+            choice, decisions, calls = self.run_policy(fixture(), result)
+            self.assertEqual(choice, [[0,0],[0,0]])
+            self.assertEqual(decisions, [{"source":"Fast", "reason":"opening_unavailable"}])
+            self.assertEqual(len(calls), 1)
 
 
 if __name__=="__main__":
