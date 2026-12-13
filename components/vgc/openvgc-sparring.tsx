@@ -43,7 +43,9 @@ type PreviewHint = {source:"Fast"|"Value";options:{bring:number[];probability:nu
 type MatchFormat="bo1"|"bo3";
 type SeriesState={id:string;mode:MatchFormat;game:number;humanWins:number;rivalWins:number;finished:boolean;results:("win"|"loss"|"tie")[];canContinue:boolean};
 type BringMode="head"|"value";
-type Job = {capabilities?:{bringRequested:BringMode;bringPicker:BringMode|null;turnPolicy:string;chaos:string;seriesLeadMemory:boolean};series?:SeriesState;previewHint?:PreviewHint|null;archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
+type TurnMode="fast"|"search_opening";
+type TurnDecision={source:"Search"|"Fast";worlds?:number;arm?:string;elapsedMs?:number;reason?:string};
+type Job = {lastTurnPolicy?:TurnDecision|null;capabilities?:{bringRequested:BringMode;bringPicker:BringMode|null;turnPolicy:string;chaos:string;seriesLeadMemory:boolean};series?:SeriesState;previewHint?:PreviewHint|null;archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
@@ -314,6 +316,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
   const [rival,setRival]=useState("");
   const [matchFormat,setMatchFormat]=useState<MatchFormat>("bo1");
   const [bringMode,setBringMode]=useState<BringMode>("value");
+  const [turnMode,setTurnMode]=useState<TurnMode>("fast");
   const [id,setId]=useState("");
   const [job,setJob]=useState<Job|null>(null);
   const [bring,setBring]=useState<number[]>([]);
@@ -403,7 +406,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
       }
       if(!inspectBattleReadyPaste(paste).ready)throw new Error("El paste rival debe contener seis sets completos.");
       setSearchMessage("Preparando partida…");
-      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamId:group?.id||team.teamId||team.id,isDraft:!group?.versions.some(v=>v.id===team.id&&v.paste.replace(/\r\n?/g,"\n").trim()===team.paste.replace(/\r\n?/g,"\n").trim()),teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label,matchFormat,bringMode});
+      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamId:group?.id||team.teamId||team.id,isDraft:!group?.versions.some(v=>v.id===team.id&&v.paste.replace(/\r\n?/g,"\n").trim()===team.paste.replace(/\r\n?/g,"\n").trim()),teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label,matchFormat,bringMode,turnMode});
       if(nextRotation){rotation.current=nextRotation;try{localStorage.setItem(ROTATION_KEY,JSON.stringify(nextRotation));}catch{/* Keep in-memory rotation if storage is unavailable. */}}
       setRivalLabel(label);
       setBring([]);setActions([null,null]);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);setDisplay(null);setJob(next);setId(next.id);
@@ -447,7 +450,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
   const previousChoice=actions.reduce((last,a,i)=>a&&a[0]!==20&&(currentSlot<0||i<currentSlot)?i:last,-1);
   const currentMon=battle&&currentSlot>=0?battle.own.mons[battle.own.active[currentSlot]]:undefined;
   return <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/50 p-3">
-    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · Fast · {(active?series?.mode??matchFormat:matchFormat).toUpperCase()} · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory key={group?.id||team.teamId||team.id} team={team} group={group} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy||Boolean(pending)||Boolean(job?.pendingCommandId)} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
+    <header className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold text-white">Sparring · OpenVGC</h2><p className="text-xs text-slate-400">M-D · {active?job?.capabilities?.turnPolicy??"Fast":turnMode==="search_opening"?"Search apertura + Fast":"Fast"} · {(active?series?.mode??matchFormat:matchFormat).toUpperCase()} · entrenamiento experimental</p></div><div className="flex flex-wrap gap-2"><SparringHistory key={group?.id||team.teamId||team.id} team={team} group={group} refreshKey={job?.archiveId??""}/>{id&&(active||!job)&&<Button variant="outline" size="sm" disabled={busy||Boolean(pending)||Boolean(job?.pendingCommandId)} onClick={()=>void cancel()}>Cancelar sesión</Button>}</div></header>
     {job?.archiveError&&<p role="alert" className="text-xs text-amber-300">{job.archiveError} Puedes volver a pulsar Guardar partida.</p>}
     {(error||job?.error)&&<p role="alert" className="rounded border border-rose-500/30 p-2 text-xs text-rose-300">{error||job?.error}</p>}
     {active&&series?.mode==="bo3"&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-3 py-2" aria-label="Marcador BO3">
@@ -455,8 +458,10 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
       <span className="text-xs text-slate-300">{series.finished?(series.humanWins===2?"Serie ganada":"Serie perdida"):"Primero en ganar dos partidas · Rival adaptativo"}</span>
     </div>}
     {active&&job?.capabilities?.bringPicker&&<p className="text-xs text-slate-400">Selección: {job.capabilities.bringPicker==="value"?"Valor nativo":"Preview Fast"} · Turnos: {job.capabilities.turnPolicy}{job.capabilities.bringRequested==="value"&&job.capabilities.bringPicker==="head"?" · El checkpoint no incluye value_bring":""}{series?.mode==="bo3"?" · Azar observado: críticos y fallos":""}</p>}
+    {active&&job?.lastTurnPolicy&&<p className="text-xs text-slate-400">Última decisión rival: {job.lastTurnPolicy.source==="Search"?`Search · ${job.lastTurnPolicy.worlds} hipótesis · ${job.lastTurnPolicy.elapsedMs} ms`:job.lastTurnPolicy.reason==="outside_opening"?"Fast · fuera de apertura":"Fast · búsqueda no disponible"}</p>}
     {!active&&<div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2" aria-label="Selección de Pokémon"><span className="text-xs text-slate-400">Selección rival</span>{(["value","head"] as const).map(mode=><Button key={mode} size="sm" variant={bringMode===mode?"default":"outline"} aria-pressed={bringMode===mode} disabled={blocked} onClick={()=>setBringMode(mode)}>{mode==="value"?"Valor nativo":"Preview Fast"}</Button>)}<span className="text-xs text-slate-400">Decisiones de turno: Fast</span></div>
+      <div className="flex flex-wrap items-center gap-2" aria-label="Selección de Pokémon"><span className="text-xs text-slate-400">Selección rival</span>{(["value","head"] as const).map(mode=><Button key={mode} size="sm" variant={bringMode===mode?"default":"outline"} aria-pressed={bringMode===mode} disabled={blocked} onClick={()=>setBringMode(mode)}>{mode==="value"?"Valor nativo":"Preview Fast"}</Button>)}</div>
+      <div className="flex flex-wrap items-center gap-2" aria-label="Motor de turnos"><span className="text-xs text-slate-400">Motor de turnos</span>{(["fast","search_opening"] as const).map(mode=><Button key={mode} size="sm" variant={turnMode===mode?"default":"outline"} aria-pressed={turnMode===mode} disabled={blocked} onClick={()=>setTurnMode(mode)}>{mode==="fast"?"Fast":"Search apertura (experimental)"}</Button>)}{turnMode==="search_opening"&&<span className="text-xs text-amber-300">0.3.2 · Busca en el primer turno compatible; Fast después.</span>}</div>
       <div className="flex items-center gap-2" aria-label="Formato de serie"><span className="text-xs text-slate-400">Formato</span>{(["bo1","bo3"] as const).map(mode=><Button key={mode} size="sm" variant={matchFormat===mode?"default":"outline"} aria-pressed={matchFormat===mode} disabled={blocked} onClick={()=>setMatchFormat(mode)}>{mode.toUpperCase()}</Button>)}</div>
       <div className="rounded-lg border border-white/10 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs text-slate-400">Tu equipo de War Room</p><h3 className="text-sm font-bold text-white">{team.name}</h3></div><span className={"text-xs "+(ownReport.ready&&team.format==="champions"?"text-emerald-300":"text-amber-300")}>{ownReport.ready&&team.format==="champions"?"Paste completo":"Revisar equipo"}</span></div>
