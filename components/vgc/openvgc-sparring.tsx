@@ -39,7 +39,7 @@ type PublicDetail = {slot:string;target:string;actor_species:string;target_speci
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[];details?:PublicDetail[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
-type PreviewHint = {source:"Fast";options:{bring:number[];probability:number}[]};
+type PreviewHint = {source:"Fast"|"Value";options:{bring:number[];probability:number}[]};
 type MatchFormat="bo1"|"bo3";
 type SeriesState={id:string;mode:MatchFormat;game:number;humanWins:number;rivalWins:number;finished:boolean;results:("win"|"loss"|"tie")[];canContinue:boolean};
 type BringMode="head"|"value";
@@ -503,7 +503,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
             </button>;
           })}
         </div>
-        <p className="text-xs text-slate-400">Preferencia del modelo según la hoja abierta rival, no probabilidad de victoria. Sin simulaciones ni revelar su selección real. Consultar marca la partida como asistida.</p>
+        <p className="text-xs text-slate-400">{job.previewHint.source==="Value"?"Selección por valor del modelo":"Preferencia del modelo"} según la hoja abierta rival, no probabilidad de victoria. Sin simulaciones ni revelar su selección real. Consultar marca la partida como asistida.</p>
       </section>}
     </div>}
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">

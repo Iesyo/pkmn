@@ -269,6 +269,30 @@ def smoke(device):
     assert lead_rule_v3([loss, win], 0.0) == {"avoid_leads": [rival_bring[:2]]}
     assert len(set(avoided)) == len(set(kept)) == 4
     print("PASS: upstream BO3 lead adaptation, legal reserves, high-chaos native rule", flush=True)
+    # Exercise the actual optional bring-value head on the installed checkpoint.
+    from vgc_trainer.bring_value import load_bring_value
+    from vgc_suite.core.bring import setting
+    ck = bot.torch.load(str(Path(installation()[0]) / "models" / CHECKPOINT), map_location=bot.dev)
+    value_net = load_bring_value(ck, bot.dev)
+    del ck
+    if value_net is not None:
+        bot.value_bring = (value_net, setting("practice")["temp"])
+        value_pick = bot.choose_bring(team, team)
+        assert len(set(value_pick)) == 4
+        avoided_value = bot.choose_bring(team, team, series_history=[loss])
+        assert set(avoided_value[:2]) != set(loss["lead"])
+        bot.series_rng = np.random.default_rng(0)
+        kept_value = bot.choose_bring(team, team, series_history=[win])
+        assert kept_value[:2] == win["lead"]
+        rng = bot.gen.get_state().clone()
+        value_hint = bot.preview_hint(team, team)
+        assert value_hint["source"] == "Value" and len(value_hint["options"]) == 3
+        assert bot.torch.equal(rng, bot.gen.get_state())
+        print("PASS: native value bring, BO3 restrictions, value preview hint", flush=True)
+        bot.value_bring = None
+        del value_net
+    else:
+        print("SKIP: installed checkpoint has no bring_value weights; head fallback", flush=True)
     preview_rng = bot.gen.get_state().clone()
     preview_calls = bot.calls
     preview_hint = bot.preview_hint(team, team)
