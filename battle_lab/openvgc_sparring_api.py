@@ -5,6 +5,7 @@ Commands are serialized by the event loop; status polling acknowledges IDs.
 """
 from pathlib import Path
 import subprocess
+import os
 import sqlite3
 import tempfile
 import uuid
@@ -17,7 +18,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
     from fastapi import HTTPException
     from pydantic import BaseModel, Field, StrictInt
     from typing import Literal
-    from battle_lab.openvgc_audit import installation, openvgc_is_running, six_blocks, write_json
+    from battle_lab.openvgc_audit import installation, openvgc_is_running, six_blocks, write_json, VERSION
 
     class Start(BaseModel):
         teamPaste: str = Field(min_length=1, max_length=16000)
@@ -123,7 +124,8 @@ def install_sparring_routes(app, service, snapshot, jobs):
             write_json(folder / "request.json", request.model_dump())
             with (folder / "worker.log").open("w", encoding="utf-8") as log:
                 process = subprocess.Popen([str(python), str(Path(__file__).with_name("openvgc_sparring_worker.py").resolve()), str(folder)],
-                                           cwd=root, stdout=log, stderr=subprocess.STDOUT)
+                                           cwd=root, stdout=log, stderr=subprocess.STDOUT,
+                                            env={**os.environ, "OPENVGCENGINE_VERSION": VERSION, "OPENVGCENGINE_ROOT": str(root)})
         except OSError as e:
             temp.cleanup()
             raise HTTPException(503, "No se pudo iniciar OpenVGC.") from e
