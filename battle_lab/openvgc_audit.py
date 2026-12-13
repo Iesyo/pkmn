@@ -11,9 +11,13 @@ import time
 import uuid
 
 FORMAT = "gen9championsvgc2026regmd"
-CHECKPOINT = "ckpt_61000.pt"
-VERSION = "0.3.0"
-DEFAULT_WINDOWS_ROOT = Path(r"D:\Descargas\openVGCengine-0.3.0-20261206-dcbae72-win64\openVGCengine")
+if __package__:
+    from .openvgc_release import selected, check_latest
+else:
+    from openvgc_release import selected, check_latest
+
+VERSION, RELEASE, DEFAULT_WINDOWS_ROOT = selected()
+CHECKPOINT = RELEASE["checkpoint"]
 ACTIVE = {"queued", "running"}
 REPLAY_ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "openvgc-replay-results"
 
@@ -83,7 +87,7 @@ def installation():
     for name in ("suite/vgc_suite/core/validator.py", "trainer/vgc_trainer/formats.py",
                  "suite/pins.json", "models/" + CHECKPOINT):
         if not (root / name).is_file():
-            raise ValueError("Instalación v0.3.0 incompleta: falta " + name)
+            raise ValueError("Instalación " + VERSION + " incompleta: falta " + name)
     return root, python
 
 
@@ -131,7 +135,7 @@ def worker(root, folder):
             raise ValueError("El runtime no tiene M-D como regulación nativa.")
         checkpoint = newest_checkpoint()
         if checkpoint.name != CHECKPOINT or checkpoint.resolve() != (root / "models" / CHECKPOINT).resolve():
-            raise ValueError("El checkpoint activo no corresponde a openVGCengine v0.3.0.")
+            raise ValueError("El checkpoint activo no corresponde a openVGCengine " + VERSION + ".")
 
         if request.get("kind") == "replay":
             from openvgc_replay import analyze_replay
@@ -302,6 +306,14 @@ def install_routes(app, service):
                 state = {"phase": "error", "message": "Resultado del motor ilegible."}
         return {"id": job["id"], **state}
 
+    @app.get("/openvgc-release/check")
+    async def release_check():
+        import asyncio
+        try:
+            return await asyncio.to_thread(check_latest, VERSION)
+        except (OSError, ValueError, KeyError) as error:
+            raise HTTPException(503, "No se pudo consultar OpenVGC: " + str(error)) from error
+
     @app.get("/openvgc-audit/health")
     async def health():
         try:
@@ -309,7 +321,7 @@ def install_routes(app, service):
         except ValueError as error:
             return {"ready": False, "message": str(error), "version": VERSION, "format": FORMAT}
         active = service.openvgc_active_job
-        return {"ready": True, "version": VERSION, "format": FORMAT,
+        return {"ready": True, "version": VERSION, "checkpoint": CHECKPOINT, "format": FORMAT,
                 "activeJobId": active["id"] if openvgc_is_running(service) and active.get("kind") == "audit" else None,
                 "activeTeamKey": active["teamKey"] if openvgc_is_running(service) and active.get("kind") == "audit" else None}
 
@@ -366,7 +378,8 @@ def install_routes(app, service):
             with (folder / "worker.log").open("w", encoding="utf-8") as log:
                 process = subprocess.Popen([str(python), str(Path(__file__).resolve()), "--worker",
                                             str(root), str(folder)], cwd=root,
-                                           stdout=log, stderr=subprocess.STDOUT)
+                                           stdout=log, stderr=subprocess.STDOUT,
+                                           env={**os.environ, "OPENVGCENGINE_VERSION": VERSION, "OPENVGCENGINE_ROOT": str(root)})
         except OSError as error:
             temp.cleanup()
             raise HTTPException(503, "No se pudo iniciar el Python de openVGCengine.") from error
