@@ -1,7 +1,8 @@
 """Public opening search regression, no native engine or model required."""
 import unittest
+from types import SimpleNamespace
 from copy import deepcopy
-from battle_lab.openvgc_sparring_search import opening_worlds, legal, summarize, action_key
+from battle_lab.openvgc_sparring_search import opening_worlds, legal, summarize, action_key, reset_opening_world
 
 
 def fixture():
@@ -16,6 +17,21 @@ def fixture():
 
 
 class OpeningReviewTest(unittest.TestCase):
+    def test_native_reset_team_pair_contract(self):
+        calls = []
+        class StrictPool:
+            def reset(self, indices, teams, bring, seeds):
+                if not all(type(pair) is tuple and len(pair) == 2 for pair in teams):
+                    raise TypeError("native team pair must be a tuple")
+                calls.append((indices, teams, bring, seeds))
+        for team_ids in ([7, 12], (7, 12)):
+            env = SimpleNamespace(team_ids=team_ids, pool=StrictPool())
+            reset_opening_world(env, [0, 2, 1, 3], [1, 5, 4, 0])
+        self.assertEqual(calls, [([0], [(7, 12)], [[[0, 2, 1, 3], [1, 5, 4, 0]]], [48131])] * 2)
+        with self.assertRaises(ValueError):
+            reset_opening_world(SimpleNamespace(team_ids=[7], pool=StrictPool()), [0, 1, 2, 3], [0, 1, 2, 3])
+        self.assertEqual(len(calls), 2)
+
     def test_all_six_worlds_from_visible_leads(self):
         req=fixture()
         worlds=opening_worlds(req)
