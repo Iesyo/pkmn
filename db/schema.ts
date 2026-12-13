@@ -26,6 +26,7 @@ export const teams = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     scope: text("scope", { enum: ["owned", "scouting"] }).notNull().default("owned"),
+    archivedAt: text("archived_at"),
     creator: text("creator").notNull().default(""),
     sourceUrl: text("source_url").notNull().default(""),
     sourceLabel: text("source_label").notNull().default(""),
