@@ -47,7 +47,7 @@ def play(teams, bots, seed, max_steps):
     bring = [bot.choose_bring(teams[i], teams[1-i]) for i, bot in enumerate(bots)]
     policies = [bot.bind(teams, bring) for bot in bots]
     pool = bots[0].ve.BattlePool(1)
-    ids = [pool.register_team(deepcopy(team), FORMAT) for team in teams]
+    ids = tuple(pool.register_team(deepcopy(team), FORMAT) for team in teams)
     pool.reset([0], [ids], [bring], [seed])
     pool.set_open_sheets([0], True)
     status = np.zeros(1, np.int8)
