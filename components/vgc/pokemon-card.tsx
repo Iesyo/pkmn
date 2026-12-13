@@ -37,9 +37,18 @@ function Metric({ label, value, detail, accent }: { label: string; value: string
   );
 }
 
-export function PokemonCard({ pokemon, totalGames, accent }: { pokemon: PokemonSet; totalGames: number; accent: keyof typeof accents }) {
+type AuditPerformance = {
+  score: number | null;
+  selection: number | null;
+  lead: number | null;
+  details?: React.ReactNode;
+};
+
+export function PokemonCard({ pokemon, totalGames, accent, audit }: { pokemon: PokemonSet; totalGames: number; accent: keyof typeof accents; audit?: AuditPerformance }) {
   const style = accents[accent];
   const performance = pokemon.performance;
+  const auditPct = (value: number | null) => value == null || !Number.isFinite(value) ? "—" : (value * 100).toFixed(1) + "%";
+  const auditCount = (value: number | null) => value == null || !totalGames ? "sin datos" : `≈ ${Math.round(value * totalGames)} de ${totalGames}`;
 
   return (
     <article className={cn("group relative overflow-hidden rounded-2xl border bg-slate-950/75 shadow-[0_18px_45px_rgba(0,0,0,0.18)] transition", style.border)}>
@@ -72,9 +81,15 @@ export function PokemonCard({ pokemon, totalGames, accent }: { pokemon: PokemonS
       </div>
 
       <div className="relative grid grid-cols-3 gap-2 border-b border-white/7 bg-black/15 px-3 py-2.5">
+        {audit ? <>
+          <Metric label="Score al elegir" value={auditPct(audit.score)} detail="simulado" accent={style.metric} />
+          <Metric label="Lead %" value={auditPct(audit.lead)} detail={auditCount(audit.lead)} accent={style.metric} />
+          <Metric label="Uso %" value={auditPct(audit.selection)} detail={auditCount(audit.selection)} accent={style.metric} />
+        </> : <>
         <Metric label="Win %" value={`${winRate(performance.wins, performance.games)}%`} detail={`${performance.wins} de ${performance.games}`} accent={style.metric} />
         <Metric label="Lead win %" value={`${winRate(performance.leadWins, performance.leadGames)}%`} detail={`${performance.leadWins} de ${performance.leadGames}`} accent={style.metric} />
         <Metric label="Uso %" value={totalGames ? `${performance.selectionRate}%` : "—"} detail={totalGames ? `${performance.games} de ${totalGames}` : "sin partidas"} accent={style.metric} />
+        </>}
       </div>
 
       <div className="relative space-y-2.5 p-3">
@@ -86,6 +101,7 @@ export function PokemonCard({ pokemon, totalGames, accent }: { pokemon: PokemonS
         </div>
 
         <div className="space-y-2 border-t border-white/7 pt-2.5">
+          {audit && <p className="text-[10px] text-slate-500">Uso de movimientos · % de picks con uso</p>}
           {pokemon.moves.map((move) => (
             <div key={move.name} className="grid grid-cols-[minmax(0,1fr)_34px] items-center gap-2">
               <div className="min-w-0">
@@ -99,6 +115,7 @@ export function PokemonCard({ pokemon, totalGames, accent }: { pokemon: PokemonS
             </div>
           ))}
         </div>
+        {audit?.details}
       </div>
     </article>
   );
