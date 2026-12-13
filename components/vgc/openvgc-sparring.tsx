@@ -42,7 +42,8 @@ type PositionEvaluation = {revision:number;node:number;score:number|null;value?:
 type PreviewHint = {source:"Fast";options:{bring:number[];probability:number}[]};
 type MatchFormat="bo1"|"bo3";
 type SeriesState={id:string;mode:MatchFormat;game:number;humanWins:number;rivalWins:number;finished:boolean;results:("win"|"loss"|"tie")[];canContinue:boolean};
-type Job = {series?:SeriesState;previewHint?:PreviewHint|null;archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
+type BringMode="head"|"value";
+type Job = {capabilities?:{bringRequested:BringMode;bringPicker:BringMode|null;turnPolicy:string;chaos:string;seriesLeadMemory:boolean};series?:SeriesState;previewHint?:PreviewHint|null;archiveId?:string|null;archiveError?:string|null;evaluation?:PositionEvaluation|null;hint?:CoachHint|null;id:string;phase:string;stage?:string;message?:string;error?:string;commandId?:string;pendingCommandId?:string|null;preview?:{own:SetSheet[];opponent:SetSheet[]};battle?:Battle};
 type Health = {ready:boolean;activeSessionId?:string|null;busy:boolean;message?:string};
 type Action = [number,number];
 const stats = ["Atk","Def","SpA","SpD","Spe","Acc","Eva"];
@@ -305,6 +306,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
   const [rivalLabel,setRivalLabel]=useState("");
   const [rival,setRival]=useState("");
   const [matchFormat,setMatchFormat]=useState<MatchFormat>("bo1");
+  const [bringMode,setBringMode]=useState<BringMode>("value");
   const [id,setId]=useState("");
   const [job,setJob]=useState<Job|null>(null);
   const [bring,setBring]=useState<number[]>([]);
@@ -394,7 +396,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
       }
       if(!inspectBattleReadyPaste(paste).ready)throw new Error("El paste rival debe contener seis sets completos.");
       setSearchMessage("Preparando partida…");
-      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamId:group?.id||team.teamId||team.id,isDraft:!group?.versions.some(v=>v.id===team.id&&v.paste.replace(/\r\n?/g,"\n").trim()===team.paste.replace(/\r\n?/g,"\n").trim()),teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label,matchFormat});
+      const next=await request<Job>("",{teamPaste:team.paste,rivalPaste:paste,teamId:group?.id||team.teamId||team.id,isDraft:!group?.versions.some(v=>v.id===team.id&&v.paste.replace(/\r\n?/g,"\n").trim()===team.paste.replace(/\r\n?/g,"\n").trim()),teamVersionId:team.id,teamName:team.name,teamVersionLabel:team.version+"."+(team.minorVersion??0),rivalLabel:label,matchFormat,bringMode});
       if(nextRotation){rotation.current=nextRotation;try{localStorage.setItem(ROTATION_KEY,JSON.stringify(nextRotation));}catch{/* Keep in-memory rotation if storage is unavailable. */}}
       setRivalLabel(label);
       setBring([]);setActions([null,null]);previous.current=null;previousNode.current=null;setFrames([]);setPlaying(false);setDisplay(null);setJob(next);setId(next.id);
@@ -445,7 +447,9 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
       <div className="flex items-center gap-3"><strong className="text-sm">BO3 · Juego {series.game}</strong><span className="text-sm font-bold tabular-nums text-cyan-200">Tú {series.humanWins} – {series.rivalWins} Rival</span><span className="flex gap-1">{series.results.map((result,i)=><span key={i} title={"Juego "+(i+1)+": "+resultLabel(result)} className={"rounded px-1.5 py-0.5 text-xs "+(result==="win"?"bg-emerald-900 text-emerald-200":result==="loss"?"bg-rose-900 text-rose-200":"bg-slate-700 text-slate-200")}>{result==="win"?"V":result==="loss"?"D":"E"}</span>)}</span></div>
       <span className="text-xs text-slate-300">{series.finished?(series.humanWins===2?"Serie ganada":"Serie perdida"):"Primero en ganar dos partidas · Rival adaptativo"}</span>
     </div>}
+    {active&&job?.capabilities?.bringPicker&&<p className="text-xs text-slate-400">Selección: {job.capabilities.bringPicker==="value"?"Valor nativo":"Preview Fast"} · Turnos: {job.capabilities.turnPolicy}{job.capabilities.bringRequested==="value"&&job.capabilities.bringPicker==="head"?" · El checkpoint no incluye value_bring":""}{series?.mode==="bo3"?" · Azar observado: críticos y fallos":""}</p>}
     {!active&&<div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2" aria-label="Selección de Pokémon"><span className="text-xs text-slate-400">Selección rival</span>{(["value","head"] as const).map(mode=><Button key={mode} size="sm" variant={bringMode===mode?"default":"outline"} aria-pressed={bringMode===mode} disabled={blocked} onClick={()=>setBringMode(mode)}>{mode==="value"?"Valor nativo":"Preview Fast"}</Button>)}<span className="text-xs text-slate-400">Decisiones de turno: Fast</span></div>
       <div className="flex items-center gap-2" aria-label="Formato de serie"><span className="text-xs text-slate-400">Formato</span>{(["bo1","bo3"] as const).map(mode=><Button key={mode} size="sm" variant={matchFormat===mode?"default":"outline"} aria-pressed={matchFormat===mode} disabled={blocked} onClick={()=>setMatchFormat(mode)}>{mode.toUpperCase()}</Button>)}</div>
       <div className="rounded-lg border border-white/10 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs text-slate-400">Tu equipo de War Room</p><h3 className="text-sm font-bold text-white">{team.name}</h3></div><span className={"text-xs "+(ownReport.ready&&team.format==="champions"?"text-emerald-300":"text-amber-300")}>{ownReport.ready&&team.format==="champions"?"Paste completo":"Revisar equipo"}</span></div>

@@ -1,12 +1,34 @@
 """Server-side best-of-three score; current result is provisional until next game."""
 from uuid import uuid4
+import math
 
 
-def rival_lead_history(history, status, rival_bring):
+def native_chaos_lines(replay):
+    """Translate only confirmed native public crit/miss events to the upstream
+    chaos.py protocol. Traverse committed ancestry, not abandoned branches.
+    Unknown or ambiguous events are not invented. No private HP or picks.
+    """
+    lines = []
+    valid = {"p1a", "p1b", "p2a", "p2b"}
+    for position in replay.get("positions", []):
+        for frame in position.get("timeline", []):
+            for detail in frame.get("details", []):
+                source, target = detail.get("slot"), detail.get("target")
+                if source not in valid or target not in valid:
+                    continue
+                kind = detail.get("kind")
+                if kind == "miss":
+                    lines.append("|-miss|" + source + ": actor|" + target + ": target")
+                elif kind in ("hit", "substitute") and detail.get("critical") is True:
+                    lines.append("|-crit|" + target + ": target")
+    return lines
+
+
+def rival_lead_history(history, status, rival_bring, *, chaos=0.0):
     """Prospective history from the rival's own lead and completed result only.
 
-    Like the upstream tournament Fast path, chaos defaults to 0.0: no
-    calibrated native trace-to-Showdown chaos metric is available here.
+    Chaos is the observable native crit/miss subtotal passed through
+    upstream net_bad_luck; unsupported luck events are not estimated.
     Ties are neutral and do not count as losses.
     """
     if status not in (0, 1, 2):
@@ -14,10 +36,12 @@ def rival_lead_history(history, status, rival_bring):
     if len(rival_bring) != 4 or len(set(rival_bring)) != 4 or any(
             type(i) is not int or not 0 <= i < 6 for i in rival_bring):
         raise ValueError("Invalid rival bring")
+    if not math.isfinite(chaos):
+        raise ValueError("Invalid chaos score")
     previous = list(history)
     if status == 2:
         return previous
-    return previous + [{"lead": list(rival_bring[:2]), "won": status == 1, "chaos": 0.0}]
+    return previous + [{"lead": list(rival_bring[:2]), "won": status == 1, "chaos": float(chaos)}]
 
 
 class SparringSeries:

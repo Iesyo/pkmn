@@ -29,7 +29,7 @@ def public_sheet(team):
 
 class FastPolicy:
     """Trusted worker adapter; all inputs and outputs stay server-side."""
-    def __init__(self, *, device=None, seed=4300):
+    def __init__(self, *, device=None, seed=4300, bring_mode="head"):
         root, _ = installation()
         sys.path[:0] = [str(root / "trainer"), str(root / "suite")]
         os.environ.pop("OPENVGC_STANDIN_REGULATION", None)
@@ -63,6 +63,16 @@ class FastPolicy:
             raise RuntimeError("Checkpoint has no team-preview head")
         self.preview = PreviewNet().to(self.dev).eval()
         load_weights(self.preview, ck["preview"])
+        # Native release pins define the practice value-picker temperature.
+        # Never pretend the checkpoint contains a value head if it does not.
+        from vgc_trainer.bring_value import load_bring_value
+        from vgc_suite.core.bring import setting
+        self.value_bring = None
+        self.bring_mode = bring_mode
+        if bring_mode == "value":
+            value_net = load_bring_value(ck, self.dev)
+            if value_net is not None:
+                self.value_bring = (value_net, setting("practice")["temp"])
         self.torch, self.ve = torch, ve
         self.Observation, self.Masks, self.read_masks = Observation, Masks, read_masks
         self.sheet_tokens, self.sample_bring, self.SHEETS_OPEN = sheet_tokens, sample_bring, SHEETS_OPEN
@@ -74,9 +84,9 @@ class FastPolicy:
     def choose_bring(self, own, foe, *, series_history=None):
         """Select before seeing the human's actual bring-four.
 
-        BO3 uses the upstream tournament head-picker branch (lead_rule_v3,
-        _backs and _bring_outside), without loading a second checkpoint or
-        activating the optional value-bring head. BO1 is unchanged.
+        BO3 uses upstream lead_rule_v3 and series_pick when the checkpoint
+        contains bring values, or the upstream conditioned head picker.
+        The rival receives only the opponent's declared open sheet.
         """
         torch = self.torch
         token = self.SHEETS_OPEN.set(True)
@@ -84,12 +94,22 @@ class FastPolicy:
             x = np.concatenate([self.sheet_tokens(own, FORMAT),
                                 self.sheet_tokens(public_sheet(foe), FORMAT, as_opponent=True)])[None]
             with torch.inference_mode():
-                lead, back, _ = self.preview(torch.from_numpy(x).to(self.dev))
-                four = None
+                xt = torch.from_numpy(x).to(self.dev)
+                rule = {}
                 if series_history:
                     from vgc_trainer.showdown.sheets import lead_rule_v3
-                    from vgc_suite.core.h2h import _backs, _bring_outside
                     rule = lead_rule_v3(series_history, self.series_rng.random())
+                four = None
+                if self.value_bring is not None:
+                    from vgc_suite.core.bring import series_pick
+                    from vgc_trainer.bring_value import value_draw
+                    four = series_pick(self, xt[0], rule, self.gen)
+                    if four is None and not rule:
+                        net, temp = self.value_bring
+                        four = value_draw(net, xt, temp, self.gen)[0][0].tolist()
+                lead, back, _ = self.preview(xt)
+                if four is None and rule:
+                    from vgc_suite.core.h2h import _backs, _bring_outside
                     lead_scores = lead[0].float().cpu().numpy()
                     back_scores = back[0].float().cpu().numpy()
                     if "force_lead" in rule:
@@ -125,7 +145,7 @@ class FastPolicy:
             self.SHEETS_OPEN.reset(token)
         if not options or any(not 0 <= o["probability"] <= 1 for o in options):
             raise RuntimeError("Invalid preview hint")
-        return {"source": "Fast", "options": [
+        return {"source": "Value" if self.value_bring is not None else "Fast", "options": [
             {"bring": o["bring"], "probability": o["probability"]} for o in options
         ]}
 

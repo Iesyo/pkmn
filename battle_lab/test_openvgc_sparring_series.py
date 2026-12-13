@@ -1,5 +1,5 @@
 import unittest
-from battle_lab.openvgc_sparring_series import SparringSeries, rival_lead_history
+from battle_lab.openvgc_sparring_series import SparringSeries, rival_lead_history, native_chaos_lines
 
 
 class SeriesTest(unittest.TestCase):
@@ -57,6 +57,25 @@ class SeriesTest(unittest.TestCase):
                               (0, [0, 1, 2, 6]), (1, [0, 1, 2])):
             with self.assertRaises(ValueError):
                 rival_lead_history([], status, picks)
+
+    def test_chaos_protocol_from_committed_public_trace(self):
+        replay = {"positions": [{"timeline": [{"details": [
+            {"slot":"p2a","target":"p1a","kind":"miss","critical":False},
+            {"slot":"p1a","target":"p2b","kind":"hit","critical":True},
+            {"slot":"p2b","target":"p1b","kind":"substitute","critical":True},
+            {"slot":"p1b","target":"p2a","kind":"blocked","critical":True},
+            {"slot":"p3a","target":"p2a","kind":"miss"},
+            {"slot":"p1a","target":"p2a","kind":"hit","critical":False},
+        ]}]}]}
+        self.assertEqual(native_chaos_lines(replay), [
+            "|-miss|p2a: actor|p1a: target",
+            "|-crit|p2b: target",
+            "|-crit|p1b: target",
+        ])
+        self.assertEqual(native_chaos_lines({"positions":[{}]}), [])
+        self.assertEqual(rival_lead_history([], 0, [0,1,2,3], chaos=2.0)[0]["chaos"], 2.0)
+        with self.assertRaises(ValueError):
+            rival_lead_history([], 0, [0,1,2,3], chaos=float("nan"))
 
     def test_bo1_and_unfinished(self):
         s = SparringSeries()

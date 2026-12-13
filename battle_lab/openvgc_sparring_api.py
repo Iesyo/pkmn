@@ -29,6 +29,7 @@ def install_sparring_routes(app, service, snapshot, jobs):
         teamVersionLabel: str = Field(default="", max_length=80)
         rivalLabel: str = Field(default="", max_length=160)
         matchFormat: Literal["bo1", "bo3"] = "bo1"
+        bringMode: Literal["head", "value"] = "head"
 
     class SavedVersion(BaseModel):
         id: str = Field(min_length=1, max_length=160)

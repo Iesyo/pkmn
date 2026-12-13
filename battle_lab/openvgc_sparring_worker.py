@@ -54,12 +54,16 @@ def run(folder):
     from openvgc_sparring_policy import FastPolicy
     from openvgc_sparring_session import Session, StaleRevision
     from openvgc_sparring_history import HistoryStore, completed_record
-    from openvgc_sparring_series import SparringSeries, rival_lead_history
+    from openvgc_sparring_series import SparringSeries, rival_lead_history, native_chaos_lines
 
     state_file = folder / "state.json"
     request = retry_locked(lambda: read_json(folder / "request.json"))
     series = SparringSeries(request.get("matchFormat", "bo1"))
     rival_history = []  # Private to this worker/series, never published or archived.
+    bring_mode = request.get("bringMode", "head")
+    capabilities = {"bringRequested": bring_mode, "bringPicker": None,
+                    "turnPolicy": "Fast", "chaos": "crit_miss_only",
+                    "seriesLeadMemory": series.mode == "bo3"}
     next_command = 0
     session = None
     next_revision = 0
@@ -87,6 +91,7 @@ def run(folder):
             return
         try:
             record = completed_record(session, request, game_id, bot.checkpoint, evaluations)
+            record["bring_picker"] = capabilities["bringPicker"]
             if series.mode == "bo3":
                 score = series.view(position["status"])
                 record.update(series_id=series.id, game_number=series.game, match_format=series.mode,
@@ -105,12 +110,16 @@ def run(folder):
             position = session.player_request()
         score = series.view(position["status"] if position is not None else None)
         retry_locked(lambda: write_json(state_file, {"phase": phase, "engine": "openVGCengine",
-                                "version": VERSION, "format": FORMAT, "series": score, **fields}))
+                                "version": VERSION, "format": FORMAT, "series": score,
+                                "capabilities": capabilities, **fields}))
 
     try:
         publish("running", stage="loading", message="Cargando modelo Fast")
         print("Sparring: loading Fast checkpoint", flush=True)
-        bot = FastPolicy(seed=secrets.randbits(62))
+        bot = FastPolicy(seed=secrets.randbits(62), bring_mode=bring_mode)
+        capabilities["bringPicker"] = "value" if bot.value_bring is not None else "head"
+        from vgc_trainer.showdown.chaos import net_bad_luck
+        print("Sparring: bring picker", capabilities["bringPicker"], flush=True)
         print("Sparring: validating own team", flush=True)
         team = exact_team(request["teamPaste"])
         print("Sparring: validating rival team", flush=True)
@@ -166,7 +175,10 @@ def run(folder):
                         raise ValueError("La serie no admite otra partida.")
                     # Record only the rival's own lead and final result; no human picks/SP.
                     # Choose before committing history or score; on failure retain the game.
-                    candidate_history = rival_lead_history(rival_history, position["status"], rival_bring)
+                    replay = session.export_public_replay({})
+                    chaos = net_bad_luck(native_chaos_lines(replay), "p2")
+                    candidate_history = rival_lead_history(rival_history, position["status"],
+                                                           rival_bring, chaos=chaos)
                     new_bring = bot.choose_bring(rival, team, series_history=candidate_history)
                     series.advance(position["status"])
                     rival_history = candidate_history
