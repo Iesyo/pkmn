@@ -490,7 +490,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
         {!job.previewHint&&<Button variant="outline" disabled={blocked} onClick={()=>void command({op:"preview_hint"})}><Lightbulb className="mr-1 size-4" aria-hidden="true"/>Pista de leads</Button>}
       </div>
       {job.previewHint&&<section className="space-y-2 rounded-lg border border-white/10 bg-slate-950/40 p-3" aria-label="Pistas de Team Preview">
-        <div className="flex items-center gap-2"><Lightbulb className="size-4 text-amber-300" aria-hidden="true"/><h3 className="text-sm font-semibold">Pistas de leads · OpenVGC Fast</h3></div>
+        <div className="flex items-center gap-2"><Lightbulb className="size-4 text-amber-300" aria-hidden="true"/><h3 className="text-sm font-semibold">Pistas de leads · OpenVGC {job.previewHint.source==="Value"?"Valor":"Fast"}</h3></div>
         <div className="grid gap-2 lg:grid-cols-3">
           {job.previewHint.options.map((option,i)=>{
             const own=job.preview!.own;
