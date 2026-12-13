@@ -1,4 +1,6 @@
 # Auditoría empírica OpenVGC (fase 1)
+
+**Mantenimiento de releases (13/12/2026):** la versión base 0.3.0 permanece activa por defecto, pero ahora se gestiona desde el manifiesto central. Para preparar 0.3.2 y futuras versiones, seguir [el procedimiento de actualización y rollback](openvgc-release.md). Las instrucciones iniciales y los registros siguientes describen el baseline histórico.
 La auditoría usa el release oficial [v0.3.0](https://github.com/HibikiDev/openVGCengine/releases/tag/v0.3.0), M-D y ckpt_61000.pt. El diagnóstico estructural y la auditoría histórica LIGHT M-C siguen disponibles. No modifica los modelos de Nana ni la regulación global.
 
 ## Instalación local Windows
