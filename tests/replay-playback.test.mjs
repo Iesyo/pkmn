@@ -177,3 +177,17 @@ test('native archive retains all forced nodes and skips no real turn',()=>{
  assert.deepEqual(groups,[{turn:1,start:0,end:4},{turn:3,start:4,end:5}]);
  assert.deepEqual(groups.flatMap(g=>Array.from({length:g.end-g.start},(_,i)=>g.start+i+1)),[1,2,3,4,5]);
 });
+
+
+test('confirmed flinch is shown on the prevented actor without attack or HP loss',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Incineroar|100/100\\n|switch|p2a: B|Charizard|100/100\\n|turn|1\\n|move|p1a: A|Fake Out|p2a: B\\n|-damage|p2a: B|80/100\\n|cant|p2a: B|flinch\\n|cant|p1a: Wrong|flinch\\n|cant|p1a: A|par');
+ const f=t[1].frames;
+ assert.equal(f.length,4);
+ assert.equal(f[2].actor,'p2a');
+ assert.equal(f[2].label,'No puede actuar');
+ assert.deepEqual(f[2].slotOutcomes.p2a,[{text:'FLINCH',tone:'neutral'}]);
+ assert.equal(f[2].active.p2a.hp,80);
+ assert.equal(f[2].target,undefined);
+ assert.equal(f[2].targets,undefined);
+ assert.equal(f[3].slotOutcomes,undefined);
+});
