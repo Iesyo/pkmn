@@ -384,7 +384,7 @@ export async function createTeamVersion(teamId: string, paste: string, format?: 
   const db = await getDatabase();
   const team = await db
     .prepare(
-      "SELECT id, name, created_at, updated_at FROM teams WHERE id = ?",
+      "SELECT id, name, created_at, updated_at FROM teams WHERE id = ? AND archived_at IS NULL",
     )
     .bind(teamId)
     .first<TeamRow>();
