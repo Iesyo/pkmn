@@ -1231,7 +1231,7 @@ export function isWarRoomCorpusResponse(value: unknown): value is WarRoomCorpusR
   );
 }
 
-function legalityAudit(
+export function legalityAudit(
   team: PokemonSet[],
   snapshot: ShowdownSnapshot,
   teamFormat: string,
