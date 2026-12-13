@@ -5,8 +5,14 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { getSpriteUrl } from "@/lib/pokemon-data";
-import { pickComparison, scoreInterval } from "@/lib/openvgc-audit-metrics.mjs";
+import { getSpriteUrl, toId } from "@/lib/pokemon-data";
+import { Activity, Gauge, Layers3 } from "lucide-react";
+import type { TeamVersion } from "@/lib/types";
+import { formatVersion } from "@/lib/team-builder";
+import { PokemonCard } from "./pokemon-card";
+import { SummaryMetric } from "./team-panel";
+import { MatchupAttendanceView } from "./matchup-attendance";
+import { auditAttendance, pickComparison, scoreInterval } from "@/lib/openvgc-audit-metrics.mjs";
 
 type MoveUse = { move: string; share: number; games: number; targets?: { to: string; share: number }[] };
 type Mon = { mon: string; brought: number; led: number; score_when_brought: number | null; fainted: number | null; mega: number | null; switch: number; decisions?: number; moves: MoveUse[]; kos?: number; ko_list?: { victim: string; per_game: number }[] };
@@ -116,10 +122,11 @@ function MatchupCard({row,meta,ownAliases}: {row:Matchup;meta?:OpenVgcResult["ac
     {row.detail && <details><summary className="cursor-pointer text-xs font-bold text-cyan-200">Análisis del matchup · {row.detail.turns} turnos de media</summary><div className="mt-3 space-y-3"><p className="text-xs text-slate-300">Cruces de leads frecuentes (hasta seis)</p>{row.detail.leads.map((l,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center justify-between gap-2"><Strip names={pairNames(l.mine)} aliases={ownAliases} size={26}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(l.theirs)} aliases={aliases} size={26}/><strong className={"text-xs "+tone(l.score)}>{pct(l.score)} · {l.games} p.</strong></div></div>)}<p className="text-xs text-slate-300">Selecciones de cuatro enfrentadas (hasta seis)</p>{row.detail.pairings.map((p,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center gap-2"><Strip names={pairNames(p.mine)} aliases={ownAliases} size={23}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(p.theirs)} aliases={aliases} size={23}/><strong className={"text-xs "+tone(p.score)}>{pct(p.score)} · {p.games} p.</strong></div></div>)}<h4 className="text-xs font-bold text-white">Tu roster en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.mine.map((m,i)=><MonCard key={i} mon={m} species={ownAliases[m.mon] ?? m.mon} games={row.detail!.games}/>)}</div><h4 className="text-xs font-bold text-white">Roster rival en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.theirs.map((m,i)=><MonCard key={i} mon={m} species={row.species[i] ?? m.mon} games={row.detail!.games} rival/>)}</div></div></details>}
   </article>;
 }
-export function OpenVgcAuditReport({result}: {result:OpenVgcResult}) {
+export function OpenVgcAuditReport({result, team}: {result:OpenVgcResult;team:TeamVersion}) {
   const [showAll,setShowAll]=useState(false);
   const report=result.report;
   const a=useMemo(()=>aggregate(result),[result]);
+  const attendance=useMemo(()=>auditAttendance(report.opponents),[report.opponents]);
   const meta=useMemo(()=>new Map(result.accepted.map(x=>[x.id,x])),[result]);
   const ownAliases=Object.fromEntries(report.mons.map((m,i)=>[m.mon,report.team?.species[i] ?? m.mon]));
   const sorted=[...report.opponents].sort((x,y)=>x.score-y.score || y.games-x.games || x.id.localeCompare(y.id));
@@ -133,19 +140,51 @@ export function OpenVgcAuditReport({result}: {result:OpenVgcResult}) {
   // weighted overall Search score. Fractions in the engine report are rounded.
   const pooledPoints=sorted.reduce((s,r)=>s+r.games*r.score,0);
   const [overallLow,overallHigh]=report.overall.ci;
+  const mostUsed = [...report.mons].sort((x,y)=>y.brought-x.brought)[0];
+  const metricStyle = "border-white/8 bg-white/[0.025]";
+  // Identity is based on the audited species, not the selected slot or real-match stats.
+  const auditedMon = (species:string) => {
+    const matches = report.mons.filter((m,i)=>toId(report.team?.species[i] ?? m.mon)===toId(species));
+    return matches.length===1?matches[0]:undefined;
+  };
   // Fast uses a pooled result; Search uses a weighted opponent mean. Keep
   // the latter's upstream interval rather than applying a pooled formula.
   const globalIC=result.mode==="fast"?scoreInterval(report.overall.score,report.games):[overallLow,overallHigh];
   return <div className="space-y-4">
     <section className={panel}>
-      <Heading title="Informe de combate" note="Autojuego OpenVGC · el motor pilota ambos equipos, no estima directamente tu win rate humano."/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[[ "Resultado global",pct(report.overall.score),tone(report.overall.score)],["Score medio por rival",pct(weighted),"text-violet-200"],["Partidas",report.games+"/"+result.requestedGames,"text-cyan-200"],["Rivales",coverage+"/"+result.requestedOpponents,"text-cyan-200"]].map(([name,value,cls])=><div key={name} className={tile}><p className="text-xs text-slate-400">{name}</p><strong className={"text-2xl font-black "+cls}>{value}</strong></div>)}
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-xl font-black tracking-[-0.03em] text-white">{team.name}</h2>
+        <Badge variant="outline" className="border-cyan-300/20 bg-cyan-300/10 text-cyan-200">v{formatVersion(team)}</Badge>
+        <Badge variant="outline" className="border-white/8 bg-white/3 text-slate-400">Auditoría simulada</Badge>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">Autojuego OpenVGC · el motor pilota ambos equipos; no estima directamente tu win rate humano.</p>
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <SummaryMetric icon={Gauge} label="Score global" value={pct(report.overall.score)} detail="autojuego" className="border-cyan-300/15 bg-cyan-300/5" />
+        <SummaryMetric icon={Activity} label="Muestra" value={report.games+"/"+result.requestedGames} detail="partidas simuladas" className={metricStyle} />
+        <SummaryMetric icon={Gauge} label="Score medio por rival" value={coverage?pct(weighted):"—"} detail={coverage+"/"+result.requestedOpponents+" rivales"} className={metricStyle} />
+        <SummaryMetric icon={Layers3} label="Más usado" value={pct(mostUsed?.brought)} detail={mostUsed?(ownAliases[mostUsed.mon]??mostUsed.mon):"sin datos"} className={metricStyle} />
       </div>
       <p className="mt-3 text-xs text-slate-400">IC95% aprox. {pct(globalIC[0])}–{pct(globalIC[1])} · {result.checkpoint} · {result.device} · {result.mode}</p>
       <div className="mt-4 grid gap-2 sm:grid-cols-3 xl:grid-cols-6">{[["Rosters únicos",rosters],["Validados",result.accepted.length],["Rechazados",result.rejected.length],["Sets inferidos",inferred],["Partidas por rival",coverage?minGames+"–"+maxGames:"—"],["Sin terminar",sorted.reduce((s,r)=>s+(r.unfinished??0),0)]].map(([k,v])=><div key={k} className="rounded-xl border border-white/8 bg-slate-950/50 p-3"><p className="text-[10px] text-slate-400">{k}</p><strong className="text-sm text-white">{v}</strong></div>)}</div>
       {(report.games!==result.requestedGames || coverage<result.requestedOpponents) && <p className="mt-3 text-xs text-amber-300">Cobertura parcial: interpreta solo las partidas realmente evaluadas.</p>}
     </section>
+    <section className={panel}>
+      <Heading title="Equipo auditado" note="Métricas simuladas; Lead % es frecuencia de selección inicial, no win rate como lead. Barras de movimientos: proporción de picks en que se usó el movimiento. Los conteos del motor son aproximados."/>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {team.pokemon.map(pokemon=>{
+          const m=auditedMon(pokemon.species);
+          const simulatedSet={...pokemon,moves:pokemon.moves.map(move=>{
+            const observed=m?.moves.find(x=>toId(x.move)===toId(move.name));
+            return {...move,usage:observed && Number.isFinite(observed.games)?Math.round(observed.games*1000)/10:null};
+          })};
+          return <PokemonCard key={pokemon.id} pokemon={simulatedSet} totalGames={report.games} accent="cyan" audit={{
+            score:m?.score_when_brought??null,selection:m?.brought??null,lead:m?.led??null,
+            details:m?<details className="border-t border-white/7 pt-2"><summary className="cursor-pointer text-xs font-bold text-cyan-200">Detalle de simulación</summary><div className="mt-2"><MonCard mon={m} species={pokemon.species} games={report.games} comparison={pickComparison(m,report.games,pooledPoints)}/></div></details>:undefined,
+          }}/>;
+        })}
+      </div>
+    </section>
+    <MatchupAttendanceView {...attendance} simulated emptyLabel="Sin evidencia en esta simulación" />
     <section className={panel}><Heading title="Rendimiento por arquetipo" color="text-fuchsia-300" note="Mismo clasificador de pastes de la auditoría anterior. Los estilos pueden solaparse."/>
       {a.archetypes.length?<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{a.archetypes.map(r=><article key={r.key} className={tile+" space-y-2"}><strong className="text-sm text-white">{r.key}</strong><Meter title="Score" value={r.score} accent="violet"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>:<p className="text-xs text-slate-400">Esta ejecución no contiene etiquetas de arquetipo. Aparecerán en una nueva auditoría con el runtime actualizado.</p>}
     </section>
@@ -154,13 +193,11 @@ export function OpenVgcAuditReport({result}: {result:OpenVgcResult}) {
       <section className={panel}><Heading title="Matchups duros" color="text-rose-200" note="Score < 45%; ordenados de peor a mejor."/><div className="space-y-3">{difficult.slice(0,5).map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>{!difficult.length && <p className="text-xs text-slate-400">Ninguno en este rango.</p>}</section>
     </div>
     <section className={panel}><Button variant="outline" onClick={()=>setShowAll(v=>!v)}>{showAll?"Ocultar":"Ver"} todos los matchups ({coverage})</Button>{showAll && <div className="mt-4 grid gap-3 xl:grid-cols-2">{sorted.map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>}</section>
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div>
       <section className={panel}><Heading title="Leads propios" note="Frecuencia global de los cuatro leads principales. Score observado solo en los cruces detallados que devuelve el motor."/><div className="space-y-3">{report.leads.map(l=>{const names=pairNames(l.lead).map(n=>ownAliases[n]??n);const r=a.leads.find(x=>x.key===pairKey(names.join(" + ")));return <article key={l.lead} className={tile+" space-y-2"}><Strip names={names}/><Meter title="Frecuencia global" value={l.share}/>{r && <><Meter title="Score en cruces detallados" value={r.score} accent="violet"/><p className="text-[10px] text-slate-400">{r.games} partidas del detalle parcial</p></>}</article>})}</div><p className="mt-3 text-[10px] text-slate-400">Cobertura de cruces de leads: {a.leadCoverage}/{report.games} partidas.</p></section>
-      <section className={panel}><Heading title="Uso del roster" color="text-violet-300" note="Picks, leads, score condicionado, KO, Mega, switches y decisiones."/><div className="space-y-3">{[...report.mons].sort((x,y)=>y.brought-x.brought).map(m=><MonCard key={m.mon} mon={m} species={ownAliases[m.mon]??m.mon} games={report.games} comparison={pickComparison(m,report.games,pooledPoints)}/>)}</div></section>
     </div>
     <section className={panel}><Heading title="Pokémon rivales ligados a derrotas" color="text-amber-300" note="Basado en los cuatro Pokémon realmente elegidos por el rival; no en el roster completo. Asociación, no causalidad. Score de tu equipo condicionado a ese pick."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.threats.filter(r=>r.games>=8&&r.rivals.size>=2&&r.score<.5).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><div className="flex items-center gap-2"><Sprite name={r.key} size={48}/><strong className="text-sm text-white">{r.key}</strong></div><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">≈ {r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>{!a.threats.some(r=>r.games>=8&&r.rivals.size>=2&&r.score<.5)&&<p className="text-xs text-slate-400">Sin señales negativas con muestra suficiente (mínimo 8 partidas y 2 rivales).</p>}</section>
     <section className={panel}><Heading title="Cores / leads rivales difíciles" color="text-amber-300" note="Cruces de leads observados en el detalle parcial (hasta seis por rival); no equivale a todos los picks ni a la distribución completa."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.cores.filter(r=>r.games>=4&&r.score<.5).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><Strip names={pairNames(r.key)}/><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales · muestra parcial</p></article>)}</div>{!a.cores.some(r=>r.games>=4&&r.score<.5)&&<p className="text-xs text-slate-400">Sin cruces negativos con al menos 4 partidas.</p>}</section>
-    <section className={panel}><Heading title="Uso de movimientos" note="Cuota de decisiones y proporción de picks en los que se usó. No implica que un movimiento poco usado sea malo."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{report.mons.map(m=><article key={m.mon} className={tile+" space-y-3"}><div className="flex items-center gap-2"><Sprite name={m.mon} species={ownAliases[m.mon]??m.mon} size={46}/><strong className="text-sm text-white">{m.mon}</strong></div>{m.moves.map(move=><Meter key={move.move} title={move.move} value={move.share} detail={pct(move.games)+" de picks con uso"}/>)}</article>)}</div></section>
     <section className={panel}><Heading title="Límites de evidencia" note="No mezclamos resultados LIGHT históricos con M-D. No hay replays individuales en este informe, así que no se pueden recuperar todavía el ajuste rival+lado, el score con/sin movimiento, ni los patrones de derrota basados en secuencias de turnos. Las frecuencias redondeadas se muestran como aproximadas."/>
       {result.rejected.length>0&&<details className="text-xs text-slate-400"><summary>Rivales rechazados</summary>{result.rejected.map(r=><p key={r.id}>{r.id}: {r.reason}</p>)}</details>}
       <p className="text-xs text-slate-400">Cobertura detallada: {a.detailedGames}/{report.games} partidas.</p>
