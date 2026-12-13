@@ -45,9 +45,9 @@ def root_for(version):
 
 def selected():
     # Explicit version is used by candidate validation and inherited workers.
-    version = os.environ.get("OPENVGCENGINE_VERSION") or read_state()["active"]
-    spec = release(version)
     state = read_state()
+    version = os.environ.get("OPENVGCENGINE_VERSION") or state["active"]
+    spec = release(version)
     managed_root = state.get("root") if version == state["active"] else None
     root = Path(os.environ.get("OPENVGCENGINE_ROOT") or managed_root or root_for(version)).expanduser()
     return version, spec, root
@@ -124,7 +124,13 @@ def prepare(version):
                                      headers={"User-Agent": "LikeNoOneEverWas"})
         print("Descargando release " + version, flush=True)
         with urllib.request.urlopen(req, timeout=60) as response, archive.open("wb") as f:
-            shutil.copyfileobj(response, f, length=1024 * 1024)
+            total = int(response.headers.get("Content-Length", "0"))
+            done = 0
+            for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                f.write(chunk)
+                done += len(chunk)
+                if done % (16 * 1024 * 1024) == 0:
+                    print(f"Descarga: {done // (1024*1024)} MiB / {total // (1024*1024) if total else '?' } MiB", flush=True)
         if digest(archive) != spec["sha256"]:
             raise ValueError("SHA256 del ZIP no coincide")
         unpack = temp / "unpack"
@@ -237,6 +243,8 @@ def activate(version):
     if version == state["active"]:
         return
     require_validated(version)
+    if os.environ.get("OPENVGCENGINE_VERSION") or os.environ.get("OPENVGCENGINE_ROOT") or os.environ.get("OPENVGCENGINE_PYTHON"):
+        raise ValueError("Quita las variables OPENVGCENGINE_* de esta terminal antes de activar")
     current_root = selected()[2].resolve()
     atomic_json(STATE, {"active": version, "root": str(root_for(version).resolve()),
                         "previous": state["active"], "previousRoot": str(current_root)})
@@ -245,6 +253,8 @@ def activate(version):
 def rollback():
     require_stopped()
     state = read_state()
+    if os.environ.get("OPENVGCENGINE_VERSION") or os.environ.get("OPENVGCENGINE_ROOT") or os.environ.get("OPENVGCENGINE_PYTHON"):
+        raise ValueError("Quita las variables OPENVGCENGINE_* antes de rollback")
     previous = state.get("previous")
     if not previous:
         raise ValueError("No hay instalación previa disponible")
