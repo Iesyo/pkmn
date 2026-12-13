@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeftRight, BookOpen, Database, Flame, Hammer, Library, RefreshCw, ScanSearch, Swords } from "lucide-react";
 
 import { LibraryCard } from "@/components/vgc/library-card";
+import { ArchiveTeamDialog, ArchivedTeamsDialog, type ArchivedTeamSummary } from "@/components/vgc/team-archive-dialogs";
 import { CreateFolderDialog, TeamFolderSection, type FolderDropPosition } from "@/components/vgc/team-folders";
 import { TeamOrderItem, type TeamDropPosition } from "@/components/vgc/team-order-item";
 import { TeamPanel } from "@/components/vgc/team-panel";
@@ -25,7 +26,7 @@ import { readComparisonSelection, resolveComparedVersions, writeComparisonSelect
 import type { TournamentTeamBuilderImport } from "@/lib/tournament-scouting";
 
 type ConnectionState = "checking" | "ready" | "error";
-type TeamsPayload = { teams?: TeamGroup[]; folders?: TeamFolder[] };
+type TeamsPayload = { teams?: TeamGroup[]; folders?: TeamFolder[]; archivedTeams?: ArchivedTeamSummary[] };
 type TeamOrganization = Record<string, { folderId: string | null; sortOrder: number }>;
 type PendingBuilderImport = TournamentTeamBuilderImport & { token: number };
 type PendingBuilderVersion = { version: TeamVersion; token: number };
@@ -123,6 +124,7 @@ export function VgcDashboard() {
   const dataEpoch = globalRefresh.epoch;
   useEffect(() => { void loadGlobalShowdownSnapshot().catch(() => undefined); }, [dataEpoch]);
   const [storedGroups, setStoredGroups] = useState<TeamGroup[]>([]);
+  const [archivedTeams, setArchivedTeams] = useState<ArchivedTeamSummary[]>([]);
   const [teamFolders, setTeamFolders] = useState<TeamFolder[]>([]);
   const [folderOrderSaving, setFolderOrderSaving] = useState(false);
   const folderOrderSavingRef = useRef(false);
@@ -171,6 +173,7 @@ export function VgcDashboard() {
       const payload = (await response.json()) as TeamsPayload;
       if (!response.ok) throw new Error("Persistence unavailable");
       setStoredGroups(payload.teams ?? []);
+      setArchivedTeams(payload.archivedTeams ?? []);
       setTeamFolders(sortFolders(payload.folders ?? []));
       setConnection("ready");
     } catch {
@@ -191,12 +194,14 @@ export function VgcDashboard() {
         return {
           teams: teamsPayload.teams ?? [],
           folders: teamsPayload.folders ?? [],
+          archivedTeams: teamsPayload.archivedTeams ?? [],
           showdownNames: settingsPayload.showdownNames ?? [],
         };
       })
-      .then(({ teams, folders, showdownNames: savedNames }) => {
+      .then(({ teams, folders, archivedTeams: archived, showdownNames: savedNames }) => {
         if (!active) return;
         setStoredGroups(teams);
+        setArchivedTeams(archived);
         setTeamFolders(sortFolders(folders));
         setShowdownNames(savedNames);
         setConnection("ready");
@@ -211,6 +216,7 @@ export function VgcDashboard() {
           .then((payload) => {
             if (!active || !payload) return;
             setStoredGroups(payload.teams ?? []);
+      setArchivedTeams(payload.archivedTeams ?? []);
             setTeamFolders(sortFolders(payload.folders ?? []));
           })
           .catch(() => undefined);
@@ -335,6 +341,21 @@ export function VgcDashboard() {
       teamOrderSavingRef.current = false;
       setTeamOrderSaving(false);
     }
+  }
+
+  async function handleTeamArchiveChanged(teamId: string, archived: boolean) {
+    if (archived) {
+      const team = storedGroups.find((entry) => entry.id === teamId);
+      setStoredGroups((current) => current.filter((entry) => entry.id !== teamId));
+      if (team) {
+        setArchivedTeams((current) => [{ id: team.id, name: team.name, archivedAt: new Date().toISOString() }, ...current.filter((entry) => entry.id !== teamId)]);
+        if (libraryTeamId === teamId) { setLibraryTeamId(""); setLibraryVersionId(""); }
+        if (team.versions.some((version) => version.id === builderVersionId)) setBuilderVersionId("");
+      }
+    } else {
+      setArchivedTeams((current) => current.filter((entry) => entry.id !== teamId));
+    }
+    await refresh();
   }
 
   async function handleFolderDeleted(folderId: string) {
@@ -472,7 +493,7 @@ export function VgcDashboard() {
             <aside className="rounded-[24px] border border-white/8 bg-slate-900/40 p-3 backdrop-blur-xl lg:sticky lg:top-24">
               <div className="flex items-center justify-between gap-2 px-1 pb-3">
                 <div><h2 className="flex items-center gap-2 text-sm font-black text-white"><BookOpen className="size-4 text-cyan-300" />Teams</h2><p className="mt-1 text-[10px] text-slate-600">{storedGroups.length} equipos · versiones inmutables · {teamFolders.length} carpetas</p></div>
-                <div className="flex items-center gap-1.5"><CreateFolderDialog onCreated={handleFolderCreated} /><AddTeamDialog onCreated={handleTeamCreated} /></div>
+                <div className="flex items-center gap-1.5"><ArchivedTeamsDialog teams={archivedTeams} onChanged={handleTeamArchiveChanged} /><CreateFolderDialog onCreated={handleFolderCreated} /><AddTeamDialog onCreated={handleTeamCreated} /></div>
               </div>
               <ScrollArea className="h-[calc(100vh-250px)] min-h-80 pr-2">
                 <div className="space-y-2">
@@ -530,7 +551,7 @@ export function VgcDashboard() {
               </ScrollArea>
             </aside>
             <div className="min-w-0">
-              {libraryTeam && libraryVersion ? <><div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/8 bg-slate-950/60 p-3"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-500">Equipo seleccionado</p><p className="mt-1 text-sm font-bold text-white">{libraryTeam.name}</p></div><div className="flex flex-wrap items-center gap-2"><Select value={libraryVersion.id} onValueChange={setLibraryVersionId}><SelectTrigger className="min-w-44 border-white/10 bg-white/4 sm:min-w-48"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200">{libraryTeam.versions.map((version) => <SelectItem key={version.id} value={version.id}>Versión {formatVersion(version)} · {version.games} G</SelectItem>)}</SelectContent></Select><NewVersionDialog team={libraryTeam} onCreated={handleVersionCreated} /></div></div><TeamPanel version={libraryVersion} accent="cyan" onMatchCreated={refresh} extraAction={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => openInWarRoom(libraryVersion)} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={() => openInBuilder(libraryVersion)} className="gap-2 rounded-full border-cyan-300/15 bg-cyan-300/5 text-cyan-100"><Hammer className="size-4" />Editar en Builder</Button></div>} /></> : <div className="rounded-2xl border border-white/8 bg-slate-950/55 px-5 py-12 text-center"><BookOpen className="mx-auto size-7 text-slate-700" /><p className="mt-3 text-sm font-semibold text-slate-400">Todavía no hay equipos guardados</p><p className="mt-1 text-xs text-slate-600">Crea tu primer Team para ver aquí sus versiones, estadísticas e historial.</p></div>}
+              {libraryTeam && libraryVersion ? <><div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/8 bg-slate-950/60 p-3"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-500">Equipo seleccionado</p><p className="mt-1 text-sm font-bold text-white">{libraryTeam.name}</p></div><div className="flex flex-wrap items-center gap-2"><Select value={libraryVersion.id} onValueChange={setLibraryVersionId}><SelectTrigger className="min-w-44 border-white/10 bg-white/4 sm:min-w-48"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200">{libraryTeam.versions.map((version) => <SelectItem key={version.id} value={version.id}>Versión {formatVersion(version)} · {version.games} G</SelectItem>)}</SelectContent></Select><NewVersionDialog team={libraryTeam} onCreated={handleVersionCreated} /><ArchiveTeamDialog key={libraryTeam.id} team={libraryTeam} onChanged={handleTeamArchiveChanged} /></div></div><TeamPanel version={libraryVersion} accent="cyan" onMatchCreated={refresh} extraAction={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => openInWarRoom(libraryVersion)} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={() => openInBuilder(libraryVersion)} className="gap-2 rounded-full border-cyan-300/15 bg-cyan-300/5 text-cyan-100"><Hammer className="size-4" />Editar en Builder</Button></div>} /></> : <div className="rounded-2xl border border-white/8 bg-slate-950/55 px-5 py-12 text-center"><BookOpen className="mx-auto size-7 text-slate-700" /><p className="mt-3 text-sm font-semibold text-slate-400">Todavía no hay equipos guardados</p><p className="mt-1 text-xs text-slate-600">Crea tu primer Team para ver aquí sus versiones, estadísticas e historial.</p></div>}
             </div>
           </div>
         </TabsContent>
