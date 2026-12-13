@@ -3,17 +3,19 @@ import { createTeam, listTeamGroups } from "@/db/queries";
 import { listOwnedTeamIds } from "@/db/scouting-pastes";
 import { listTeamFolders, listTeamOrganization, moveTeamToFolder } from "@/db/team-folders";
 import { apiError } from "@/lib/http";
+import { listArchivedTeams } from "@/db/team-archive";
 import type { PokemonSet } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const [rawTeams, ownedIds, folders, organization] = await Promise.all([
+    const [rawTeams, ownedIds, folders, organization, archivedTeams] = await Promise.all([
       listTeamGroups(),
       listOwnedTeamIds(),
       listTeamFolders(),
       listTeamOrganization(),
+      listArchivedTeams(),
     ]);
     const teams = await enrichTeamsWithOpponentPicks(rawTeams.filter((team) => ownedIds.has(team.id)));
     return Response.json({
@@ -22,6 +24,7 @@ export async function GET() {
         ...(organization[team.id] ?? { folderId: null, sortOrder: 0 }),
       })),
       folders,
+      archivedTeams,
     });
   } catch (error) {
     return apiError(error);
