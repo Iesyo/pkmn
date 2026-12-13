@@ -226,7 +226,7 @@ export function OpenVgcAudit({ team, season }: { team: TeamVersion; season: WarR
         <p>{message || job?.message} {job?.elapsedSeconds != null ? " · " + Math.round(job.elapsedSeconds) + " s" : ""}</p>
         {job?.total ? <><Progress value={progress} /><p>{Math.floor(job.completed ?? 0)} / {job.total} {job.stage === "preflight" ? "pastes" : "partidas"}{job.stage === "games" && active(job) && progress > 0 && job.elapsedSeconds != null ? " · ETA aprox. " + Math.round(job.elapsedSeconds * (100 / progress - 1)) + " s" : ""}</p></> : null}
       </div>}
-      {result && <OpenVgcAuditReport result={result}/>}
+      {result && <OpenVgcAuditReport result={result} team={team}/>}
     </section>
   );
 }
