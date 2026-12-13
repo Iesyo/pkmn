@@ -72,9 +72,15 @@ def project_details(raw, actor_map, before):
     result = []
     for actor, target, move, kind, percent, amount, crit in raw:
         source, dest = actor_map.get(actor), actor_map.get(target)
-        if source not in slots or dest not in slots or not move:
+        if source not in slots or dest not in slots:
             continue
-        if kind not in ("hit","miss","blocked","immune","substitute"):
+        if kind == "flinch":
+            # A prevented action is public; the unexecuted selected move is not.
+            if source != dest:
+                continue
+            move = ""
+            percent, amount, crit = 0., 0, False
+        elif not move or kind not in ("hit","miss","blocked","immune","substitute"):
             continue
         if not math.isfinite(percent) or not 0 <= percent <= 100 or amount < 0:
             continue
@@ -123,6 +129,9 @@ def delta_log(before, after, events=(), details=()):
         actor = detail["actor_species"] + (" (rival)" if source.startswith("p2") else "")
         target = detail["target_species"] + (" (rival)" if dest.startswith("p2") else "")
         kind = detail["kind"]
+        if kind == "flinch":
+            add(actor + " retrocedió (FLINCH) y no pudo actuar.", "flinch")
+            continue
         add(f"{actor} · {detail['move']} → {target}: {detail_label(detail)}."
             + (" ¡Golpe crítico!" if detail["critical"] else ""),
             "critical" if detail["critical"] else "damage" if kind=="hit" else kind)
