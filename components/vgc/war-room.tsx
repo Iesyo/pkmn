@@ -22,7 +22,7 @@ import { formatVersion } from "@/lib/team-builder";
 import { hydrateSetFromSnapshot, type ShowdownSnapshot } from "@/lib/showdown-data";
 import type { PokemonSet, TeamGroup, TeamVersion } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { auditTeam, isWarRoomCorpusResponse, prepareMatchup, type WarRoomAuditResult, type WarRoomCorpusResponse, type WarRoomCorpusTeam, type WarRoomMatchupResult } from "@/lib/war-room";
+import { legalityAudit, isWarRoomCorpusResponse, prepareMatchup, type WarRoomAuditResult, type WarRoomCorpusResponse, type WarRoomCorpusTeam, type WarRoomMatchupResult } from "@/lib/war-room";
 
 type WarRoomMode = "audit" | "matchup" | "sparring";
 
@@ -44,7 +44,7 @@ const MODES: Array<{
     id: "audit",
     label: "Auditar mi Team",
     short: "Audit",
-    description: "Legalidad vigente, amenazas, cores desfavorables y huecos reales.",
+    description: "Audita el rendimiento del Team en partidas simuladas contra el meta competitivo.",
     icon: Shield,
   },
   {
@@ -117,47 +117,21 @@ function PokemonPill({ species, tone = "slate" }: { species: string; tone?: "cya
   );
 }
 
-function Metric({ label, value, detail, tone = "slate" }: { label: string; value: string | number; detail: string; tone?: "cyan" | "emerald" | "amber" | "rose" | "slate" }) {
-  const tones = {
-    cyan: "text-cyan-200",
-    emerald: "text-emerald-200",
-    amber: "text-amber-200",
-    rose: "text-rose-200",
-    slate: "text-white",
-  };
-  return (
-    <div className="rounded-2xl border border-white/7 bg-slate-950/55 p-4">
-      <p className="text-[9px] font-black uppercase tracking-[0.15em] text-slate-600">{label}</p>
-      <p className={cn("mt-2 text-2xl font-black", tones[tone])}>{value}</p>
-      <p className="mt-1 text-[10px] leading-4 text-slate-500">{detail}</p>
-    </div>
-  );
-}
-
 function EvidenceNote({ children }: { children: React.ReactNode }) {
   return <div className="flex items-start gap-2 rounded-xl border border-cyan-300/10 bg-cyan-300/[0.035] px-3 py-2.5 text-[10px] leading-4 text-slate-400"><Info className="mt-0.5 size-3.5 shrink-0 text-cyan-300" />{children}</div>;
 }
 
-function AuditView({ result }: { result: WarRoomAuditResult }) {
-  const legalityTone = result.legality.status === "legal" ? "emerald" : result.legality.status === "review" ? "amber" : "rose";
-  const legalityLabel = result.legality.status === "legal" ? "Legal" : result.legality.status === "review" ? "Revisar" : "Bloqueado";
+function LegalityView({ legality }: { legality: WarRoomAuditResult["legality"] }) {
+  const legalityLabel = legality.status === "legal" ? "Legal" : legality.status === "review" ? "Revisar" : "Bloqueado";
   return (
-    <div className="space-y-4">
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label={`Regulación ${CHAMPIONS_REGULATION}`} value={legalityLabel} detail={`${result.legality.blockers} bloqueos · ${result.legality.warnings} avisos`} tone={legalityTone} />
-        <Metric label="Corpus auditado" value={result.summary.corpusTeams.toLocaleString("es-MX")} detail={`Teams públicos de Champions ${CHAMPIONS_REGULATION}`} tone="cyan" />
-        <Metric label="Amenazas altas" value={result.summary.criticalThreats + result.summary.highThreats} detail={`${result.summary.unresolvedThreats} sin cobertura directa`} tone="amber" />
-        <Metric label="Huecos estructurales" value={result.gaps.length} detail="Defensa, cobertura y funciones visibles" tone={result.gaps.some((gap) => gap.severity === "high") ? "rose" : "slate"} />
-      </section>
-
-      <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
+    <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-300">Chequeo reglamentario</p><h2 className="mt-1 text-lg font-black text-white">Champions {CHAMPIONS_REGULATION}, campo por campo</h2></div>
-          <Badge variant="outline" className={cn("text-[9px]", result.legality.status === "legal" ? "border-emerald-300/20 bg-emerald-300/7 text-emerald-200" : result.legality.status === "review" ? "border-amber-300/20 bg-amber-300/7 text-amber-200" : "border-rose-300/20 bg-rose-300/7 text-rose-200")}>{legalityLabel}</Badge>
+          <Badge variant="outline" className={cn("text-[9px]", legality.status === "legal" ? "border-emerald-300/20 bg-emerald-300/7 text-emerald-200" : legality.status === "review" ? "border-amber-300/20 bg-amber-300/7 text-amber-200" : "border-rose-300/20 bg-rose-300/7 text-rose-200")}>{legalityLabel}</Badge>
         </div>
-        {result.legality.issues.length ? (
+        {legality.issues.length ? (
           <div className="mt-4 grid gap-2 lg:grid-cols-2">
-            {result.legality.issues.map((issue) => (
+            {legality.issues.map((issue) => (
               <div key={issue.id} className={cn("rounded-xl border px-3 py-2.5", issue.severity === "blocker" ? "border-rose-300/14 bg-rose-300/[0.045]" : "border-amber-300/14 bg-amber-300/[0.045]")}>
                 <div className="flex items-center gap-2"><AlertTriangle className={cn("size-3.5", issue.severity === "blocker" ? "text-rose-300" : "text-amber-300")} /><strong className="text-[10px] text-slate-200">{issue.subject}</strong></div>
                 <p className="mt-1 text-[10px] leading-4 text-slate-500">{issue.detail}</p>
@@ -167,55 +141,7 @@ function AuditView({ result }: { result: WarRoomAuditResult }) {
         ) : (
           <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-300/12 bg-emerald-300/[0.04] px-4 py-3 text-xs text-emerald-200"><CheckCircle2 className="size-4" />No se detectaron infracciones ni campos incompletos.</div>
         )}
-      </section>
-
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.75fr)]">
-        <div className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
-          <div className="flex items-end justify-between gap-3"><div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-amber-300">Threat board</p><h2 className="mt-1 text-lg font-black text-white">Amenazas prioritarias</h2></div><Badge variant="outline" className="border-amber-300/15 bg-amber-300/7 text-[9px] text-amber-200">No es win rate</Badge></div>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {result.threats.slice(0, 10).map((threat) => (
-              <article key={threat.species} className="rounded-2xl border border-white/7 bg-slate-950/55 p-4">
-                <div className="flex items-start gap-3">
-                  <Image src={getSpriteUrl(threat.species)} alt={threat.species} width={56} height={56} unoptimized className="size-14 shrink-0 object-contain" />
-                  <div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><h3 className="truncate text-sm font-black text-white">{threat.species}</h3><span className={cn("text-[9px] font-black uppercase", threat.tier === "crítica" ? "text-rose-300" : threat.tier === "alta" ? "text-amber-300" : "text-slate-500")}>{threat.tier}</span></div><div className="mt-2 flex items-center gap-2"><Progress value={threat.score} className="h-1.5 bg-white/7 [&_[data-slot=progress-indicator]]:bg-amber-300" /><span className="w-8 text-right font-mono text-[9px] text-amber-200">{threat.score}</span></div><p className="mt-1 text-[9px] text-slate-600">{threat.appearances} equipos · {threat.usageRate}% del corpus</p></div>
-                </div>
-                <p className="mt-3 text-[10px] leading-4 text-slate-400">{threat.reasons.slice(1, 3).join(" ")}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">{threat.answers.length ? threat.answers.slice(0, 3).map((species) => <PokemonPill key={species} species={species} tone="cyan" />) : <Badge variant="outline" className="border-rose-300/15 bg-rose-300/7 text-[9px] text-rose-200">Sin respuesta directa</Badge>}</div>
-              </article>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
-            <p className="text-[9px] font-black uppercase tracking-[0.16em] text-rose-300">Gap report</p><h2 className="mt-1 text-lg font-black text-white">Huecos reales</h2>
-            <div className="mt-4 space-y-2">
-              {result.gaps.length ? result.gaps.map((gap) => (
-                <div key={gap.id} className="rounded-xl border border-white/7 bg-slate-950/55 p-3">
-                  <div className="flex items-center justify-between gap-2"><strong className="text-[10px] text-slate-200">{gap.title}</strong><Badge variant="outline" className={cn("text-[8px] uppercase", gap.severity === "high" ? "border-rose-300/15 text-rose-200" : gap.severity === "medium" ? "border-amber-300/15 text-amber-200" : "border-white/10 text-slate-500")}>{gap.severity}</Badge></div>
-                  <p className="mt-1 text-[10px] leading-4 text-slate-500">{gap.detail}</p><p className="mt-2 font-mono text-[8px] text-slate-700">{gap.evidence}</p>
-                </div>
-              )) : <p className="text-xs text-slate-500">No se detectaron huecos estructurales con estas reglas.</p>}
-            </div>
-          </section>
-        </div>
-      </section>
-
-      <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
-        <p className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-300">Core pressure</p><h2 className="mt-1 text-lg font-black text-white">Cores desfavorables recurrentes</h2>
-        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {result.cores.slice(0, 6).map((core) => (
-            <article key={core.id} className="rounded-2xl border border-white/7 bg-slate-950/55 p-4">
-              <div className="flex flex-wrap gap-2">{core.species.map((species) => <PokemonPill key={species} species={species} tone="violet" />)}</div>
-              <div className="mt-3 flex items-center gap-2"><Progress value={core.score} className="h-1.5 bg-white/7 [&_[data-slot=progress-indicator]]:bg-violet-300" /><span className="font-mono text-[9px] text-violet-200">{core.score}</span></div>
-              <p className="mt-2 text-[10px] leading-4 text-slate-500">{core.reasons.slice(0, 3).join(" ")}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid gap-2 lg:grid-cols-3">{result.notes.map((note) => <EvidenceNote key={note}>{note}</EvidenceNote>)}</div>
-    </div>
+    </section>
   );
 }
 
@@ -364,9 +290,9 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
     return () => { active = false; };
   }, [reloadKey, season, catalogReady, dataEpoch]);
 
-  const audit = useMemo(() => workingTeam && resources
-    ? auditTeam(workingTeam.pokemon.filter((set) => set.species.trim()), resources.corpus.teams, resources.snapshot, { teamFormat: workingTeam.format })
-    : null, [resources, workingTeam]);
+  const legality = useMemo(() => mode === "audit" && workingTeam && resources
+    ? legalityAudit(workingTeam.pokemon.filter((set) => set.species.trim()), resources.snapshot, workingTeam.format ?? "champions")
+    : null, [mode, resources, workingTeam]);
 
   const matchup = useMemo(() => workingTeam && selectedRival && resources
     ? prepareMatchup(workingTeam.pokemon.filter((set) => set.species.trim()), selectedRival, resources.snapshot, rivalState.teamId === selectedRival.id ? rivalState.sets : null)
@@ -444,7 +370,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
       {workingTeam && mode === "audit" && season ? (
         <OpenVgcAudit key={season.formatId + ":" + workingTeamKey} team={workingTeam} season={season} />
       ) : null}
-      {resources && workingTeam && mode === "audit" && audit ? <AuditView result={audit} /> : null}
+      {mode === "audit" && legality ? <LegalityView legality={legality} /> : null}
 
       {resources && workingTeam && mode === "matchup" ? <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} onSelect={(team) => void selectRival(team)} /><MatchupView result={matchup} rivalState={rivalState} /></div> : null}
 
