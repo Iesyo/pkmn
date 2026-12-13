@@ -63,6 +63,20 @@ def install_sparring_routes(app, service, snapshot, jobs):
             raise HTTPException(404, "Partida no encontrada en este equipo o versión.")
         return record
 
+    @app.post("/openvgc-sparring/history/{game_id}/delete")
+    async def delete_history(game_id: str, request: HistoryScope):
+        if len(game_id) != 32 or any(c not in "0123456789abcdef" for c in game_id):
+            raise HTTPException(404, "Partida no encontrada.")
+        if not request.teamId and not (request.teamVersionId and request.teamPaste):
+            raise HTTPException(422, "Falta el equipo o la versión de la partida.")
+        try:
+            removed = history.delete_team_game(request.teamId, request.versionIds, game_id) if request.teamId else history.delete(request.teamVersionId, request.teamPaste, game_id)
+        except (OSError, sqlite3.Error) as e:
+            raise HTTPException(503, "No se pudo borrar la partida del historial local.") from e
+        if not removed:
+            raise HTTPException(404, "Partida no encontrada en este equipo o versión.")
+        return {"deleted": True, "id": game_id}
+
     class Command(BaseModel):
         op: Literal["start", "advance", "undo", "rewind", "preview", "preview_hint", "hint", "save", "close"]
         revision: StrictInt | None = None

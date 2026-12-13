@@ -80,6 +80,37 @@ class HistoryTest(unittest.TestCase):
         self.assertIsNone(self.db.team_history("group",scope,saved,game_id="e"))
         self.assertEqual(len(self.db.team_history("group",scope,saved,limit=1)),1)
 
+    def test_delete_respects_team_scope_including_legacy(self):
+        for item in (dict(record("a","v1"), team_id="group", is_draft=False),
+                     dict(record("b","v2","Edited"), team_id="group", is_draft=True),
+                     record("c","v1","Draft"),
+                     dict(record("d","v1"), team_id="other"),
+                     record("e","unrelated")):
+            self.db.save(item)
+        self.assertFalse(self.db.delete_team_game("group",["v1","v2"],"d"))
+        self.assertFalse(self.db.delete_team_game("group",["v1","v2"],"e"))
+        self.assertTrue(self.db.delete_team_game("group",["v1","v2"],"b"))
+        self.assertTrue(self.db.delete_team_game("group",["v1","v2"],"c"))
+        self.assertFalse(self.db.delete_team_game("group",["v1","v2"],"b"))
+        reopened=HistoryStore(self.path)
+        self.assertEqual([r["id"] for r in reopened.team_history("group",["v1","v2"],[])],["a"])
+        self.assertIsNotNone(reopened.team_history("other",["v1"],[],game_id="d"))
+        self.assertIsNotNone(reopened.get("unrelated","Gardevoir","e"))
+        with self.assertRaises(ValueError):
+            self.db.delete_team_game("",["v1"],"a")
+
+    def test_delete_legacy_exact_paste_scope(self):
+        self.db.save(record("a","v1","Gardevoir"))
+        self.db.save(record("b","v1","Edited"))
+        self.assertFalse(self.db.delete("v2","Gardevoir","a"))
+        self.assertFalse(self.db.delete("v1","Edited","a"))
+        self.assertTrue(self.db.delete("v1","Gardevoir","a"))
+        self.assertIsNone(HistoryStore(self.path).get("v1","Gardevoir","a"))
+        self.assertIsNotNone(self.db.get("v1","Edited","b"))
+        self.assertFalse(self.db.delete("v1","Gardevoir","a"))
+        with self.assertRaises(ValueError):
+            self.db.delete("","Gardevoir","b")
+
     def test_completion_metadata_and_no_secret_seed(self):
         class Session:
             def export_public_replay(self, evaluations):

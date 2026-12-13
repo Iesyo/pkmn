@@ -70,15 +70,19 @@ class HistoryStore:
                 (version_id, paste_key(paste), limit, offset)).fetchall()
             return [dict(row, assisted=bool(row["assisted"])) for row in rows]
 
-    def team_history(self, team_id, version_ids, saved_versions, *, game_id=None, limit=50, offset=0):
-        """Group by stable team ID; legacy archives may be linked by known version IDs only."""
+    @staticmethod
+    def _team_scope(team_id, version_ids):
         ids = list(dict.fromkeys(version_ids))
         clauses = ["json_extract(payload, '$.team_id') = ?"]
         args = [team_id]
         if ids:
             clauses.append("(COALESCE(json_extract(payload, '$.team_id'), '') = '' AND version_id IN (" + ",".join("?" for _ in ids) + "))")
             args.extend(ids)
-        where = "(" + " OR ".join(clauses) + ")"
+        return "(" + " OR ".join(clauses) + ")", args
+
+    def team_history(self, team_id, version_ids, saved_versions, *, game_id=None, limit=50, offset=0):
+        """Group by stable team ID; legacy archives may be linked by known version IDs only."""
+        where, args = self._team_scope(team_id, version_ids)
         with closing(self.connect()) as db:
             if game_id is not None:
                 row = db.execute("SELECT payload FROM sparring_games WHERE " + where + " AND id=?", (*args, game_id)).fetchone()
@@ -98,6 +102,23 @@ class HistoryStore:
                            "own_species":[m["species"] for m in sheets.get("p1", [])],
                            "rival_species":[m["species"] for m in sheets.get("p2", [])]})
         return result
+
+    def delete_team_game(self, team_id, version_ids, game_id):
+        """Delete only an archive belonging to this same history scope."""
+        if not team_id:
+            raise ValueError("Missing team ID")
+        where, args = self._team_scope(team_id, version_ids)
+        with closing(self.connect()) as db, db:
+            return db.execute("DELETE FROM sparring_games WHERE " + where + " AND id=?",
+                              (*args, game_id)).rowcount == 1
+
+    def delete(self, version_id, paste, game_id):
+        """Legacy exact-version scope; never delete by game ID alone."""
+        if not version_id or not paste:
+            raise ValueError("Missing version or paste")
+        with closing(self.connect()) as db, db:
+            return db.execute("DELETE FROM sparring_games WHERE id=? AND version_id=? AND paste_key=?",
+                              (game_id, version_id, paste_key(paste))).rowcount == 1
 
     def get(self, version_id, paste, game_id):
         with closing(self.connect()) as db:
