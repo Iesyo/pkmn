@@ -12,6 +12,8 @@ import { formatVersion } from "@/lib/team-builder";
 import { PokemonCard } from "./pokemon-card";
 import { SummaryMetric } from "./team-panel";
 import { MatchupAttendanceView } from "./matchup-attendance";
+import { LeadsPanel, type SimulatedLeads } from "./leads-panel";
+import { MIN_BEST_LEAD_GAMES } from "@/lib/team-stats";
 import { auditAttendance, pickComparison, scoreInterval } from "@/lib/openvgc-audit-metrics.mjs";
 
 type MoveUse = { move: string; share: number; games: number; targets?: { to: string; share: number }[] };
@@ -129,6 +131,27 @@ export function OpenVgcAuditReport({result, team}: {result:OpenVgcResult;team:Te
   const attendance=useMemo(()=>auditAttendance(report.opponents),[report.opponents]);
   const meta=useMemo(()=>new Map(result.accepted.map(x=>[x.id,x])),[result]);
   const ownAliases=Object.fromEntries(report.mons.map((m,i)=>[m.mon,report.team?.species[i] ?? m.mon]));
+  // Global frequencies and partial joint-lead scores have different denominators.
+  // Never turn the latter into exact victories or infer frequencies for unlisted pairs.
+  const frequencies = new Map<string, number>();
+  for (const lead of report.leads) {
+    const names = pairNames(lead.lead).map(n=>ownAliases[n]??n);
+    if (names.length!==2 || names[0]===names[1] || !Number.isFinite(lead.share) || lead.share<=0 || lead.share>1) continue;
+    const key=pairKey(names.join(" + "));
+    frequencies.set(key,(frequencies.get(key)??0)+lead.share);
+  }
+  const scoredLeads = a.leads.filter(r=>pairNames(r.key).length===2 && r.games>0 && Number.isFinite(r.score) && r.score>=0 && r.score<=1);
+  const simulationLeads: SimulatedLeads = {
+    coverage:a.leadCoverage,
+    common:[...frequencies.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).map(([key,share])=>{
+      const score=scoredLeads.find(r=>r.key===key);
+      return {species:pairNames(key),value:pct(share),label:"de uso",
+        detail:`≈ ${Math.round(share*report.games)} de ${report.games} partidas`+(score?` · score parcial ${pct(score.score)} (n=${score.games})`:" · sin score detallado")};
+    }),
+    best:scoredLeads.filter(r=>r.games>=MIN_BEST_LEAD_GAMES).sort((a,b)=>
+      scoreInterval(b.score,b.games)[0]-scoreInterval(a.score,a.games)[0] || b.score-a.score || b.games-a.games || a.key.localeCompare(b.key)
+    ).map(r=>({species:pairNames(r.key),value:pct(r.score),label:"score parcial",detail:`${r.games} partidas del detalle`})),
+  };
   const sorted=[...report.opponents].sort((x,y)=>x.score-y.score || y.games-x.games || x.id.localeCompare(y.id));
   const difficult=sorted.filter(r=>r.score<.45), favorable=sorted.filter(r=>r.score>=.55).reverse();
   const coverage=report.opponents.length;
@@ -184,6 +207,7 @@ export function OpenVgcAuditReport({result, team}: {result:OpenVgcResult;team:Te
         })}
       </div>
     </section>
+    <LeadsPanel simulation={simulationLeads} totalGames={report.games} />
     <MatchupAttendanceView {...attendance} simulated emptyLabel="Sin evidencia en esta simulación" />
     <section className={panel}><Heading title="Rendimiento por arquetipo" color="text-fuchsia-300" note="Mismo clasificador de pastes de la auditoría anterior. Los estilos pueden solaparse."/>
       {a.archetypes.length?<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{a.archetypes.map(r=><article key={r.key} className={tile+" space-y-2"}><strong className="text-sm text-white">{r.key}</strong><Meter title="Score" value={r.score} accent="violet"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>:<p className="text-xs text-slate-400">Esta ejecución no contiene etiquetas de arquetipo. Aparecerán en una nueva auditoría con el runtime actualizado.</p>}
@@ -193,9 +217,6 @@ export function OpenVgcAuditReport({result, team}: {result:OpenVgcResult;team:Te
       <section className={panel}><Heading title="Matchups duros" color="text-rose-200" note="Score < 45%; ordenados de peor a mejor."/><div className="space-y-3">{difficult.slice(0,5).map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>{!difficult.length && <p className="text-xs text-slate-400">Ninguno en este rango.</p>}</section>
     </div>
     <section className={panel}><Button variant="outline" onClick={()=>setShowAll(v=>!v)}>{showAll?"Ocultar":"Ver"} todos los matchups ({coverage})</Button>{showAll && <div className="mt-4 grid gap-3 xl:grid-cols-2">{sorted.map(r=><MatchupCard key={r.id} row={r} meta={meta.get(r.id)} ownAliases={ownAliases}/>)}</div>}</section>
-    <div>
-      <section className={panel}><Heading title="Leads propios" note="Frecuencia global de los cuatro leads principales. Score observado solo en los cruces detallados que devuelve el motor."/><div className="space-y-3">{report.leads.map(l=>{const names=pairNames(l.lead).map(n=>ownAliases[n]??n);const r=a.leads.find(x=>x.key===pairKey(names.join(" + ")));return <article key={l.lead} className={tile+" space-y-2"}><Strip names={names}/><Meter title="Frecuencia global" value={l.share}/>{r && <><Meter title="Score en cruces detallados" value={r.score} accent="violet"/><p className="text-[10px] text-slate-400">{r.games} partidas del detalle parcial</p></>}</article>})}</div><p className="mt-3 text-[10px] text-slate-400">Cobertura de cruces de leads: {a.leadCoverage}/{report.games} partidas.</p></section>
-    </div>
     <section className={panel}><Heading title="Pokémon rivales ligados a derrotas" color="text-amber-300" note="Basado en los cuatro Pokémon realmente elegidos por el rival; no en el roster completo. Asociación, no causalidad. Score de tu equipo condicionado a ese pick."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.threats.filter(r=>r.games>=8&&r.rivals.size>=2&&r.score<.5).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><div className="flex items-center gap-2"><Sprite name={r.key} size={48}/><strong className="text-sm text-white">{r.key}</strong></div><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">≈ {r.games} partidas · {r.rivals.size} rivales</p><Interval score={r.score} games={r.games}/></article>)}</div>{!a.threats.some(r=>r.games>=8&&r.rivals.size>=2&&r.score<.5)&&<p className="text-xs text-slate-400">Sin señales negativas con muestra suficiente (mínimo 8 partidas y 2 rivales).</p>}</section>
     <section className={panel}><Heading title="Cores / leads rivales difíciles" color="text-amber-300" note="Cruces de leads observados en el detalle parcial (hasta seis por rival); no equivale a todos los picks ni a la distribución completa."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{a.cores.filter(r=>r.games>=4&&r.score<.5).slice(0,12).map(r=><article key={r.key} className={tile+" space-y-2"}><Strip names={pairNames(r.key)}/><Meter title="Nuestro score" value={r.score} accent="rose"/><p className="text-xs text-slate-400">{r.games} partidas · {r.rivals.size} rivales · muestra parcial</p></article>)}</div>{!a.cores.some(r=>r.games>=4&&r.score<.5)&&<p className="text-xs text-slate-400">Sin cruces negativos con al menos 4 partidas.</p>}</section>
     <section className={panel}><Heading title="Límites de evidencia" note="No mezclamos resultados LIGHT históricos con M-D. No hay replays individuales en este informe, así que no se pueden recuperar todavía el ajuste rival+lado, el score con/sin movimiento, ni los patrones de derrota basados en secuencias de turnos. Las frecuencias redondeadas se muestran como aproximadas."/>
