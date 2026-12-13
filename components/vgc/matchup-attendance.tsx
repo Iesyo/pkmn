@@ -6,7 +6,6 @@ import {
   calculateOpponentPokemonStats,
   rankOpponentMatchups,
   winRate,
-  type OpponentPokemonStat,
 } from "@/lib/team-stats";
 import type { MatchRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -38,6 +37,8 @@ const panelStyles = {
   },
 } as const;
 
+export type AttendanceRow = { species: string; games: number; points: number; winRate: number; attendanceRate: number };
+
 function StatPanel({
   title,
   stats,
@@ -45,17 +46,19 @@ function StatPanel({
   totalGames,
   emptyLabel,
   icon: Icon,
+  simulated = false,
 }: {
   title: string;
-  stats: OpponentPokemonStat[];
+  stats: AttendanceRow[];
   kind: keyof typeof panelStyles;
   totalGames: number;
   emptyLabel: string;
   icon: React.ComponentType<{ className?: string }>;
+  simulated?: boolean;
 }) {
   const style = panelStyles[kind];
   const isAttendance = kind === "highest" || kind === "lowest";
-  const rows: Array<OpponentPokemonStat | null> = [
+  const rows: Array<AttendanceRow | null> = [
     ...stats.slice(0, 5),
     ...Array(Math.max(0, 5 - stats.length)).fill(null),
   ];
@@ -79,13 +82,15 @@ function StatPanel({
               <p className="text-[9px] text-slate-600">
                 {stat ? (isAttendance
                   ? `visto en ${stat.games} de ${totalGames}`
-                  : kind === "worst"
-                    ? `${stat.games - stat.wins} derrotas en ${stat.games} partidas`
-                    : `${stat.wins} victorias en ${stat.games} partidas`) : emptyLabel}
+                  : simulated
+                    ? `≈ ${stat.games} picks · score simulado`
+                    : kind === "worst"
+                      ? `${stat.games - stat.points} derrotas en ${stat.games} partidas`
+                      : `${stat.points} victorias en ${stat.games} partidas`) : emptyLabel}
               </p>
             </div>
             <span className={cn("font-mono text-[10px] font-bold tabular-nums", stat ? style.metric : "text-slate-700")}>
-              {stat ? `${isAttendance ? stat.attendanceRate : kind === "worst" ? winRate(stat.games - stat.wins, stat.games) : stat.winRate}%` : "—"}
+              {stat ? `${isAttendance ? stat.attendanceRate : kind === "worst" ? winRate(stat.games - stat.points, stat.games) : stat.winRate}%` : "—"}
             </span>
           </div>
         ))}
@@ -104,20 +109,28 @@ export function MatchupAttendance({ matches }: { matches: MatchRecord[] }) {
   const byHighest = [...previewStats].sort((a, b) => b.attendanceRate - a.attendanceRate || b.games - a.games || a.species.localeCompare(b.species));
   const byLowest = [...previewStats].sort((a, b) => a.attendanceRate - b.attendanceRate || b.games - a.games || a.species.localeCompare(b.species));
 
+  const display = (rows: typeof pickStats) => rows.map(row => ({ ...row, points: row.wins }));
+  return <MatchupAttendanceView best={display(byBest)} worst={display(byWorst)} highest={display(byHighest)} lowest={display(byLowest)} totalGames={matches.length} gamesWithPicks={gamesWithPicks} emptyLabel={emptyLabel} />;
+}
+
+export function MatchupAttendanceView({best, worst, highest, lowest, totalGames, gamesWithPicks, emptyLabel = "Sin datos disponibles", simulated = false}: {
+  best: AttendanceRow[]; worst: AttendanceRow[]; highest: AttendanceRow[]; lowest: AttendanceRow[];
+  totalGames: number; gamesWithPicks: number; emptyLabel?: string; simulated?: boolean;
+}) {
   return (
     <section className="rounded-2xl border border-white/8 bg-slate-950/45 p-3 sm:p-4">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h3 className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400"><BarChart3 className="size-3.5 text-cyan-300" />Matchups & Attendance</h3>
-          <p className="mt-1 text-[10px] text-slate-600">Best: más victorias que derrotas; Worst: más derrotas que victorias. Empates fuera de ambas listas. Orden por cantidad frente a los picks rivales; asistencia según Team Preview.</p>
+          <p className="mt-1 text-[10px] text-slate-600">{simulated ? "Autojuego: Best/Worst por score frente a picks, orden por puntos estimados a favor/en contra; Worst muestra score complementario. Attendance por Team Preview de las partidas simuladas, no uso del meta. Picks y puntos aproximados." : "Best: más victorias que derrotas; Worst: más derrotas que victorias. Empates fuera de ambas listas. Orden por cantidad frente a los picks rivales; asistencia según Team Preview."}</p>
         </div>
-        <span className="text-[9px] uppercase tracking-wider text-slate-700">{gamesWithPicks} de {matches.length} partidas con picks rivales</span>
+        <span className="text-[9px] uppercase tracking-wider text-slate-700">{gamesWithPicks} de {totalGames} partidas {simulated ? "con detalle de picks" : "con picks rivales"}</span>
       </div>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <StatPanel title="Best Matchups" stats={byBest} kind="best" totalGames={matches.length} emptyLabel={gamesWithPicks ? "Sin más matchups favorables" : emptyLabel} icon={TrendingUp} />
-        <StatPanel title="Worst Matchups" stats={byWorst} kind="worst" totalGames={matches.length} emptyLabel={gamesWithPicks ? "Sin más matchups desfavorables" : emptyLabel} icon={TrendingDown} />
-        <StatPanel title="Highest Attendance" stats={byHighest} kind="highest" totalGames={matches.length} emptyLabel="Registra partidas para calcularlo" icon={Eye} />
-        <StatPanel title="Lowest Attendance" stats={byLowest} kind="lowest" totalGames={matches.length} emptyLabel="Registra partidas para calcularlo" icon={Eye} />
+        <StatPanel title="Best Matchups" stats={best} kind="best" totalGames={totalGames} emptyLabel={gamesWithPicks ? "Sin más matchups favorables" : emptyLabel} icon={TrendingUp} simulated={simulated} />
+        <StatPanel title="Worst Matchups" stats={worst} kind="worst" totalGames={totalGames} emptyLabel={gamesWithPicks ? "Sin más matchups desfavorables" : emptyLabel} icon={TrendingDown} simulated={simulated} />
+        <StatPanel title="Highest Attendance" stats={highest} kind="highest" totalGames={totalGames} emptyLabel={simulated ? emptyLabel : "Registra partidas para calcularlo"} icon={Eye} simulated={simulated} />
+        <StatPanel title="Lowest Attendance" stats={lowest} kind="lowest" totalGames={totalGames} emptyLabel={simulated ? emptyLabel : "Registra partidas para calcularlo"} icon={Eye} simulated={simulated} />
       </div>
     </section>
   );
