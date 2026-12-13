@@ -35,6 +35,16 @@ Validate verifica pesos y pins del paquete, recompila trace contra el commit fij
 
 Benchmark enfrenta ambos checkpoints con el motor candidato, Fast/head, CPU, semillas fijas, lados y equipos espejados en bloques de cuatro. Sin --teams usa una sola fixture sintética: smoke comparativo, no prueba de superioridad general. Opcionalmente usar --teams archivo.json (pares de equipos nativos M-D, cada lado con seis sets completos). Guarda score, W/L/T, tiempos, hashes y resultados en `.battle-lab-runtime/openvgc/0.3.2/benchmark.json`. No toca historial de usuario. No hay umbral de superioridad automático; revisar evidencia y decidir. Un fallo no genera un informe válido.
 
+### Comparación diversificada del metajuego M-D
+
+Después de aprobar validate, conservar el smoke de 32 partidas y usar el bucket de ladder incluido en el ZIP verificado:
+
+```powershell
+py -3.11 scripts/benchmark-release-meta.py 0.3.2
+```
+
+El script verifica que el bucket instalado coincide con el ZIP, usa el parser nativo en el Python candidato, valida los 20 equipos distintos, crea 190 pares y ejecuta el benchmark Fast/head existente con cuatro asignaciones de equipo y lado por par (760 partidas; 38 por arquetipo para el candidato). Guarda el benchmark anterior por hash, los inputs, los resultados y el resumen por matchup y arquetipo en `.battle-lab-runtime/openvgc/0.3.2/benchmark-meta.json`. La versión activa no cambia. No es un holdout independiente garantizado, los spreads se estiman por regla y las partidas de cada par son correlacionadas. No confundir un score Fast/head con fuerza BO3/Search.
+
 ## Probar en nuestra interfaz sin promover
 
 Desde la misma raíz, usar run-candidate con el launcher habitual de Battle Lab y sus argumentos habituales, por ejemplo:
