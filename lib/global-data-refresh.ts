@@ -94,6 +94,12 @@ export async function refreshAllDataSources() {
     publish({ ...state, results: [...results] });
   }
   try {
+    await step("OpenVGCengine", async () => {
+      const response = await fetch("/api/battle-lab/openvgc-release/check", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "No se pudo consultar el motor local");
+      return data.available ? `v${data.active} → v${data.latest} disponible (${data.supported ? "candidata" : "requiere revisión"})` : `v${data.active} · ${data.checkpoint} · al día`;
+    });
     await step("Showdown", async () => {
       try {
         const snapshot = await loadShowdownSnapshot({ fresh: true });
