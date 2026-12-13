@@ -64,7 +64,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 2 }
+    fn sparring_trace_version(&self) -> u8 { 3 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -134,6 +134,19 @@ def patch(root):
     section = once(section, "        let quashed_before = all_actors()", '        sparring_trace_mark(battle, "before");\n        let quashed_before = all_actors()')
     section = once(section, "        if battle.sides.iter().any(|s| s.mons.iter().all(|m| m.is_fainted())) {\n            battle.rng = rng;\n            battle.turn += 1;\n            return hits;\n        }", '        sparring_trace_mark(battle, "after");\n        if battle.sides.iter().any(|s| s.mons.iter().all(|m| m.is_fainted())) {\n            battle.rng = rng;\n            battle.turn += 1;\n            return hits;\n        }')
     core = core[:start] + section + core[stop:]
+    # Record the actual blocking branch, not just the presence of FLINCH:
+    # sleep, freeze and recharge can prevent the move earlier.
+    core = once(core, "fn pre_move_check_high(rules: &crate::rules::Rules, mon: &mut Mon, move_data: &MoveData, rng: &mut Rng) -> bool {",
+                "fn pre_move_check_high(rules: &crate::rules::Rules, mon: &mut Mon, move_data: &MoveData, rng: &mut Rng, flinched: &mut bool) -> bool {")
+    core = once(core, "    if mon.volatiles.has(volatile_flags::FLINCH) {",
+                "    if mon.volatiles.has(volatile_flags::FLINCH) {\n        *flinched = true;")
+    core = once(core, "    if !pre_move_check_high(battle.rules(), mon_at_mut(battle, actor), &move_data, rng) {",
+                "    let mut flinched = false;\n    if !pre_move_check_high(battle.rules(), mon_at_mut(battle, actor), &move_data, rng, &mut flinched) {\n        if flinched { sparring_trace_detail(battle, actor, actor, 0, \"flinch\", 0, false); }")
+    # Preserve the two existing upstream Rust test calls.
+    old_test = "pre_move_check_high(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, &move_data, &mut rng)"
+    if core.count(old_test) != 2:
+        raise RuntimeError("Upstream flinch test anchor mismatch")
+    core = core.replace(old_test, "pre_move_check_high(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, &move_data, &mut rng, &mut false)")
     # Trace confirmed outcomes, not inferred net HP or speculative mechanics.
     core = once(core, "    let hit = hit_check_accuracy_roll(battle, actor, target, move_id, move_data, rng);",
                 "    let hit = hit_check_accuracy_roll(battle, actor, target, move_id, move_data, rng);\n    if !hit { sparring_trace_detail(battle, actor, target, move_id, \"miss\", 0, false); }")
@@ -181,7 +194,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and hasattr(v.BattlePool,'sparring_trace_version');print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==3;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)
