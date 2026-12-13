@@ -3,7 +3,7 @@ import { currentWarRoomSeason, warRoomReadiness } from "@/lib/war-room-current.m
 export const dynamic = "force-dynamic";
 
 const BATTLE_LAB_LOOPBACK = "http://127.0.0.1:8765";
-const ALLOWED_PATH = /^(?:health|model-info|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-sparring(?:\/health|\/history(?:\/[a-f0-9]{32}(?:\/delete)?)?|\/[a-f0-9]{32}(?:\/(?:command|cancel))?)?|openvgc-replay(?:\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
+const ALLOWED_PATH = /^(?:health|model-info|openvgc-release\/check|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-sparring(?:\/health|\/history(?:\/[a-f0-9]{32}(?:\/delete)?)?|\/[a-f0-9]{32}(?:\/(?:command|cancel))?)?|openvgc-replay(?:\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
 
 async function forward(
   request: Request,
@@ -16,6 +16,9 @@ async function forward(
   }
 
   const method = request.method.toUpperCase();
+  if (relativePath === "openvgc-release/check" && method !== "GET") {
+    return Response.json({ detail: "Método no permitido." }, { status: 405 });
+  }
   const season = currentWarRoomSeason();
   if (method === "POST" && ["sparring", "auto-lab", "auto-lab/validate"].includes(relativePath)
       && !warRoomReadiness(season).legacyReady) {
