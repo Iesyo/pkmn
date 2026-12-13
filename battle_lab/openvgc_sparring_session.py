@@ -442,6 +442,40 @@ def _greedy(pool, side, seed):
     return a.tolist()[0]
 
 
+def check_flinch(team):
+    """Exercise a real blocked action and an Inner Focus control."""
+    for inner_focus in (False, True):
+        rival = deepcopy(team)
+        if inner_focus:
+            rival[0] = {"species":"Dragonite", "ability":"Inner Focus", "item":"Lum Berry",
+                        "moves":["Dragon Claw","Extreme Speed","Earthquake","Protect"],
+                        "nature":"Adamant","evs":{"hp":32,"atk":32,"spe":2}}
+        # Fake Out targets the first opponent, whose selected move is a
+        # regular-priority attack. Protect on the remaining slots isolates it.
+        human = [[15, 0], [4, 0]]
+        foe = [[1 if inner_focus else 9, 0], [15, 0]]
+        session = Session([team, rival], [[0,1,2,3]] * 2, 4242,
+                          lambda pool, side: foe)
+        req = session.player_request()
+        both = masks(session._restore(0))[0]
+        assert all(both[side][slot] & (1 << a[0])
+                   for side, joint in enumerate((human, foe)) for slot, a in enumerate(joint)), "flinch fixture has illegal action"
+        result = session.advance(human, revision=req["revision"])
+        details = [d for f in result["timeline"] for d in f.get("details", ())]
+        flinches = [d for d in details if d["kind"] == "flinch"]
+        assert any(d["move"] == "Fake Out" and d["kind"] == "hit" and d["target"] == "p2a" for d in details), "Fake Out did not connect"
+        assert bool(flinches) != inner_focus, "flinch/Inner Focus regression"
+        assert any(e["kind"] == "move" and e["slot"] == "p2a" for e in result["last_actions"]) == inner_focus
+        entries = session.export_public_replay({})["positions"][-1]["entries"]
+        archived = session.export_public_replay({})["positions"][-1]["timeline"]
+        assert archived == result["timeline"]
+        assert sum(e["kind"] == "flinch" for e in entries) == len(flinches)
+        for d in flinches:
+            assert d["slot"] == d["target"] == "p2a"
+            assert not d["move"] and d["amount"] is None and d["percent"] is None and not d["critical"]
+    print("PASS: Fake Out flinch, Inner Focus, public log and saved replay", flush=True)
+
+
 def smoke():
     # Reuse the already validated real M-D mechanical fixture.
     fixture = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/openvgc-rewind-smoke.py"))
@@ -453,6 +487,8 @@ def smoke():
     check_projection()
     check_public_actions()
     check_observed_roster()
+    if hasattr(session._factory, "sparring_trace_version") and session._fresh().sparring_trace_version() >= 3:
+        check_flinch(team)
     initial = session.player_request()
     assert len(initial["opponent"]["preview"]) == 6
     assert all(m is not None for m in initial["opponent"]["active"])
