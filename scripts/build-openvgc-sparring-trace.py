@@ -1,4 +1,4 @@
-"""Build a separate v0.3.0 extension for live action-boundary playback.
+"""Build a separate pinned extension for live action-boundary playback.
 
 Run with OpenVGC's private Python. Requires Git, Rust/cargo and on Windows
 the MSVC C++ build tools. Does not overwrite the official wheel or models.
@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "battle_lab"))
-from openvgc_audit import installation
+from openvgc_audit import installation, RELEASE
 
 CORE = """
 // Optional interactive tracing. Disabled during normal engine simulations.
@@ -157,10 +157,10 @@ def main():
     if not shutil.which("cargo") or not shutil.which("git"):
         raise SystemExit("Se requieren Git y Rust/cargo (MSVC en Windows). No se modificó la instalación oficial.")
     target = root / "sparring-trace"
-    print("[1/4] Download pinned OpenVGC v0.3.0 source", flush=True)
+    print("[1/4] Download pinned OpenVGC " + RELEASE["traceTag"] + " source", flush=True)
     with tempfile.TemporaryDirectory(prefix="openvgc-trace-build-") as temp:
         src = Path(temp) / "source"
-        subprocess.run(["git", "clone", "--depth", "1", "--branch", "v0.3.0",
+        subprocess.run(["git", "clone", "--depth", "1", "--branch", RELEASE["traceTag"],
                         "https://github.com/HibikiDev/openVGCengine.git", str(src)], check=True)
         print("[2/4] Apply isolated action-boundary trace", flush=True)
         patch(src)
@@ -178,7 +178,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==6 and hasattr(v.BattlePool,'step_traced') and hasattr(v.BattlePool,'sparring_trace_version');print(v.__file__)", str(isolated)], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and hasattr(v.BattlePool,'sparring_trace_version');print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)
