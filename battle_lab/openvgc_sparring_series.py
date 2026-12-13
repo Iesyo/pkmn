@@ -2,6 +2,24 @@
 from uuid import uuid4
 
 
+def rival_lead_history(history, status, rival_bring):
+    """Prospective history from the rival's own lead and completed result only.
+
+    Like the upstream tournament Fast path, chaos defaults to 0.0: no
+    calibrated native trace-to-Showdown chaos metric is available here.
+    Ties are neutral and do not count as losses.
+    """
+    if status not in (0, 1, 2):
+        raise ValueError("Game is not completed")
+    if len(rival_bring) != 4 or len(set(rival_bring)) != 4 or any(
+            type(i) is not int or not 0 <= i < 6 for i in rival_bring):
+        raise ValueError("Invalid rival bring")
+    previous = list(history)
+    if status == 2:
+        return previous
+    return previous + [{"lead": list(rival_bring[:2]), "won": status == 1, "chaos": 0.0}]
+
+
 class SparringSeries:
     def __init__(self, mode="bo1"):
         if mode not in ("bo1", "bo3"):

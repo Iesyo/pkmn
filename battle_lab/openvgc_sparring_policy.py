@@ -67,11 +67,17 @@ class FastPolicy:
         self.Observation, self.Masks, self.read_masks = Observation, Masks, read_masks
         self.sheet_tokens, self.sample_bring, self.SHEETS_OPEN = sheet_tokens, sample_bring, SHEETS_OPEN
         self.gen = torch.Generator(device=self.dev).manual_seed(seed)
+        self.series_rng = np.random.default_rng(seed)
         self.calls = 0
         self.checkpoint = checkpoint.name
 
-    def choose_bring(self, own, foe):
-        """Select from sheets, before seeing the human's actual bring-four."""
+    def choose_bring(self, own, foe, *, series_history=None):
+        """Select before seeing the human's actual bring-four.
+
+        BO3 uses the upstream tournament head-picker branch (lead_rule_v3,
+        _backs and _bring_outside), without loading a second checkpoint or
+        activating the optional value-bring head. BO1 is unchanged.
+        """
         torch = self.torch
         token = self.SHEETS_OPEN.set(True)
         try:
@@ -79,7 +85,21 @@ class FastPolicy:
                                 self.sheet_tokens(public_sheet(foe), FORMAT, as_opponent=True)])[None]
             with torch.inference_mode():
                 lead, back, _ = self.preview(torch.from_numpy(x).to(self.dev))
-                four = self.sample_bring(lead, back, self.gen)[0][0].tolist()
+                four = None
+                if series_history:
+                    from vgc_trainer.showdown.sheets import lead_rule_v3
+                    from vgc_suite.core.h2h import _backs, _bring_outside
+                    rule = lead_rule_v3(series_history, self.series_rng.random())
+                    lead_scores = lead[0].float().cpu().numpy()
+                    back_scores = back[0].float().cpu().numpy()
+                    if "force_lead" in rule:
+                        pair = tuple(int(i) for i in rule["force_lead"])
+                        four = [*pair, *_backs(back_scores, pair, self.series_rng)]
+                    elif "avoid_leads" in rule:
+                        four = _bring_outside(lead_scores, back_scores,
+                                              [set(p) for p in rule["avoid_leads"]], self.series_rng)
+                if four is None:
+                    four = self.sample_bring(lead, back, self.gen)[0][0].tolist()
         finally:
             self.SHEETS_OPEN.reset(token)
         result = [int(i) for i in four]
@@ -212,6 +232,23 @@ def smoke(device):
     bot = FastPolicy(device=device)
     print(f"Loaded {bot.checkpoint} on {bot.dev}; calc={bot.needs_calc}", flush=True)
     rival_bring = bot.choose_bring(team, team)
+    # Test the real pinned upstream rule and native conditioned head picker.
+    from vgc_trainer.showdown.sheets import lead_rule_v3
+    from vgc_trainer.showdown.chaos import HIGH_CHAOS
+    loss = {"lead": rival_bring[:2], "won": False, "chaos": 0.0}
+    avoided = bot.choose_bring(team, team, series_history=[loss])
+    assert set(avoided[:2]) != set(rival_bring[:2])
+    win = dict(loss, won=True)
+    assert lead_rule_v3([win], 0.0) == {"force_lead": rival_bring[:2]}
+    assert lead_rule_v3([dict(loss, chaos=HIGH_CHAOS)], 0.0) == {}
+    # Seed the separate rule RNG to guarantee the native keep-winning branch.
+    bot.series_rng = np.random.default_rng(0)
+    kept = bot.choose_bring(team, team, series_history=[win])
+    assert kept[:2] == rival_bring[:2]
+    # A prior loss excludes that unordered lead even after a later win.
+    assert lead_rule_v3([loss, win], 0.0) == {"avoid_leads": [rival_bring[:2]]}
+    assert len(set(avoided)) == len(set(kept)) == 4
+    print("PASS: upstream BO3 lead adaptation, legal reserves, high-chaos native rule", flush=True)
     preview_rng = bot.gen.get_state().clone()
     preview_calls = bot.calls
     preview_hint = bot.preview_hint(team, team)

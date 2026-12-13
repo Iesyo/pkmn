@@ -443,7 +443,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams}:{team:TeamVers
     {(error||job?.error)&&<p role="alert" className="rounded border border-rose-500/30 p-2 text-xs text-rose-300">{error||job?.error}</p>}
     {active&&series?.mode==="bo3"&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-3 py-2" aria-label="Marcador BO3">
       <div className="flex items-center gap-3"><strong className="text-sm">BO3 · Juego {series.game}</strong><span className="text-sm font-bold tabular-nums text-cyan-200">Tú {series.humanWins} – {series.rivalWins} Rival</span><span className="flex gap-1">{series.results.map((result,i)=><span key={i} title={"Juego "+(i+1)+": "+resultLabel(result)} className={"rounded px-1.5 py-0.5 text-xs "+(result==="win"?"bg-emerald-900 text-emerald-200":result==="loss"?"bg-rose-900 text-rose-200":"bg-slate-700 text-slate-200")}>{result==="win"?"V":result==="loss"?"D":"E"}</span>)}</span></div>
-      <span className="text-xs text-slate-300">{series.finished?(series.humanWins===2?"Serie ganada":"Serie perdida"):"Primero en ganar dos partidas"}</span>
+      <span className="text-xs text-slate-300">{series.finished?(series.humanWins===2?"Serie ganada":"Serie perdida"):"Primero en ganar dos partidas · Rival adaptativo"}</span>
     </div>}
     {!active&&<div className="space-y-3">
       <div className="flex items-center gap-2" aria-label="Formato de serie"><span className="text-xs text-slate-400">Formato</span>{(["bo1","bo3"] as const).map(mode=><Button key={mode} size="sm" variant={matchFormat===mode?"default":"outline"} aria-pressed={matchFormat===mode} disabled={blocked} onClick={()=>setMatchFormat(mode)}>{mode.toUpperCase()}</Button>)}</div>

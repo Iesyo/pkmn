@@ -54,11 +54,12 @@ def run(folder):
     from openvgc_sparring_policy import FastPolicy
     from openvgc_sparring_session import Session, StaleRevision
     from openvgc_sparring_history import HistoryStore, completed_record
-    from openvgc_sparring_series import SparringSeries
+    from openvgc_sparring_series import SparringSeries, rival_lead_history
 
     state_file = folder / "state.json"
     request = retry_locked(lambda: read_json(folder / "request.json"))
     series = SparringSeries(request.get("matchFormat", "bo1"))
+    rival_history = []  # Private to this worker/series, never published or archived.
     next_command = 0
     session = None
     next_revision = 0
@@ -163,9 +164,12 @@ def run(folder):
                         raise StaleRevision("stale next game request")
                     if not series.view(position["status"])["canContinue"]:
                         raise ValueError("La serie no admite otra partida.")
-                    # Choose before committing the score; if inference fails, keep current game.
-                    new_bring = bot.choose_bring(rival, team)
+                    # Record only the rival's own lead and final result; no human picks/SP.
+                    # Choose before committing history or score; on failure retain the game.
+                    candidate_history = rival_lead_history(rival_history, position["status"], rival_bring)
+                    new_bring = bot.choose_bring(rival, team, series_history=candidate_history)
                     series.advance(position["status"])
+                    rival_history = candidate_history
                     rival_bring = new_bring
                     next_revision = position["revision"] + 1
                     session = None
