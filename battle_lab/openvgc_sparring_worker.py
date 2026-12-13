@@ -61,8 +61,11 @@ def run(folder):
     series = SparringSeries(request.get("matchFormat", "bo1"))
     rival_history = []  # Private to this worker/series, never published or archived.
     bring_mode = request.get("bringMode", "head")
+    turn_mode = request.get("turnMode", "fast")
+    if turn_mode not in ("fast", "search_opening"):
+        raise ValueError("Invalid turn mode")
     capabilities = {"bringRequested": bring_mode, "bringPicker": None,
-                    "turnPolicy": "Fast", "chaos": "crit_miss_only",
+                    "turnPolicy": "Search apertura + Fast" if turn_mode == "search_opening" else "Fast", "chaos": "crit_miss_only",
                     "seriesLeadMemory": series.mode == "bo3"}
     next_command = 0
     session = None
@@ -77,6 +80,12 @@ def run(folder):
     archive_error = None
     saved_node = None
     history = HistoryStore()
+    decision = None
+    decisions = {}
+
+    def record_decision(value):
+        nonlocal decision
+        decision = value
 
     def save_completed(revision):
         nonlocal archive_id, archive_error, saved_node
@@ -92,6 +101,10 @@ def run(folder):
         try:
             record = completed_record(session, request, game_id, bot.checkpoint, evaluations)
             record["bring_picker"] = capabilities["bringPicker"]
+            record["turn_policy"] = turn_mode
+            if turn_mode == "search_opening":
+                record["turn_policy_decisions"] = [dict(decisions[p["node"]], node=p["node"])
+                    for p in record["positions"] if p["node"] in decisions]
             if series.mode == "bo3":
                 score = series.view(position["status"])
                 record.update(series_id=series.id, game_number=series.game, match_format=series.mode,
@@ -118,6 +131,10 @@ def run(folder):
         print("Sparring: loading Fast checkpoint", flush=True)
         bot = FastPolicy(seed=secrets.randbits(62), bring_mode=bring_mode)
         capabilities["bringPicker"] = "value" if bot.value_bring is not None else "head"
+        reviewer = None
+        if turn_mode == "search_opening":
+            from openvgc_sparring_search import OpeningSearch, bind_rival_opening
+            reviewer = OpeningSearch(bot)
         from vgc_trainer.showdown.chaos import net_bad_luck
         print("Sparring: bring picker", capabilities["bringPicker"], flush=True)
         print("Sparring: validating own team", flush=True)
@@ -165,7 +182,12 @@ def run(folder):
                     bring = [human_bring, rival_bring]
                     hint = None
                     evaluation = None
-                    session = Session(teams, bring, secrets.randbits(62), bot.bind(teams, bring),
+                    decisions = {}
+                    decision = None
+                    policy = bot.bind(teams, bring)
+                    if reviewer is not None:
+                        policy = bind_rival_opening(reviewer, policy, rival, rival_bring, team, record_decision)
+                    session = Session(teams, bring, secrets.randbits(62), policy,
                                       initial_revision=next_revision, assisted=restarted or preview_hint is not None)
                 elif op == "next_game":
                     position = session.player_request()
@@ -208,7 +230,10 @@ def run(folder):
                 elif op == "hint":
                     hint = session.coach(bot.coach, revision=command["revision"])
                 elif op == "advance":
-                    session.advance(command.get("actions"), revision=command["revision"])
+                    decision = None
+                    resolved = session.advance(command.get("actions"), revision=command["revision"])
+                    if decision is not None:
+                        decisions[resolved["node"]] = decision
                     hint = None
                 elif op == "undo":
                     session.undo_turn(revision=command["revision"])
@@ -251,7 +276,8 @@ def run(folder):
                     archive_error = None
                 publish("running", stage="battle", battle=position,
                         commandId=cid, error=error, checkpoint=bot.checkpoint, hint=hint,
-                        evaluation=evaluation, archiveId=archive_id if saved_node == position["node"] else None,
+                        evaluation=evaluation, lastTurnPolicy=decisions.get(position["node"]),
+                        archiveId=archive_id if saved_node == position["node"] else None,
                         archiveError=archive_error)
     except Exception:
         # Flush the original error before the parent can observe phase=error
