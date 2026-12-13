@@ -124,7 +124,7 @@ function summary(detail: ScoutingPasteDetail): ScoutingPasteSummary {
 
 export async function listOwnedTeamIds(): Promise<Set<string>> {
   const db = await getDatabase();
-  const rows = await db.prepare("SELECT id FROM teams WHERE scope = 'owned'").all<{ id: string }>();
+  const rows = await db.prepare("SELECT id FROM teams WHERE scope = 'owned' AND archived_at IS NULL").all<{ id: string }>();
   return new Set(rows.results.map((row) => row.id));
 }
 
