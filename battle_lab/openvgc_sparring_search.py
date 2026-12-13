@@ -150,6 +150,7 @@ class OpeningSearch:
                                 "evs":dict(zip(STATS, points))})
             self._spread_cache[key] = guessed
         rival = deepcopy(self._spread_cache[key])
+        root_side = req.get("side", 0) if rival_choice else 0
         candidates = None
         values = []
         if rival_choice:
@@ -161,10 +162,15 @@ class OpeningSearch:
                 self._reply_policy = load_policy(weights, self.bot.dev).eval()
         rejected = Counter()
         for n, foe_bring in enumerate(worlds):
-            env = RootEnv([deepcopy(own_team), deepcopy(rival)], FORMAT)
-            reset_opening_world(env, own_bring, foe_bring)
+            teams = [deepcopy(own_team), deepcopy(rival)]
+            brings = [own_bring, foe_bring]
+            if root_side == 1:
+                teams.reverse()
+                brings.reverse()
+            env = RootEnv(teams, FORMAT)
+            reset_opening_world(env, *brings)
             env.pool.set_open_sheets([0], True)
-            env.bring[0] = np.array([own_bring, foe_bring])
+            env.bring[0] = np.array(brings)
             for side in (0,1):
                 o = env.obs[side]
                 env.pool.observe(side, o.field, o.mon_ids, o.mon_features, o.history)
@@ -176,7 +182,7 @@ class OpeningSearch:
             if env.status[0] != -1 or state["pending"] != "turn":
                 rejected["phase"] += 1
                 continue
-            own = own_view(state, 0)
+            own = own_view(state, root_side)
             if own != req["own"]:
                 differences = [k for k in own if own[k] != req["own"].get(k)]
                 rejected["own:" + ",".join(differences)] += 1
@@ -185,12 +191,12 @@ class OpeningSearch:
             if differences:
                 rejected["field:" + ",".join(differences)] += 1
                 continue
-            public = observe_view(env.pool, 0, env.teams, state)
+            public = observe_view(env.pool, root_side, env.teams, state)
             if public != req["opponent"]:
                 rejected["public opponent projection"] += 1
                 continue
             ms = masks(env.pool)
-            if ms[0][0] != req["actions"] or ms[4][0] != req["gimmick"] or ms[3][0] != req["min_switches"]:
+            if ms[0][root_side] != req["actions"] or ms[4][root_side] != req["gimmick"] or ms[3][root_side] != req["min_switches"]:
                 rejected["human legal masks"] += 1
                 continue
             search = (live_searcher(self.bot.net, env, self.bot.dev, 98113+n,
@@ -203,7 +209,7 @@ class OpeningSearch:
             width = search.k
             with self.bot.torch.inference_mode():
                 if candidates is None:
-                    c, prior = search._candidates(0, np.array([0]))
+                    c, prior = search._candidates(root_side, np.array([0]))
                     keys = [played]
                     for row in c[0]:
                         k = action_key(row)
@@ -219,7 +225,7 @@ class OpeningSearch:
                 # discarded from the report. Search uses common random seeds.
                 padded = candidates + [candidates[0]] * (width-len(candidates))
                 search.forced = (np.array([padded], np.int32), np.zeros((1,width),np.float32))
-                _, q, _ = search.evaluate(0, np.array([0]))
+                _, q, _ = search.evaluate(root_side, np.array([0]))
                 errors = search.scratch.errors()
                 if errors:
                     print("Sparring Search: native branch errors", errors, flush=True)
@@ -257,7 +263,7 @@ def rival_opening_request(pool, side, own_sheet, foe_sheet):
     history = np.zeros((1, ve.HISTORY_LEN, ve.EVENT_FIELDS), np.int32)
     pool.observe(side, obs, ids, features, history)
     names = {int(ve.lookup("species", m["species"])): m["species"] for m in foe_sheet}
-    return {"node":0, "turn":0, "pending":"turn", "human_to_move":True,
+    return {"side":side, "node":0, "turn":0, "pending":"turn", "human_to_move":True,
             "own":own_view(state, side), "field":{f:state["field"].get(f) for f in FIELDS},
             "opponent":{"active":public_active(ids[0], features[0], names),
                         "preview":[m["species"] for m in foe_sheet]},
