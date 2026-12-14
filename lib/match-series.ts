@@ -40,3 +40,11 @@ export function groupBestOfThree(matches: MatchRecord[], evidence: Record<string
   for(const group of result)if(group.seriesId)group.games.sort((a,b)=>(a.game??0)-(b.game??0));
   return result;
 }
+
+// A BO3 is decided only when either side has two recorded victories.
+export function summarizeBestOfThree(games: HistoryGroup["games"]) {
+  const wins = games.filter(g => g.match.result === "win").length;
+  const losses = games.filter(g => g.match.result === "loss").length;
+  const result = wins === 2 && losses <= 1 ? "win" : losses === 2 && wins <= 1 ? "loss" : "pending";
+  return { wins, losses, result };
+}
