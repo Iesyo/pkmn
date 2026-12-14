@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import {groupBestOfThree,type SeriesEvidence} from "@/lib/match-series";
+import {groupBestOfThree,summarizeBestOfThree,type SeriesEvidence} from "@/lib/match-series";
 import { ExternalLink, History, ListFilter, LoaderCircle, PencilLine, Save, Trash2, Trophy } from "lucide-react";
 
 import {
@@ -219,13 +219,18 @@ function MatchHistoryTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {groups.map(group=><Fragment key={group.key}>
+        {groups.map(group=>{
+          const set = summarizeBestOfThree(group.games);
+          return <Fragment key={group.key}>
           {group.seriesId&&<TableRow className="border-white/10 bg-white/[0.035] hover:bg-white/[0.035]">
             <TableCell colSpan={showOrigin?9:8} className="py-2">
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <Badge variant="outline" className="border-violet-300/30 text-violet-200">BO3</Badge>
                 <strong className="text-slate-200">{group.games[0].match.opponentName}</strong>
-                <span className="font-mono text-slate-300">{group.games.filter(g=>g.match.result==="win").length}–{group.games.filter(g=>g.match.result==="loss").length}</span>
+                <Badge variant="outline" className={set.result === "win" ? "border-emerald-300/20 bg-emerald-300/10 text-emerald-200" : set.result === "loss" ? "border-rose-300/20 bg-rose-300/10 text-rose-200" : "border-slate-400/20 bg-slate-400/10 text-slate-400"}>
+                  {set.result === "win" ? "SET WIN" : set.result === "loss" ? "SET LOSS" : "PENDIENTE"}
+                </Badge>
+                <span className="font-mono text-slate-300">{set.wins}–{set.losses}</span>
                 <span className="text-slate-500">{group.games.length} partidas registradas</span>
               </div>
             </TableCell>
@@ -287,7 +292,8 @@ function MatchHistoryTable({
             <TableCell><MatchNotesDialog match={match} onSaved={!version.demo ? onNotesSaved : undefined} /></TableCell>
           </TableRow>
           ))}
-        </Fragment>)}
+        </Fragment>;
+        })}
       </TableBody>
     </Table>
   );
