@@ -57,7 +57,7 @@ def refine_indices(points, counts, rows, cols, limit=REFINE_LIMIT):
     return mandatory+other[:max(0,limit-len(mandatory))]
 
 
-def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish):
+def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish, refine=True):
     """simulate(cells, n, seed, callback) returns points and finished counts."""
     legacy=cached_batch(path,key,cells,MAX_GAMES)
     points=[0.]*len(cells)
@@ -94,7 +94,7 @@ def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish):
                 counts[i]+=num
 
     base=[i for i,n in enumerate(counts) if n==0]
-    batch(base,BASE_GAMES,seed,"Fase 1/2 · Evaluación general",":adaptive-v1-base16")
+    batch(base,BASE_GAMES,seed,"Evaluación general · 16 muestras/cruce",":adaptive-v1-base16")
     # Preserve already refined cells even when the next BO3 game changes its real pick.
     extra = cached_batch(path,key+":adaptive-v1-extra48",cells,MAX_GAMES-BASE_GAMES)
     for i,(w,n) in extra.items():
@@ -104,8 +104,12 @@ def run_adaptive(path, key, cells, rows, cols, seed, simulate, report, publish):
             cached_samples+=n
     remaining_budget=max(0,REFINE_LIMIT-sum(n==MAX_GAMES for n in counts))
     selected=refine_indices(points,counts,rows,cols,remaining_budget)
-    publish(points,counts,len(selected),cached_samples,simulated_samples)
-    batch(selected,MAX_GAMES-BASE_GAMES,seed+REFINE_SEED_OFFSET,
-          "Fase 2/2 · Refinamiento",":adaptive-v1-extra48")
+    if refine and selected:
+        publish(points,counts,len(selected),cached_samples,simulated_samples)
+        batch(selected,MAX_GAMES-BASE_GAMES,seed+REFINE_SEED_OFFSET,
+              "Refinamiento · 48 muestras adicionales",":adaptive-v1-extra48")
+    remaining_budget=max(0,REFINE_LIMIT-sum(n==MAX_GAMES for n in counts))
+    available=bool(refine_indices(points,counts,rows,cols,remaining_budget)) or any(n==0 for n in counts)
     return points,counts,{"cached_samples":cached_samples,"simulated_samples":simulated_samples,
-                          "refinement_cells":len(selected)}
+                          "refinement_cells":len(selected) if refine else 0,
+                          "refinement_available":available}
