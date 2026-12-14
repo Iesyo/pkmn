@@ -277,6 +277,7 @@ def install_routes(app, service):
         paste_p2: str = Field(default="", max_length=16000)
         matrix: bool = True
         previewOnly: bool = False
+        previewRefine: bool = False
         jobId: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
 
     jobs = {}
