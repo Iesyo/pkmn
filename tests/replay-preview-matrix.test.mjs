@@ -48,6 +48,16 @@ test("adaptive matrix publishes preliminary estimates without persisting running
  const matrix=read("battle_lab/openvgc_preview_matrix.py"),worker=read("battle_lab/openvgc_audit.py"),db=read("db/replay-preview-matrices.ts"),ui=read("components/vgc/replay-analyzer-dialog.tsx");
  assert.ok(matrix.includes("run_adaptive(CACHE_PATH,cache_key")&&matrix.includes("partial=preliminary"));
  assert.ok(worker.includes('state["result"]={"report":{"preview_matrix":partial_matrix}}'));
- assert.ok(db.includes('if(state.phase==="queued"||state.phase==="running")return state'));
+ assert.ok(db.includes('if(state.phase==="queued"||state.phase==="running")return fallback'));
  assert.ok(ui.includes("Preliminar · {state.message}")&&ui.includes("data.min_games_per_cell")&&ui.includes("0.65:1"));
+});
+
+test("initial matrix completes automatically; refinement is opt-in and retains its saved baseline",()=>{
+ const ui=read("components/vgc/replay-analyzer-dialog.tsx"),db=read("db/replay-preview-matrices.ts"),route=read("app/api/matches/[id]/analysis/[analysisId]/preview-matrix/route.ts"),worker=read("battle_lab/openvgc_replay.py"),adaptive=read("battle_lab/openvgc_preview_adaptive.py");
+ assert.ok(ui.includes("Refinar matriz")&&ui.includes('mutate("POST",true)')&&ui.includes('api+"?refine=1"'));
+ assert.ok(route.includes('searchParams.get("refine")==="1"'));
+ assert.ok(db.includes("previewRefine:canRefine")&&db.includes("fallback.result")&&db.includes('refinementError:state.message'));
+ assert.ok(db.includes("SET job_id=?,status='pending',created_at=?")&&db.includes("refinement_available===true"));
+ assert.ok(worker.includes('refine=request.get("previewRefine", False)'));
+ assert.ok(adaptive.includes("if refine and selected:")&&adaptive.includes('"refinement_available":available'));
 });
