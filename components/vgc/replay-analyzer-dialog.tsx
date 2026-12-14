@@ -198,14 +198,14 @@ function ReplayOpeningPreview({r,side,practice,onStart,canStart}:{r:Report;side:
 }
 
 type PreviewPick={lead:string[];back:string[];probability:number;actual:boolean};
-type PreviewMatrix={skipped?:string;rows?:PreviewPick[];columns?:PreviewPick[];matrix?:(number|null)[][];counts?:number[][];games_per_cell?:number;min_games_per_cell?:number;preliminary?:boolean;cached_samples?:number;simulated_samples?:number;refinement_cells?:number;reused_cells?:number;simulated_cells?:number;coverage?:Record<Side,number>;evidence?:Record<Side,string>};
-type PreviewJob={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;completed?:number;total?:number;elapsedSeconds?:number;result?:{report?:{preview_matrix?:PreviewMatrix}}};
+type PreviewMatrix={skipped?:string;rows?:PreviewPick[];columns?:PreviewPick[];matrix?:(number|null)[][];counts?:number[][];games_per_cell?:number;min_games_per_cell?:number;preliminary?:boolean;cached_samples?:number;simulated_samples?:number;refinement_cells?:number;refinement_available?:boolean;reused_cells?:number;simulated_cells?:number;coverage?:Record<Side,number>;evidence?:Record<Side,string>};
+type PreviewJob={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;completed?:number;total?:number;elapsedSeconds?:number;refinementError?:string;result?:{report?:{preview_matrix?:PreviewMatrix}}};
 function PreviewPickIcons({pick}:{pick:PreviewPick}){
   return <span className="inline-flex shrink-0 items-center gap-0.5" title={"Lead: "+pick.lead.join(" + ")+" · Back: "+pick.back.join(" + ")}>
     {[pick.lead,pick.back].map((group,i)=><span key={i} className={"inline-flex "+(i?"border-l border-slate-400/40 pl-0.5":"")}>{group.map((n,j)=><ReplaySprite key={j} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span>)}
   </span>;
 }
-function PreviewMatrixPanel({state,error,side,onRetry,onCancel,mutating}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void;mutating:boolean}){
+function PreviewMatrixPanel({state,error,side,onRetry,onCancel,onRefine,mutating}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void;onRefine:()=>void;mutating:boolean}){
   const data=state?.result?.report?.preview_matrix;
   if(data?.skipped)return <section className="rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] p-3 text-xs text-slate-800 xl:h-full"><strong>Matriz de selección</strong><p className="mt-2">{data.skipped}</p></section>;
   if(!data?.rows||!data.columns||!data.matrix){
@@ -224,7 +224,8 @@ function PreviewMatrixPanel({state,error,side,onRetry,onCancel,mutating}:{state:
   const sorted=rows.map((_,i)=>i).sort((a,b)=>(scores[b]??-1)-(scores[a]??-1));
   const color=(v:number|null)=>v==null?"#e2e8e4":v>=.5?"rgba(110,151,91,"+(0.12+(v-.5)*1.25)+")":"rgba(194,113,94,"+(0.12+(.5-v)*1.25)+")";
   return <section aria-label="Matriz de selección" className="flex min-h-0 min-w-0 flex-col rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] p-2 text-slate-800 xl:h-full">
-    <h3 className="shrink-0 text-sm font-bold">Matriz de selección</h3><p className="text-[10px] text-slate-600">Victoria estimada por self-play Fast · {data.min_games_per_cell?data.min_games_per_cell+"–":""}{data.games_per_cell} partidas/cruce · cobertura rival {pct(data.coverage?.[side==="p1"?"p2":"p1"])}{data.reused_cells!=null&&<> · {data.reused_cells} cruces reutilizados / {data.simulated_cells} nuevos</>}{data.cached_samples!=null&&<> · {data.cached_samples} muestras reutilizadas / {data.simulated_samples} nuevas</>}</p>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-1"><h3 className="text-sm font-bold">Matriz de selección</h3>{!running&&data.refinement_available&&<Button size="sm" variant="outline" disabled={mutating} onClick={onRefine}>Refinar matriz</Button>}</div><p className="text-[10px] text-slate-600">Victoria estimada por self-play Fast · {data.min_games_per_cell?data.min_games_per_cell+"–":""}{data.games_per_cell} partidas/cruce · cobertura rival {pct(data.coverage?.[side==="p1"?"p2":"p1"])}{data.reused_cells!=null&&<> · {data.reused_cells} cruces reutilizados / {data.simulated_cells} nuevos</>}{data.cached_samples!=null&&<> · {data.cached_samples} muestras reutilizadas / {data.simulated_samples} nuevas</>}</p>
+    {!running&&(error||state?.refinementError)&&<p className="text-xs text-rose-700">{error||state?.refinementError} · Se conserva la matriz inicial.</p>}
     {running&&state&&<div className="shrink-0 space-y-1 py-1 text-[11px]"><strong>Preliminar · {state.message}</strong><Progress value={state.total?Math.min(100,100*(state.completed??0)/state.total):undefined}/><div className="flex items-center justify-between"><span>{Math.round(state.elapsedSeconds??0)} s transcurridos</span><Button size="sm" variant="outline" disabled={mutating} onClick={onCancel}>Cancelar</Button></div>{error&&<p>{error}</p>}</div>}
     <div className="mt-2 min-h-0 min-w-0 max-h-[62vh] overflow-auto xl:max-h-none xl:flex-1"><table className="min-h-full min-w-full border-collapse text-[10px]"><thead className="sticky top-0 z-20 bg-[#e2e8e4]"><tr><th className="sticky left-0 z-30 bg-[#e2e8e4] px-1 text-left">Tu selección</th><th className="px-1">Win</th>{cols.map((c,j)=><th key={j} className={"min-w-[60px] border border-slate-400/25 p-0.5 "+(c.actual?"outline outline-2 -outline-offset-2 outline-[#52684c]":"")}><div className="flex flex-col items-center"><span className="inline-flex">{c.lead.map((n,k)=><ReplaySprite key={k} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span><span className="inline-flex">{c.back.map((n,k)=><ReplaySprite key={k} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span><span>{pct(c.probability)}{c.actual?" · Real":""}</span></div></th>)}</tr></thead>
     <tbody>{sorted.map(i=><tr key={i} className={rows[i].actual?"outline outline-2 -outline-offset-2 outline-[#52684c]":""}><th className="sticky left-0 z-10 border border-slate-400/25 bg-[#e2e8e4] px-1 text-left"><PreviewPickIcons pick={rows[i]}/>{rows[i].actual&&<span className="block">Real</span>}</th><td className="border border-slate-400/25 px-1 text-center font-bold">{pct(scores[i])}</td>{cols.map((c,j)=>{const v=cell(i,j);return <td key={j} title={(samples(i,j)??0)+" partidas completadas · "+(v==null?"sin estimación":pct(v))} style={{backgroundColor:color(v),opacity:data.min_games_per_cell&&v!=null&&(samples(i,j)??0)<(data.games_per_cell??64)?0.65:1}} className={"border border-slate-400/25 px-1 text-center tabular-nums "+(c.actual?"outline outline-1 -outline-offset-1 outline-[#52684c]":"")}>{v==null?"—":Math.round(v*100)}</td>;})}</tr>)}</tbody></table></div>
@@ -256,12 +257,12 @@ function usePreviewMatrix(api:string,enabled:boolean){
     };
     void poll();return()=>{stopped=true;clearTimeout(timer);};
   },[api,track,refresh,enabled,mutating,running]);
-  async function mutate(method:string){
+  async function mutate(method:string,refine=false){
     if(mutating)return;
     setMutating(true);
-    try{setError("");const response=await fetch(api,{method});const body=await response.json();if(!response.ok)throw new Error(body.error??"Error de matriz");setState(body);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setMutating(false);setRefresh(n=>n+1);}
+    try{setError("");const response=await fetch(refine?api+"?refine=1":api,{method});const body=await response.json();if(!response.ok)throw new Error(body.error??"Error de matriz");setState(body);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setMutating(false);setRefresh(n=>n+1);}
   }
-  return {state,error,mutating,onRetry:()=>void mutate("POST"),onCancel:()=>void mutate("DELETE")};
+  return {state,error,mutating,onRetry:()=>void mutate("POST"),onCancel:()=>void mutate("DELETE"),onRefine:()=>void mutate("POST",true)};
 }
 
 function ReplayReport({job,ownSide,matchId}:{job:Job;ownSide:Side|null;matchId:string}){
