@@ -101,7 +101,7 @@ def summarize_cells(points, played, rows, cols, games=GAMES):
     return matrix, counts
 
 
-def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress):
+def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress, refine=False):
     import numpy as np
     from vgc_suite.core.preview_advisor import head_view, head_orders
     from vgc_suite.core.brings import play_cells
@@ -193,7 +193,7 @@ def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress):
                      partial=preliminary)
         points,played,stats=run_adaptive(CACHE_PATH,cache_key,cells,rows,cols,SEED,
             lambda subset,n,seed,cb: play_cells(agent,teams[0],teams[1],subset,n,seed,fmt=fmt,tally=True,progress=cb),
-            report,publish)
+            report,publish,refine=refine)
         result=payload(points,played,stats)
     finally:
         SHEETS_OPEN.reset(token)
