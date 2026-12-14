@@ -36,6 +36,35 @@ class AdaptiveTests(unittest.TestCase):
             self.assertTrue(all(new>=old for old,new in zip(n,n3)))
             self.assertTrue(all(n3[90+j]==64 for j in range(10)))
             self.assertLessEqual(s3["simulated_samples"],480)
+    def test_fast_then_optional_refinement(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"cells.db"
+            rows=[{"probability":.1,"actual":i==0} for i in range(10)]
+            cols=[{"probability":.1,"actual":i==1} for i in range(10)]
+            cells=[([i],[j]) for i in range(10) for j in range(10)]
+            calls=[]
+            def sim(c,n,seed,cb):
+                calls.append((len(c),n,seed))
+                cb(len(c)*n,len(c)*n)
+                return [n/2]*len(c),[n]*len(c)
+            def run(refine):
+                return run_adaptive(path,"test",cells,rows,cols,10,sim,lambda *_:None,
+                                    lambda *_:None,refine=refine)
+            _,counts,stats=run(False)
+            self.assertEqual(calls,[(100,16,10)])
+            self.assertEqual(counts,[16]*100)
+            self.assertTrue(stats["refinement_available"])
+            calls.clear()
+            _,counts,stats=run(True)
+            self.assertEqual(calls,[(35,48,50010)])
+            self.assertEqual(sum(counts),3280)
+            self.assertFalse(stats["refinement_available"])
+            calls.clear()
+            _,again,stats=run(False)
+            self.assertEqual(calls,[])
+            self.assertEqual(again,counts)
+            self.assertFalse(stats["refinement_available"])
+
     def test_legacy_and_truncated(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"cells.db"
