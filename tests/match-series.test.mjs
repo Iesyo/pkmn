@@ -23,3 +23,18 @@ test("group distinct games of one series, never group by opponent or missing evi
  groups=groupBestOfThree(matches,{a,b,x:a});
  assert.equal(groups.length,4);
 });
+
+test("private series rooms share a canonical ID without storing passwords",()=>{
+ const id="game-bestof3-gen9championsvgc2026regmd-123";
+ const a=parseBestOfThree(line(1,id+"-"+"a".repeat(31)+"pw"));
+ const b=parseBestOfThree(line(2,id+"-"+"b".repeat(31)+"pw"));
+ const c=parseBestOfThree(line(3,id));
+ assert.deepEqual(a,{seriesId:id,game:1});
+ assert.deepEqual(b,{seriesId:id,game:2});
+ assert.deepEqual(parseBestOfThree(line(1,id)+"\n"+line(1,id+"-"+"a".repeat(31)+"pw")),a);
+ assert.equal(parseBestOfThree(line(1,id+"-"+"a".repeat(30)+"pw")),null);
+ assert.equal(parseBestOfThree(line(1,id+"-"+"a".repeat(31)+"xx")),null);
+ assert.equal(parseBestOfThree(line(1,id+"-"+"a".repeat(31)+"pw")+"\n"+line(2,id)),null);
+ const groups=groupBestOfThree([{id:"c"},{id:"a"},{id:"b"}],{a,b,c});
+ assert.deepEqual(groups.map(g=>g.games.map(x=>x.match.id)),[["a","b","c"]]);
+});

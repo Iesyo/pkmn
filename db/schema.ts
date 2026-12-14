@@ -323,4 +323,5 @@ export const replayPreviewMatrices=sqliteTable("replay_preview_matrices",{
 export const matchSeriesEvidence=sqliteTable("match_series_evidence",{
   matchId:text("match_id").primaryKey().notNull().references(()=>matches.id,{onDelete:"cascade"}),
   seriesId:text("series_id"),game:integer("game"),checkedAt:text("checked_at").notNull(),
+  parserVersion:integer("parser_version").notNull().default(1),
 });
