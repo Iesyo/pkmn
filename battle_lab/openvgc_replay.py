@@ -165,7 +165,7 @@ def analyze_replay(request, checkpoint, device, progress):
     agent, ckpt = load_agent(checkpoint, device)
     if request.get("previewOnly"):
         from openvgc_preview_matrix import analyze_opening
-        return {"format": fmt, "preview_matrix": analyze_opening(log, own, raw, fmt, agent, ckpt, progress)}
+        return {"format": fmt, "preview_matrix": analyze_opening(log, own, raw, fmt, agent, ckpt, progress, refine=request.get("previewRefine", False))}
     progress("positions", "Reconstruyendo posiciones y decisiones", 0, len(sides))
     decisions = {}
     for i, s in enumerate(sides):
