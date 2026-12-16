@@ -68,6 +68,7 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
     from vgc_suite.core.bring import pilot_agent, draw, picker_of
     from vgc_suite.core.selfplay import play_fixed
     from vgc_suite.core.matchup_stats import MatchupStats
+    from vgc_suite.core.validator import _ci
     from vgc_trainer.batch import preview_inputs
     from vgc_trainer.env import VecEnv, SHEETS_OPEN
 
@@ -143,8 +144,13 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
             detail=watch.report(1)
             if not detail or detail["games"]!=finished or finished==0 or abs(float(detail["score"])-pts/finished)>0.001:
                 raise ValueError("La telemetría no coincide con las partidas terminadas.")
-            return {"games":finished,"score":pts/finished,"detail":detail,
-                    "unfinished":games-finished},records
+            observed=observed_matrix(records,mine,rival)
+            def bring(row):
+                return {"lead":row["lead"],"back":row["back"]}
+            return {"id":"rival","species":[s["species"] for s in rival],
+                    "games":finished,"score":pts/finished,"ci":_ci(pts/finished,finished),
+                    "detail":detail,"unfinished":games-finished,
+                    "my_bring":bring(observed["rows"][0]),"their_bring":bring(observed["columns"][0])},records
 
         baseline,records=arm(False)
         optimized,_=arm(True)
