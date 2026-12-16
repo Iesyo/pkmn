@@ -9,6 +9,8 @@ import { AlertTriangle, CheckCircle2, Crosshair, ExternalLink, Gamepad2, Info, L
 import { OpenVgcAudit } from "@/components/vgc/openvgc-audit";
 import { WarRoomSparring } from "@/components/vgc/war-room-sparring";
 import { OpenVgcSparring } from "@/components/vgc/openvgc-sparring";
+import { OpenVgcMatchup } from "@/components/vgc/openvgc-matchup";
+import { inspectBattleReadyPaste } from "@/lib/war-room-sparring";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +35,7 @@ type RivalSetState = {
   teamId: string;
   status: "idle" | "loading" | "exact" | "preview";
   sets: PokemonSet[] | null;
+  paste?: string;
   error: string;
 };
 
@@ -307,6 +310,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
   const [rivalCore, setRivalCore] = useState<string[]>([]);
   const [rivalId, setRivalId] = useState("");
   const [rivalState, setRivalState] = useState<RivalSetState>(EMPTY_RIVAL_STATE);
+  const [preparedRival,setPreparedRival] = useState<{paste:string;label:string}|null>(null);
   const rivalRequest = useRef(0);
   const selectedTeam = versions.find((version) => version.id === teamId) ?? versions[0] ?? null;
   const workingTeam = selectedTeam;
@@ -343,6 +347,10 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
     ? prepareMatchup(workingTeam.pokemon.filter((set) => set.species.trim()), selectedRival, resources.snapshot, rivalState.teamId === selectedRival.id ? rivalState.sets : null)
     : null, [resources, rivalState.sets, rivalState.teamId, selectedRival, workingTeam]);
 
+  const rivalPaste = selectedRival && rivalState.teamId === selectedRival.id && rivalState.status === "exact" ? rivalState.paste ?? "" : "";
+  const matchupReady = Boolean(workingTeam?.format === "champions" && season?.battleFormat === "gen9championsvgc2026regmd" && workingTeam && inspectBattleReadyPaste(workingTeam.paste).ready && rivalPaste && rivalState.sets?.length === 6);
+  const canPractice = matchupReady && inspectBattleReadyPaste(rivalPaste).ready;
+
   function changeTeam(value: string) {
     setTeamId(value);
   }
@@ -371,7 +379,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
           : "";
       if (!paste) throw new Error("El PokéPaste rival llegó en un formato inesperado.");
       const sets = parseShowdownPaste(paste).map((set) => hydrateSetFromSnapshot(resources.snapshot, set, "champions"));
-      if (requestId === rivalRequest.current) setRivalState({ teamId: team.id, status: "exact", sets, error: "" });
+      if (requestId === rivalRequest.current) setRivalState({ teamId: team.id, status: "exact", sets, paste, error: "" });
     } catch (caught) {
       if (requestId === rivalRequest.current) setRivalState({ teamId: team.id, status: "preview", sets: null, error: caught instanceof Error ? caught.message : "No pudimos cargar el PokéPaste rival." });
     }
@@ -417,9 +425,12 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
       ) : null}
       {mode === "audit" && legality ? <LegalityView legality={legality} /> : null}
 
-      {resources && workingTeam && mode === "matchup" ? <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} core={rivalCore} onCoreChange={setRivalCore} onSelect={(team) => void selectRival(team)} /><MatchupView result={matchup} rivalState={rivalState} /></div> : null}
+      {resources && workingTeam ? <div hidden={mode !== "matchup"}><div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} core={rivalCore} onCoreChange={setRivalCore} onSelect={(team) => void selectRival(team)} /><div className="min-w-0 space-y-4">
+        <div hidden={!selectedRival}><OpenVgcMatchup teamPaste={workingTeam.paste} rivalPaste={rivalPaste} format={season?.battleFormat??""} ready={matchupReady} canPractice={canPractice} onPractice={()=>{if(selectedRival&&canPractice){setPreparedRival({paste:rivalPaste,label:selectedRival.playerName||selectedRival.id});setMode("sparring");}}}/></div>
+        {matchupReady ? <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-xs text-slate-400">Análisis estructural complementario (heurístico, no win rate)</summary><MatchupView result={matchup} rivalState={rivalState}/></details> : <MatchupView result={matchup} rivalState={rivalState}/>}
+      </div></div></div> : null}
 
-      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} group={groups.find(g=>g.versions.some(v=>v.id===workingTeam.id))??groups.find(g=>g.id===workingTeam.teamId)} snapshot={resources?.snapshot??null} corpusTeams={resources?.corpus.teams ?? []} /></div> : null}
+      {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} group={groups.find(g=>g.versions.some(v=>v.id===workingTeam.id))??groups.find(g=>g.id===workingTeam.teamId)} snapshot={resources?.snapshot??null} corpusTeams={resources?.corpus.teams ?? []} preparedRival={preparedRival} /></div> : null}
       {legacyReady && resources && workingTeam && mode === "sparring" ? <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-xs text-slate-400">Sparring clásico (Showdown)</summary><WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /></details> : null}
     </div>
   );
