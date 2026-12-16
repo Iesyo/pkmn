@@ -18,6 +18,15 @@ else:
 
 VERSION, RELEASE, DEFAULT_WINDOWS_ROOT = selected()
 CHECKPOINT = RELEASE["checkpoint"]
+if __package__:
+    from .openvgc_matchup_store import MatchupStore, scope_key
+else:
+    from openvgc_matchup_store import MatchupStore, scope_key
+
+
+def matchup_scope(request):
+    return scope_key(request, FORMAT, VERSION, CHECKPOINT)
+
 ACTIVE = {"queued", "running"}
 REPLAY_ARCHIVE = Path(__file__).resolve().parents[1] / "data" / "openvgc-replay-results"
 
@@ -216,17 +225,26 @@ def worker(root, folder):
                 raise ValueError("El selector Fast no coincide con el del matchup.")
             def demo_progress(label, done, total):
                 progress("matchup_replays", "Generando replay · " + label, done, total)
-            report = generate_demos([team, rival], request["plan"], bot, demo_progress)
+            report = generate_demos([team, rival], request["plan"], bot, demo_progress, mode=request.get("mode", "standard"))
             report.update(checkpoint=checkpoint.name, picker=actual_picker,
                           format=FORMAT, version=VERSION, inferred_sets=inferred)
             write_json(folder / "result.json", report)
             count = len(report["records"])
             target = report["target"]
-            write_json(folder / "state.json", {"phase": "completed", "stage": "done",
-                       "message": "Replays de demostración terminados" if report["complete"] else
-                                  f"Se completaron {count}/{target} partidas dentro del límite de intentos.",
-                       "completed": count, "total": target,
-                       "elapsedSeconds": round(time.monotonic() - start, 1)})
+            state = {"phase": "completed", "stage": "done",
+                     "message": "Replays de demostración terminados" if report["complete"] else
+                                f"Se completaron {count}/{target} partidas dentro del límite de intentos.",
+                     "completed": count, "total": target,
+                     "elapsedSeconds": round(time.monotonic() - start, 1)}
+            if request.get("sourceId"):
+                try:
+                    stored = MatchupStore().save_replays(matchup_scope(request), request["sourceId"],
+                        request.get("mode", "standard"), request["jobId"], json_safe(report), state)
+                    if not stored:
+                        state["persistenceWarning"] = "Se conserva el lote anterior o el análisis ya no está vigente."
+                except Exception as error:
+                    state["persistenceWarning"] = f"No se pudieron guardar los replays: {error}"[:300]
+            write_json(folder / "state.json", state)
             return
         if request.get("kind") == "matchup":
             from vgc_suite.core.models import load_agent
@@ -267,9 +285,15 @@ def worker(root, folder):
             except Exception as error:
                 result["report"]["matchup_detail_error"] = str(error)[:500]
             write_json(folder / "result.json", result)
-            write_json(folder / "state.json", {"phase": "completed", "stage": "done",
-                       "message": "Análisis terminado", "completed": finished, "total": finished,
-                       "elapsedSeconds": round(time.monotonic() - start, 1)})
+            state = {"phase": "completed", "stage": "done",
+                     "message": "Análisis terminado", "completed": finished, "total": finished,
+                     "elapsedSeconds": round(time.monotonic() - start, 1)}
+            try:
+                if MatchupStore().save_analysis(matchup_scope(request), request["jobId"], json_safe(result), state):
+                    state["savedAt"] = MatchupStore().load(matchup_scope(request))["analysis"]["savedAt"]
+            except Exception as error:
+                state["persistenceWarning"] = f"No se pudo guardar el análisis: {error}"[:300]
+            write_json(folder / "state.json", state)
             return
         field, rejected, accepted = [], [], []
         candidates = request["opponents"]
@@ -359,11 +383,18 @@ def install_routes(app, service):
         previewRefine: bool = False
         jobId: str = Field(pattern=r"^[a-f0-9]{16}$")
 
+    class SavedMatchupRequest(BaseModel):
+        teamPaste: str = Field(min_length=1, max_length=16000)
+        rivalPaste: str = Field(min_length=1, max_length=16000)
+        format: str
+
     class MatchupReplayRequest(BaseModel):
         teamPaste: str = Field(min_length=1, max_length=16000)
         rivalPaste: str = Field(min_length=1, max_length=16000)
         plan: list[int] = Field(min_length=4, max_length=4)
         picker: Literal["head", "value"]
+        mode: Literal["standard", "manual"] = "standard"
+        sourceId: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
         jobId: str = Field(pattern=r"^[a-f0-9]{16}$")
 
     jobs = {}
@@ -486,6 +517,15 @@ def install_routes(app, service):
         result = spawn(root, python, data, "", "matchup", job_id=request.jobId)
         jobs[request.jobId]["request"] = request.model_dump()
         return result
+
+    @app.post("/openvgc-matchup/saved")
+    async def saved_matchup(request: SavedMatchupRequest):
+        if request.format != FORMAT:
+            raise HTTPException(409, "Regulación diferente a la del motor.")
+        try:
+            return MatchupStore().load(matchup_scope(request.model_dump()))
+        except Exception as error:
+            raise HTTPException(503, "No se pudo recuperar el análisis guardado.") from error
 
     @app.get("/openvgc-matchup/{job_id}")
     async def matchup_status(job_id: str):
@@ -621,3 +661,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 4 or sys.argv[1] != "--worker":
         raise SystemExit("Usage: openvgc_audit.py --worker ROOT JOB_DIR")
     worker(Path(sys.argv[2]), Path(sys.argv[3]))
+

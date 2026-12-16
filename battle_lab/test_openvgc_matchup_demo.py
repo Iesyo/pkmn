@@ -30,6 +30,18 @@ class MatchupDemoTests(unittest.TestCase):
         self.assertEqual(ticks[-1][1:],(10,10))
         self.assertEqual([r["method"] for r in report["records"]],["free"]*5+["plan"]*5)
 
+    def test_manual_plan_fixes_all_four_slots_and_retains_ten_games(self):
+        seen=[]
+        def play(teams,bring,bot,method,seed):
+            seen.append((method,bring))
+            return {"result":"loss","method":method}
+        result=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,play=play,mode="manual")
+        self.assertEqual(len(result["records"]),10)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["plan"],self.plan)
+        self.assertTrue(all(method=="manual" and bring==[self.plan,[0,1,2,3]] for method,bring in seen))
+        self.assertEqual(self.bot.choose_bring.call_count,10)
+
     def test_repeated_outcomes_are_never_discarded(self):
         for outcome in ("win","loss","tie"):
             report=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,
@@ -88,3 +100,4 @@ class MatchupDemoTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

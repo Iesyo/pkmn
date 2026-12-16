@@ -220,7 +220,7 @@ type ArchivePosition = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"ri
 type HistoryRow={series_id?:string|null;game_number?:number|null;match_format?:MatchFormat;series_score?:{human:number;rival:number}|null;id:string;played_at:string;rival_label:string;result:"win"|"loss"|"tie";turns:number;assisted:boolean;team_version_label?:string;is_draft?:boolean|null;draft_inferred?:boolean;own_species?:string[];rival_species?:string[]};
 type NativeArchive=HistoryRow&{schema:string;source:"sparring";team_version_id:string;team_name:string;team_version_label:string;format:string;engine_version:string;checkpoint:string;own_paste:string;own_bring:number[];positions:ArchivePosition[];visible_sheets:{p1:SetSheet[];p2:SetSheet[]};trace_available:boolean};
 export type MatchupDemoReplay=Pick<NativeArchive,"id"|"played_at"|"result"|"turns"|"rival_label"|"own_species"|"rival_species"|"assisted"|"checkpoint"|"positions"|"visible_sheets"|"own_bring"|"trace_available"> & {
-  schema:"pkmn.openvgc.matchup-demo.v1";source:"matchup_demo";method:"free"|"plan";selection:{own:string[];rival:string[]};
+  schema:"pkmn.openvgc.matchup-demo.v1";source:"matchup_demo";method:"free"|"plan"|"manual";selection:{own:string[];rival:string[]};
 };
 const resultLabel=(result:HistoryRow["result"])=>result==="win"?"Victoria":result==="loss"?"Derrota":"Empate";
 function archivedChoice(before:ArchivePosition|undefined,choice:Action[]|null){
@@ -267,7 +267,7 @@ export function NativeSparringAnalyzer({record}:{record:NativeArchive|MatchupDem
   const chosen=positions.slice(start+1,end+1).flatMap((q,i)=>archivedChoice(positions[start+i],q.human_choice));
   const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=(demo?"matchup-demo-":"sparring-")+record.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{demo?`Demostración independiente · ${record.method==="free"?"Selección libre":"Plan evaluado"} · ${record.checkpoint}`:<>{record.team_name} · {record.is_draft?"Borrador de v":"v"}{record.team_version_label}</>} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{demo?`Demostración independiente · ${record.method==="free"?"Selección libre":record.method==="manual"?"Plan manual":"Plan evaluado"} · ${record.checkpoint}`:<>{record.team_name} · {record.is_draft?"Borrador de v":"v"}{record.team_version_label}</>} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
     <div className="grid gap-3 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)]">
       <div className="space-y-2">
         <div className="flex items-stretch gap-2">{!demo&&<PositionEvaluationBar score={shown} label="Índice Fast registrado"/>}<div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={turn} side="p1" players={{p1:ownLabel,p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
@@ -600,3 +600,4 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams,preparedRival}:
     </div>}
   </section>;
 }
+

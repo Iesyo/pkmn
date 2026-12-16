@@ -3,7 +3,7 @@ import { currentWarRoomSeason, warRoomReadiness } from "@/lib/war-room-current.m
 export const dynamic = "force-dynamic";
 
 const BATTLE_LAB_LOOPBACK = "http://127.0.0.1:8765";
-const ALLOWED_PATH = /^(?:health|model-info|openvgc-release\/check|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-sparring(?:\/health|\/history(?:\/[a-f0-9]{32}(?:\/delete)?)?|\/[a-f0-9]{32}(?:\/(?:command|cancel))?)?|openvgc-matchup(?:-replays)?(?:\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-replay(?:\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
+const ALLOWED_PATH = /^(?:health|model-info|openvgc-release\/check|sparring(?:\/[a-f0-9]{16}(?:\/(?:team-preview|choice))?)?|auto-lab(?:\/validate|\/[a-f0-9]{16})?|openvgc-audit(?:\/health|\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-sparring(?:\/health|\/history(?:\/[a-f0-9]{32}(?:\/delete)?)?|\/[a-f0-9]{32}(?:\/(?:command|cancel))?)?|openvgc-matchup\/saved|openvgc-matchup(?:-replays)?(?:\/[a-f0-9]{16}(?:\/cancel)?)?|openvgc-replay(?:\/[a-f0-9]{16}(?:\/cancel)?)?|nana\/advice(?:\/[a-f0-9]{16}\/revoke)?)$/;
 
 async function forward(
   request: Request,
@@ -16,7 +16,7 @@ async function forward(
   }
 
   const method = request.method.toUpperCase();
-  if (relativePath === "openvgc-release/check" && method !== "GET") {
+  if ((relativePath === "openvgc-release/check" && method !== "GET") || (relativePath === "openvgc-matchup/saved" && method !== "POST")) {
     return Response.json({ detail: "Método no permitido." }, { status: 405 });
   }
   const season = currentWarRoomSeason();
@@ -47,7 +47,7 @@ async function forward(
       signal: AbortSignal.timeout(relativePath === "model-info" ? 300_000 : 30_000),
     });
     const body = await upstream.text();
-    if (upstream.status === 404 && (relativePath.startsWith("auto-lab") || relativePath === "openvgc-audit/health" || relativePath === "openvgc-audit" || (relativePath === "openvgc-matchup" || relativePath === "openvgc-matchup-replays"))) {
+    if (upstream.status === 404 && (relativePath.startsWith("auto-lab") || relativePath === "openvgc-audit/health" || relativePath === "openvgc-audit" || (relativePath === "openvgc-matchup" || relativePath === "openvgc-matchup-replays" || relativePath === "openvgc-matchup/saved"))) {
       return Response.json(
         {
           detail: "Función no cargada en el runtime local. Reinicia Nana/Battle Lab desde la rama actual.",
@@ -84,3 +84,4 @@ export async function POST(
 ) {
   return forward(request, context);
 }
+

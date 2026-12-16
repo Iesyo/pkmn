@@ -23,7 +23,7 @@ test("matchup has its own job routes and current-format loopback guard",()=>{
 test("matchup keeps simulations scoped to both pastes and preserves completed base after failed refinement",()=>{
   const view=read("components/vgc/openvgc-matchup.tsx"),war=read("components/vgc/war-room.tsx"),panel=read("components/vgc/replay-analyzer-dialog.tsx"),spar=read("components/vgc/openvgc-sparring.tsx");
   assert.ok(view.includes("a.teamPaste === b.teamPaste && a.rivalPaste === b.rivalPaste && a.format === b.format"));
-  assert.ok(view.includes('run.baseline && (next.phase === "cancelled" || next.phase === "error")'));
+  assert.ok(view.includes('run.baseline && (next.phase === "cancelled" || next.phase === "error"'));
   assert.ok(view.includes("e.status===404")&&view.includes('phase:"queued",message:"Comprobando'));
   assert.ok(view.includes("onRefine={()=>void start(true)}")&&view.includes('side="p1" planning'));
   assert.ok(panel.includes("sorted.filter(i=>scores[i]!=null).slice(0,3)"));
@@ -82,4 +82,14 @@ test("matchup replay demos start automatically, stay visible and share the nativ
   assert.ok(worker.includes('code is None and job.get("kind") in ("matchup", "matchup_replays")'));
   assert.ok(view.includes('<NativeSparringAnalyzer key={selectedReplay.id} record={selectedReplay}/>')&&spar.includes('const demo=record.source==="matchup_demo"'));
   assert.ok(view.includes("demo?.sourceId===display?.id")&&view.includes("demoRunning||lock.current"));
+});
+
+
+test("saved matchups and separate manual batches use the exact matchup and do not trigger full analysis",()=>{
+  const view=read("components/vgc/openvgc-matchup.tsx"),worker=read("battle_lab/openvgc_audit.py");
+  assert.ok(worker.includes('@app.post("/openvgc-matchup/saved")')&&worker.includes('MatchupStore().save_analysis')&&worker.includes('MatchupStore().save_replays'));
+  assert.ok(view.includes('requestSaved({teamPaste,rivalPaste,format})')&&view.includes('autoStarted.current.add(analysis.id)'));
+  assert.ok(view.includes('record.selection.rival.map')&&view.includes('Regenerar 10 batallas')&&view.includes('Elegir lead y back'));
+  assert.ok(view.includes('generateReplays(demoMode,manualPlan)')&&view.includes('mode,sourceId,jobId:id'));
+  assert.ok(view.includes('withDemoBaseline')&&view.includes('current?.job.savedAt'));
 });

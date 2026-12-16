@@ -49,7 +49,7 @@ def play_demo(teams, bring, bot, method, seed, *, session_factory=None):
     }
 
 
-def generate_demos(teams, plan, bot, progress, *, play=play_demo):
+def generate_demos(teams, plan, bot, progress, *, play=play_demo, mode="standard"):
     """Retain the first five completed games per method, regardless of result.
 
     New seeds, bounded attempts, no outcome filtering or claim of reproducing
@@ -57,14 +57,19 @@ def generate_demos(teams, plan, bot, progress, *, play=play_demo):
     """
     plan = checked_plan(plan)
     records, attempts, unfinished = [], {}, {}
-    total = 2 * GAMES_PER_METHOD
-    for method in ("free", "plan"):
-        label = "Selección libre" if method == "free" else "Plan evaluado"
+    if mode not in ("standard", "manual"):
+        raise ValueError("Modo de demostración inválido.")
+    methods = ("manual",) if mode == "manual" else ("free", "plan")
+    games_per_method = 2 * GAMES_PER_METHOD if mode == "manual" else GAMES_PER_METHOD
+    max_attempts = 2 * MAX_ATTEMPTS_PER_METHOD if mode == "manual" else MAX_ATTEMPTS_PER_METHOD
+    total = len(methods) * games_per_method
+    for method in methods:
+        label = "Selección libre" if method == "free" else "Plan manual" if method == "manual" else "Plan evaluado"
         attempts[method] = unfinished[method] = 0
         completed = 0
-        for index in range(MAX_ATTEMPTS_PER_METHOD):
-            progress(f"{label} · {completed}/{GAMES_PER_METHOD} partidas · intento {index+1}", len(records), total)
-            own = bot.choose_bring(teams[0], teams[1])
+        for index in range(max_attempts):
+            progress(f"{label} · {completed}/{games_per_method} partidas · intento {index+1}", len(records), total)
+            own = bot.choose_bring(teams[0], teams[1]) if method == "free" else list(plan)
             rival = bot.choose_bring(teams[1], teams[0])
             if method == "plan":
                 own = list(plan)
@@ -77,8 +82,9 @@ def generate_demos(teams, plan, bot, progress, *, play=play_demo):
             else:
                 records.append(record)
                 completed += 1
-            progress(f"{label} · {completed}/{GAMES_PER_METHOD} partidas", len(records), total)
-            if completed == GAMES_PER_METHOD:
+            progress(f"{label} · {completed}/{games_per_method} partidas", len(records), total)
+            if completed == games_per_method:
                 break
     return {"records": records, "attempts": attempts, "unfinished": unfinished,
-            "target": total, "complete": len(records) == total, "independent": True}
+            "mode": mode, "plan": plan, "target": total, "complete": len(records) == total, "independent": True}
+

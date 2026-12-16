@@ -20,6 +20,7 @@ test("Battle Lab proxy allows the explicit Auto Lab preflight without opening ar
 
   for (const value of [
     "health",
+    "openvgc-matchup/saved",
     "openvgc-matchup-replays",
     "openvgc-matchup-replays/0123456789abcdef",
     "openvgc-matchup-replays/0123456789abcdef/cancel",
@@ -44,6 +45,8 @@ test("Battle Lab proxy allows the explicit Auto Lab preflight without opening ar
     "nana/advice/not-a-valid-id/revoke",
     "nana/advice/0123456789abcdef/delete",
     "nana/advice/0123456789abcdef/revoke/extra",
+    "openvgc-matchup/saved/extra",
+    "openvgc-matchup-replays/saved",
     "openvgc-matchup-replays/not-a-job",
     "openvgc-matchup-replays/0123456789abcdef/extra",
     "admin",
@@ -51,3 +54,4 @@ test("Battle Lab proxy allows the explicit Auto Lab preflight without opening ar
     assert.equal(allowed.test(value), false, `${value} no debería estar permitido`);
   }
 });
+
