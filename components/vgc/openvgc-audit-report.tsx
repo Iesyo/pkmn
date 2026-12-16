@@ -25,6 +25,7 @@ export type Matchup = {
   unfinished: number; my_bring: Bring; their_bring: Bring;
   detail?: { games: number; turns: number; mine: Mon[]; theirs: Mon[]; leads: Pair[]; pairings: Pair[] } | null;
 };
+export type SingleMatchupDetail = { requested_games:number; own_species:string[]; opponent:Matchup; method:"fast_free_selection" };
 export type OpenVgcResult = {
   version: string; checkpoint: string; device: string; mode: string;
   requestedGames: number; requestedOpponents: number;
@@ -113,7 +114,7 @@ function MonCard({mon,species, games, rival=false, comparison}: {mon:Mon;species
     {mon.ko_list?.length ? <p className="text-[10px] text-slate-400">KO atribuidos: {mon.ko_list.map(k=>k.victim+" "+k.per_game+"/pick").join(" · ")}</p>:null}
   </article>;
 }
-function MatchupCard({row,meta,ownAliases}: {row:Matchup;meta?:OpenVgcResult["accepted"][number];ownAliases:Record<string,string>}) {
+function MatchupCard({row,meta,ownAliases,expanded=false}: {row:Matchup;meta?:OpenVgcResult["accepted"][number];ownAliases:Record<string,string>;expanded?:boolean}) {
   const aliases = Object.fromEntries((row.detail?.theirs ?? []).map((m,i)=>[m.mon,row.species[i] ?? m.mon]));
   return <article className={tile+" space-y-3"}>
     <div className="flex items-start justify-between gap-3"><div><strong className="text-sm text-white">{meta?.label ?? row.id}</strong><p className="text-[11px] text-slate-400">{row.id} · {row.games} partidas{row.unfinished ? " · "+row.unfinished+" sin terminar":""}</p></div><div className="text-right"><strong className={"font-mono text-xl font-black "+tone(row.score)}>{pct(row.score)}</strong><p className="text-[10px] text-slate-400">{label(row.score)}</p></div></div>
@@ -121,8 +122,25 @@ function MatchupCard({row,meta,ownAliases}: {row:Matchup;meta?:OpenVgcResult["ac
     <Strip names={row.species}/>
     {!!meta?.archetypes?.length && <div className="flex flex-wrap gap-1">{meta.archetypes.map(t=><Badge key={t} variant="outline" className="text-[10px] text-slate-300">{t}</Badge>)}</div>}
     <div className="grid gap-2 sm:grid-cols-2">{[{title:"Tus 4 frecuentes",bring:row.my_bring,aliases:ownAliases},{title:"Sus 4 frecuentes",bring:row.their_bring,aliases}].map(x=><div key={x.title} className="rounded-xl bg-white/[0.03] p-2"><p className="text-[10px] font-bold text-slate-300">{x.title}</p><p className="mt-1 text-[10px] text-cyan-300">Lead</p><Strip names={x.bring.lead} aliases={x.aliases} size={28}/><p className="mt-1 text-[10px] text-violet-300">Back</p><Strip names={x.bring.back} aliases={x.aliases} size={28}/></div>)}</div>
-    {row.detail && <details><summary className="cursor-pointer text-xs font-bold text-cyan-200">Análisis del matchup · {row.detail.turns} turnos de media</summary><div className="mt-3 space-y-3"><p className="text-xs text-slate-300">Cruces de leads frecuentes (hasta seis)</p>{row.detail.leads.map((l,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center justify-between gap-2"><Strip names={pairNames(l.mine)} aliases={ownAliases} size={26}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(l.theirs)} aliases={aliases} size={26}/><strong className={"text-xs "+tone(l.score)}>{pct(l.score)} · {l.games} p.</strong></div></div>)}<p className="text-xs text-slate-300">Selecciones de cuatro enfrentadas (hasta seis)</p>{row.detail.pairings.map((p,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center gap-2"><Strip names={pairNames(p.mine)} aliases={ownAliases} size={23}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(p.theirs)} aliases={aliases} size={23}/><strong className={"text-xs "+tone(p.score)}>{pct(p.score)} · {p.games} p.</strong></div></div>)}<h4 className="text-xs font-bold text-white">Tu roster en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.mine.map((m,i)=><MonCard key={i} mon={m} species={ownAliases[m.mon] ?? m.mon} games={row.detail!.games}/>)}</div><h4 className="text-xs font-bold text-white">Roster rival en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.theirs.map((m,i)=><MonCard key={i} mon={m} species={row.species[i] ?? m.mon} games={row.detail!.games} rival/>)}</div></div></details>}
+    {row.detail && <details open={expanded||undefined}><summary className="cursor-pointer text-xs font-bold text-cyan-200">Análisis del matchup · {row.detail.turns} turnos de media</summary><div className="mt-3 space-y-3"><p className="text-xs text-slate-300">Cruces de leads frecuentes (hasta seis)</p>{row.detail.leads.map((l,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center justify-between gap-2"><Strip names={pairNames(l.mine)} aliases={ownAliases} size={26}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(l.theirs)} aliases={aliases} size={26}/><strong className={"text-xs "+tone(l.score)}>{pct(l.score)} · {l.games} p.</strong></div></div>)}<p className="text-xs text-slate-300">Selecciones de cuatro enfrentadas (hasta seis)</p>{row.detail.pairings.map((p,i)=><div key={i} className="rounded-lg border border-white/8 p-2"><div className="flex flex-wrap items-center gap-2"><Strip names={pairNames(p.mine)} aliases={ownAliases} size={23}/><span className="text-xs text-slate-500">vs</span><Strip names={pairNames(p.theirs)} aliases={aliases} size={23}/><strong className={"text-xs "+tone(p.score)}>{pct(p.score)} · {p.games} p.</strong></div></div>)}<h4 className="text-xs font-bold text-white">Tu roster en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.mine.map((m,i)=><MonCard key={i} mon={m} species={ownAliases[m.mon] ?? m.mon} games={row.detail!.games}/>)}</div><h4 className="text-xs font-bold text-white">Roster rival en este matchup</h4><div className="grid gap-2 md:grid-cols-2">{row.detail.theirs.map((m,i)=><MonCard key={i} mon={m} species={row.species[i] ?? m.mon} games={row.detail!.games} rival/>)}</div></div></details>}
   </article>;
+}
+export function OpenVgcSingleMatchupReport({detail}:{detail:SingleMatchupDetail}) {
+  const row=detail.opponent, d=row.detail;
+  if(!d)return null;
+  const ownAliases=Object.fromEntries(d.mine.map((m,i)=>[m.mon,detail.own_species[i]??m.mon]));
+  const rank=(mons:Mon[],species:string[],rival:boolean)=>mons.map((m,i)=>({
+    name:species[i]??m.mon, games:Math.round(m.brought*d.games),
+    score:m.score_when_brought==null?null:rival?1-m.score_when_brought:m.score_when_brought,
+  })).filter(m=>m.games>=8&&m.score!=null&&Number.isFinite(m.score))
+    .sort((a,b)=>(b.score??0)-(a.score??0)||b.games-a.games);
+  return <section className={panel+" space-y-4"}>
+    <Heading title="Rendimiento en combate" note={`${row.games}/${detail.requested_games} partidas terminadas · muestra independiente de la matriz, con selección libre de ambos equipos por el modelo Fast. El score incluye medio punto por empate; no es una predicción de victoria humana ni un efecto causal de cada Pokémon.`}/>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {[{title:"Tus Pokémon con mejor rendimiento",rows:rank(d.mine,detail.own_species,false)},{title:"Mayores amenazas del rival",rows:rank(d.theirs,row.species,true)}].map(group=><div key={group.title} className={tile}><h4 className="text-sm font-bold text-white">{group.title}</h4><p className="mt-1 text-[10px] text-slate-400">Score del lado del Pokémon · al menos 8 picks</p><div className="mt-2 space-y-1">{group.rows.map(m=><div key={m.name} className="flex items-center gap-2"><Sprite name={m.name} size={32}/><span className="flex-1 text-xs text-slate-200">{m.name}</span><span className="text-[10px] text-slate-400">≈ {m.games} picks</span><strong className="text-sm tabular-nums text-white">{pct(m.score)}</strong></div>)}{!group.rows.length&&<p className="text-xs text-slate-400">Sin muestra suficiente.</p>}</div></div>)}
+    </div>
+    <MatchupCard row={row} ownAliases={ownAliases} meta={{id:row.id,label:"Enfrentamiento directo"}} expanded/>
+  </section>;
 }
 export function OpenVgcAuditReport({result, team}: {result:OpenVgcResult;team:TeamVersion}) {
   const [showAll,setShowAll]=useState(false);
