@@ -44,3 +44,19 @@ test("matchup has a unified dark report without reusing the audit matchup wrappe
   assert.ok(audit.includes("planning && rival && mon.score_when_brought!=null ? 1-mon.score_when_brought"));
   assert.ok(audit.includes("muestra independiente de la matriz"));
 });
+
+
+test("matchup summary ranks evaluated full plans and renders only one matrix at a time",()=>{
+  const view=read("components/vgc/openvgc-matchup.tsx"),audit=read("components/vgc/openvgc-audit-report.tsx"),panel=read("components/vgc/replay-analyzer-dialog.tsx");
+  const summary=audit.slice(audit.indexOf("export function OpenVgcMatchupSummary"),audit.indexOf("export function OpenVgcObservedMatchupMatrix"));
+  const report=audit.slice(audit.indexOf("export function OpenVgcSingleMatchupReport"),audit.indexOf("export function OpenVgcAuditReport"));
+  assert.ok(summary.includes("c.screen_games===v?.screening_games")&&summary.includes("Number.isFinite(c.screen_score)).slice(0,3)"));
+  assert.ok(summary.includes('v?.recommended_method==="plan"')&&summary.includes("Conservar selección libre"));
+  assert.ok(summary.includes("pct(c.screen_score)")&&summary.includes("pct(v.optimized.score)"));
+  assert.ok(view.includes('const showObserved=canSwitchMatrix&&matrixMode==="free"'));
+  assert.ok(view.includes("{showObserved&&detail?")&&view.includes("<OpenVgcObservedMatchupMatrix detail={detail}/></div>:<PreviewMatrixPanel"));
+  assert.ok(view.includes("showCandidates={!detail?.plan_validation?.candidates}")&&panel.includes("planning&&showCandidates"));
+  assert.ok(view.includes("Rendimiento en combate · movimientos, objetivos y KOs</summary><OpenVgcSingleMatchupReport"));
+  assert.ok(view.includes("PokéPaste del rival</summary>"));
+  assert.ok(!report.includes("PlanValidationPanel")&&!report.includes("OpenVgcObservedMatchupMatrix"));
+});
