@@ -31,5 +31,66 @@ class MatchupValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pick_key(bad)
 
+    def test_matched_schedule_resolves_canonical_species_and_flips_score(self):
+        import contextvars
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import numpy as np
+        from openvgc_matchup_validation import validate_plan
+
+        mine=[{"species":x} for x in ["F","E","D","C","B","A"]]
+        foe=[{"species":"R"+str(i)} for i in range(6)]
+        matrix={"rows":[{"bring":[0,1,2,3],"lead":["A","B"],"back":["C","D"]}],
+                "columns":[{"probability":1.0}],"matrix":[[.7]]}
+        calls=[]
+        sheets=contextvars.ContextVar("test_sheets",default=False)
+        class Stats:
+            def __init__(self,n,teams):
+                self.games=0;self.points=0.0
+            def _slots(self,n): pass
+            def report(self,opp):
+                return {"games":self.games,"score":round(self.points/self.games,3)}
+        class Gen:
+            def __init__(self,device): pass
+            def manual_seed(self,seed): pass
+        def draw(agent,x,gen):
+            # Distinct side-zero and side-one selections.
+            return np.tile([[0,1,2,3],[1,2,3,4]],(len(x)//2,1)),None,None
+        def play(policy,teams,cells,n,dev,seed,fmt,watch,progress):
+            side=watch.mine_side
+            assert sheets.get()
+            calls.append((side,seed,cells))
+            # Side-relative points: free loses, forced wins.
+            forced=len(calls)>2
+            own_points=float(forced)
+            points=np.full(len(cells),own_points if side==0 else 1-own_points)
+            watch.games+=len(cells)
+            watch.points+=len(cells)*own_points
+            progress(len(cells),len(cells))
+            return points,np.ones(len(cells),dtype=int)
+        mods={
+            "torch":SimpleNamespace(Generator=Gen,from_numpy=lambda a:SimpleNamespace(to=lambda dev:a)),
+            "vgc_suite.core.bring":SimpleNamespace(pilot_agent=lambda *a:SimpleNamespace(dev="cpu",policy="fake"),draw=draw,picker_of=lambda a:"value"),
+            "vgc_suite.core.selfplay":SimpleNamespace(play_fixed=play),
+            "vgc_suite.core.matchup_stats":SimpleNamespace(MatchupStats=Stats),
+            "vgc_suite.core.validator":SimpleNamespace(_ci=lambda p,n:[p,p]),
+            "vgc_trainer.batch":SimpleNamespace(preview_inputs=lambda e,p:np.zeros((len(p),2,12,1))),
+            "vgc_trainer.env":SimpleNamespace(VecEnv=lambda *a,**kw:object(),SHEETS_OPEN=sheets),
+        }
+        with patch.dict(sys.modules,mods):
+            result=validate_plan(mine,foe,matrix,"fake","cpu","fmt",lambda *a:None,games=8)
+        self.assertEqual(result["baseline"]["score"],0.0)
+        self.assertEqual(result["optimized"]["score"],1.0)
+        self.assertEqual(result["delta"],1.0)
+        self.assertEqual(result["optimized"]["my_bring"],{"lead":["B","A"],"back":["D","C"]})
+        self.assertEqual(result["observed_matrix"]["games"],8)
+        for free,forced in zip(calls[:2],calls[2:]):
+            side,seed,cells=free
+            self.assertEqual((side,seed),forced[:2])
+            self.assertEqual([c[1-side] for c in cells],[c[1-side] for c in forced[2]])
+            self.assertTrue(all(pick_key(c[side])==(4,5,2,3) for c in forced[2]))
+        self.assertFalse(sheets.get())
+
 if __name__ == "__main__":
     unittest.main()
