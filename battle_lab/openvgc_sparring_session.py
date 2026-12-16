@@ -367,6 +367,20 @@ class Session:
                     "value": result["value"], "score": result["score"],
                     "actions": [list(a) for a in actions], "source": result["source"]}
 
+    def advance_selfplay(self, policy, *, revision):
+        """Drive p1 with the same policy; this does not alter human Sparring."""
+        with self._lock:
+            self._check_revision(revision)
+            current = self._nodes[self._head].state
+            if current[3] != -1:
+                raise ValueError("battle is over")
+            choice = None
+            if current[2][2][self._side]:
+                pool = self._restore(self._head)
+                choice = joint_choice(policy(pool, self._side))
+                require_same(capture(pool), current, "self-play policy mutated the battle")
+            return self.advance(choice, revision=revision)
+
     def advance(self, human, *, revision):
         with self._lock:
             self._check_revision(revision)
