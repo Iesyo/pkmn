@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSparringAnalyzer, type MatchupDemoReplay } from "@/components/vgc/openvgc-sparring";
 import Image from "next/image";
 import { Check, Clipboard } from "lucide-react";
 import { getSpriteUrl } from "@/lib/pokemon-data";
@@ -30,6 +32,18 @@ function withBaseline(run: Run, next: MatchupJob): Run {
     return { ...run, baseline: undefined, job: { ...run.baseline, refinementError: next.message || "Refinamiento interrumpido." } };
   }
   return { ...run, job: next, baseline: next.phase === "completed" ? undefined : run.baseline };
+}
+type DemoJob = {id:string;phase:string;message?:string;completed?:number;total?:number;
+  result?:{records:MatchupDemoReplay[];attempts:Record<string,number>;unfinished:Record<string,number>;independent:boolean}};
+type DemoRun={sourceId:string;job:DemoJob};
+const demoActive=(job:DemoJob|undefined)=>job?.phase==="queued"||job?.phase==="running";
+async function requestDemo(path:string,body?:object):Promise<DemoJob>{
+  const response=await fetch(API+"-replays"+path,{cache:"no-store",...(body?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{})});
+  const data=await response.json();
+  if(!response.ok)throw new MatchupHttpError(typeof data.detail==="string"?data.detail:"No se pudo generar el replay.",response.status);
+  if(!data.id||!["queued","running","completed","error","cancelled"].includes(data.phase))throw Error("Respuesta de replay inválida.");
+  if(data.phase==="completed"&&(!data.result?.independent||!Array.isArray(data.result.records)||data.result.records.some((r:MatchupDemoReplay)=>r.schema!=="pkmn.openvgc.matchup-demo.v1"||r.source!=="matchup_demo"||!r.positions?.length)))throw new MatchupHttpError("Resultado de replay inválido.",422);
+  return data;
 }
 type MatchupRoster={name:string;species:string[];note?:string};
 function RosterHeader({roster,rival=false}:{roster:MatchupRoster;rival?:boolean}){
@@ -79,6 +93,13 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [matrixMode,setMatrixMode] = useState<"forced"|"free">("forced");
+  const [demo,setDemo]=useState<DemoRun|null>(null);
+  const [demoOpen,setDemoOpen]=useState(false);
+  const [demoSelected,setDemoSelected]=useState<string|null>(null);
+  const [demoError,setDemoError]=useState("");
+  const [demoBusy,setDemoBusy]=useState(false);
+  const demoRunning=demoActive(demo?.job);
+  const demoId=demo?.job.id;
   const lock = useRef(false);
   const current = run && same(run.scope,scope) ? run : null;
   const running = active(run?.job);
@@ -109,7 +130,7 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
     return () => { stopped = true; clearTimeout(timer); };
   },[jobId,running,busy]);
   async function start(refine=false) {
-    if (!ready || running || lock.current) return;
+    if (!ready || running || demoRunning || lock.current) return;
     lock.current=true;setBusy(true);setError("");setMatrixMode("forced");
     const baseline=current?.job.phase==="completed"?current.job:undefined;
     const jobId=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,"0")).join("");
@@ -140,11 +161,67 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
   const detailError=display?.result?.report?.matchup_detail_error;
   const canSwitchMatrix=display?.phase==="completed"&&!!detail?.plan_validation?.observed_matrix;
   const showObserved=canSwitchMatrix&&matrixMode==="free";
+  const winner=detail?.plan_validation?.candidates?.[0];
+  const picker=detail?.plan_validation?.picker;
+  const canDemo=display?.phase==="completed"&&!!winner&&winner.bring?.length===4&&(picker==="head"||picker==="value");
+  const demoCurrent=demo?.sourceId===display?.id?demo:null;
+  useEffect(()=>{setDemoOpen(false);setDemoSelected(null);setDemoError("");},[display?.id]);
+  const selectedReplay=demoCurrent?.job.result?.records.find(r=>r.id===demoSelected);
+  useEffect(()=>{
+    if(!demoRunning||!demoId||demoBusy)return;
+    let stopped=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const poll=async()=>{
+      try{
+        const next=await requestDemo("/"+demoId);
+        if(stopped)return;
+        setDemo(old=>old?.job.id===demoId?{...old,job:next}:old);
+        setDemoError("");
+        if(demoActive(next))timer=setTimeout(poll,1000);
+      }catch(e){
+        if(stopped)return;
+        const message=e instanceof Error?e.message:String(e);
+        setDemoError(message);
+        if(e instanceof MatchupHttpError&&(e.status===404||e.status===422)){
+          setDemo(old=>old?.job.id===demoId?{...old,job:{id:demoId,phase:"error",message}}:old);
+        }else timer=setTimeout(poll,2500);
+      }
+    };
+    void poll();
+    return()=>{stopped=true;clearTimeout(timer);};
+  },[demoRunning,demoId,demoBusy]);
+  async function generateReplays(){
+    if(!canDemo||!display||!winner||!picker||running||demoRunning||lock.current)return;
+    lock.current=true;setDemoBusy(true);setDemoSelected(null);setDemoError("");setDemoOpen(true);
+    const id=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,"0")).join("");
+    try{
+      const job=await requestDemo("",{teamPaste,rivalPaste,plan:winner.bring,picker,jobId:id});
+      setDemo({sourceId:display.id,job});
+    }catch(e){
+      const message=e instanceof Error?e.message:String(e);setDemoError(message);
+      if(!(e instanceof MatchupHttpError)||e.status>=500){
+        setDemo({sourceId:display.id,job:{id,phase:"queued",message:"Comprobando si se inició la generación…"}});
+      }
+    }finally{lock.current=false;setDemoBusy(false);}
+  }
+  async function cancelReplays(){
+    if(!demoId||!demoRunning||lock.current)return;
+    lock.current=true;setDemoBusy(true);
+    try{
+      const next=await requestDemo("/"+demoId+"/cancel",{});
+      setDemo(old=>old?.job.id===demoId?{...old,job:next}:old);
+      setDemoError("");
+    }catch(e){
+      const message=e instanceof Error?e.message:String(e);setDemoError(message);
+      if(e instanceof MatchupHttpError&&e.status===404)setDemo(old=>old?.job.id===demoId?{...old,job:{id:demoId,phase:"error",message}}:old);
+    }finally{lock.current=false;setDemoBusy(false);}
+  }
   return <section className="min-w-0 space-y-4 rounded-[24px] border border-white/8 bg-slate-900/45 p-4 sm:p-5">
     <header className="space-y-4 border-b border-white/8 pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-300">War Room · Matchup</p><h2 className="mt-1 text-xl font-black text-white">Plan de partida</h2></div><div className="flex flex-wrap gap-2">
-        {!current&&ready&&<Button disabled={running||busy} onClick={()=>void start()}>{busy?"Iniciando…":"Analizar matchup"}</Button>}
-        {canPractice&&<Button variant="outline" disabled={running||busy} onClick={onPractice}>Practicar</Button>}
+        {!current&&ready&&<Button disabled={running||busy||demoRunning||demoBusy} onClick={()=>void start()}>{busy?"Iniciando…":"Analizar matchup"}</Button>}
+        {canDemo&&<Button variant="outline" disabled={running||busy||demoBusy||(demoRunning&&!demoCurrent)} onClick={()=>{setDemoSelected(null);setDemoOpen(true);}}>Repeticiones del bot</Button>}
+        {canPractice&&<Button variant="outline" disabled={running||busy||demoRunning||demoBusy} onClick={onPractice}>Practicar</Button>}
       </div></div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3"><RosterHeader roster={own}/><span className="text-[10px] font-black text-slate-500">VS</span>{rival&&<RosterHeader roster={rival} rival/>}</div>
       {running&&detail&&<p className="text-xs text-amber-300">Resultado anterior mientras se actualiza el análisis.</p>}
@@ -153,14 +230,29 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
     {!ready&&<p className="text-xs text-amber-300">La simulación requiere un paste rival de seis sets con movimientos y habilidades y un equipo propio con SP y naturaleza. El motor valida la legalidad y solo estima SP/naturalezas ausentes del rival.</p>}
     {error&&!current&&<p role="alert" className="text-xs text-rose-300">{error}</p>}
+    {demoRunning&&!demoCurrent&&<div className="flex items-center gap-2 text-xs text-amber-300">Generando replays de otro matchup.<Button size="sm" variant="outline" disabled={demoBusy} onClick={()=>void cancelReplays()}>Cancelar generación</Button></div>}
     {rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}
     {display&&<section aria-label="Matriz del matchup" className="min-w-0 space-y-2">
       {canSwitchMatrix&&<div className="flex flex-wrap items-center justify-end gap-1"><span className="mr-auto text-[10px] text-slate-400">Vista de la matriz</span><Button type="button" size="sm" variant={showObserved?"outline":"default"} onClick={()=>setMatrixMode("forced")}>Forzada</Button><Button type="button" size="sm" variant={showObserved?"default":"outline"} onClick={()=>setMatrixMode("free")}>Selección libre</Button></div>}
-      {showObserved&&detail?<div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-white">Matriz de selección libre</h3>{display.result?.report?.preview_matrix?.refinement_available&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void start(true)}>Refinar matriz</Button>}</div><OpenVgcObservedMatchupMatrix detail={detail}/></div>:<PreviewMatrixPanel state={display} error={error} side="p1" planning showCandidates={!detail?.plan_validation?.candidates} mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
+      {showObserved&&detail?<div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-white">Matriz de selección libre</h3>{display.result?.report?.preview_matrix?.refinement_available&&<Button type="button" size="sm" variant="outline" disabled={busy||demoRunning||demoBusy} onClick={()=>void start(true)}>Refinar matriz</Button>}</div><OpenVgcObservedMatchupMatrix detail={detail}/></div>:<PreviewMatrixPanel state={display} error={error} side="p1" planning showCandidates={!detail?.plan_validation?.candidates} mutating={busy||demoRunning||demoBusy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
     </section>}
     {detail&&<details key={display?.id} className="rounded-xl border border-white/8 bg-slate-950/30 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-200">Rendimiento en combate · movimientos, objetivos y KOs</summary><OpenVgcSingleMatchupReport detail={detail}/></details>}
-    {display?.phase==="completed"&&detail&&!detail.plan_validation?.candidates&&<Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Comparar candidatos de ambas matrices</Button>}
+    {display?.phase==="completed"&&detail&&!detail.plan_validation?.candidates&&<Button size="sm" variant="outline" disabled={busy||!ready||demoRunning||demoBusy} onClick={()=>void start()}>Comparar candidatos de ambas matrices</Button>}
     {display?.phase==="completed"&&!detail&&<div className="space-y-2 rounded-lg border border-amber-300/20 p-3 text-xs text-amber-200"><p>{detailError||"Aún no hay telemetría detallada para esta matriz."}</p><Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Calcular rendimiento en combate</Button></div>}
+    <Dialog open={demoOpen&&!!canDemo} onOpenChange={setDemoOpen}><DialogContent className="max-h-[94vh] w-[96vw] max-w-[96vw] overflow-y-auto border-white/10 bg-[#070b14] text-slate-100 sm:max-w-[96vw]">
+      <DialogHeader><DialogTitle>Repeticiones del bot</DialogTitle><DialogDescription>Partidas nuevas de demostración Fast contra el mismo rival. No son las partidas exactas de la confirmación ni modifican sus estadísticas.</DialogDescription></DialogHeader>
+      {demoError&&<p role="alert" className="text-xs text-rose-300">{demoError}</p>}
+      {selectedReplay?<><Button variant="outline" size="sm" onClick={()=>setDemoSelected(null)}>Volver a repeticiones</Button><NativeSparringAnalyzer key={selectedReplay.id} record={selectedReplay}/></>:<div className="space-y-3">
+        {demoCurrent&&demoActive(demoCurrent.job)?<div className="space-y-2"><p className="text-sm">{demoCurrent.job.message} · {demoCurrent.job.completed??0}/{demoCurrent.job.total??8} intentos como máximo</p><progress className="w-full" max={Math.max(1,demoCurrent.job.total??8)} value={demoCurrent.job.completed??0}/><Button variant="outline" size="sm" disabled={demoBusy} onClick={()=>void cancelReplays()}>Cancelar</Button></div>:<Button disabled={demoBusy||demoRunning||running} onClick={()=>void generateReplays()}>{demoBusy?"Iniciando…":demoCurrent?.job.result?"Generar otros ejemplos":"Generar ejemplos"}</Button>}
+        {demoCurrent?.job.phase==="error"&&<p className="text-xs text-rose-300">{demoCurrent.job.message}</p>}
+        {demoCurrent?.job.phase==="cancelled"&&<p className="text-xs text-slate-400">Generación cancelada.</p>}
+        {demoCurrent?.job.result&&<><p className="text-xs text-slate-400">Se conserva la primera victoria y derrota de cada método cuando aparecen; hasta cuatro intentos por método. No es una muestra representativa.</p>
+          {["free","plan"].map(method=><section key={method} className="space-y-2"><h3 className="font-semibold">{method==="free"?"Selección libre":detail?.plan_validation?.accepted?"Plan confirmado":"Plan evaluado (no confirmado)"}</h3>
+            {demoCurrent.job.result?.records.filter(r=>r.method===method).map(record=><button key={record.id} onClick={()=>setDemoSelected(record.id)} className="flex w-full flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-slate-900 p-3 text-left hover:border-cyan-400/50"><strong className={record.result==="win"?"text-emerald-300":record.result==="loss"?"text-rose-300":"text-slate-200"}>{record.result==="win"?"Victoria":record.result==="loss"?"Derrota":"Empate"}</strong><span className="text-xs text-slate-300">{record.turns} turnos · {record.selection.own.slice(0,2).join(" + ")} / {record.selection.own.slice(2).join(" + ")}</span><span className="ml-auto text-xs font-semibold text-cyan-300">Ver replay</span></button>)}
+            {!demoCurrent.job.result?.records.some(r=>r.method===method)&&<p className="text-xs text-slate-400">No se obtuvo una partida completa en los intentos permitidos.</p>}</section>)}
+        </>}
+      </div>}
+    </DialogContent></Dialog>
     {display&&error&&running&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo</Button>}
   </section>;
 }
