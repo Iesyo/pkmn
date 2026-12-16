@@ -1,5 +1,5 @@
 import unittest
-from openvgc_matchup_validation import matrix_sample_budget, observed_matrix, pick_key, recommended_plan
+from openvgc_matchup_validation import matrix_sample_budget, observed_matrix, pick_key, recommended_plan, candidate_plans, paired_confirmation
 
 class MatchupValidationTests(unittest.TestCase):
     def test_budget_counts_actual_matrix_samples_even_if_cached_or_refined(self):
@@ -45,6 +45,29 @@ class MatchupValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pick_key(bad)
 
+    def test_candidates_merge_sources_but_keep_different_leads(self):
+        mine=[{"species":str(i)} for i in range(6)]
+        matrix={"rows":[{"bring":[0,1,2,3],"lead":["0","1"],"back":["2","3"]},
+                        {"bring":[2,3,0,1],"lead":["2","3"],"back":["0","1"]}],
+                "columns":[{"probability":1.0}],"matrix":[[.8],[.6]]}
+        records=[([1,0,3,2],[0,1,2,3],.5)]*60+[
+                 ([0,2,1,3],[0,1,2,3],1.)]*30
+        plans=candidate_plans(matrix,records,mine)
+        self.assertEqual(len(plans),3)
+        self.assertEqual(plans[0]["sources"],["matrix","free_frequency"])
+        self.assertEqual(plans[1]["lead"],["2","3"])
+        self.assertEqual(plans[2]["sources"],["free_score"])
+
+    def test_confirmation_requires_complete_pairs_and_positive_lower_bound(self):
+        free=dict.fromkeys(range(1600),0.)
+        forced=dict.fromkeys(range(1600),0.)
+        for i in range(400): forced[i]=1.
+        self.assertTrue(paired_confirmation(free,forced,1600)["accepted"])
+        self.assertFalse(paired_confirmation(forced,free,1600)["accepted"])
+        self.assertFalse(paired_confirmation(free,free,1600)["accepted"])
+        forced.pop(0)
+        self.assertIsNone(paired_confirmation(free,forced,1600)["delta"])
+
     def test_matched_schedule_resolves_canonical_species_and_flips_score(self):
         import contextvars
         import sys
@@ -73,15 +96,15 @@ class MatchupValidationTests(unittest.TestCase):
             return np.tile([[0,1,2,3],[1,2,3,4]],(len(x)//2,1)),None,None
         def play(policy,teams,cells,n,dev,seed,fmt,watch,progress,batch):
             assert dev=="cpu" and batch==128
-            side=watch.mine_side
+            side=0 if teams[0] is mine else 1
             assert sheets.get()
             calls.append((side,seed,cells))
-            # Side-relative points: free loses, forced wins.
-            forced=len(calls)>2
-            own_points=float(forced)
-            points=np.full(len(cells),own_points if side==0 else 1-own_points)
-            watch.games+=len(cells)
-            watch.points+=len(cells)*own_points
+            own_points=np.array([float(pick_key(c[side])==(4,5,2,3)) for c in cells])
+            points=own_points if side==0 else 1-own_points
+            if watch is not None:
+                assert watch.mine_side==side
+                watch.games+=len(cells)
+                watch.points+=float(own_points.sum())
             progress(len(cells),len(cells))
             return points,np.ones(len(cells),dtype=int)
         def to_device(a,dev):
@@ -102,13 +125,19 @@ class MatchupValidationTests(unittest.TestCase):
         self.assertEqual(result["requested_games"],1600)
         self.assertEqual(result["baseline"]["games"],1600)
         self.assertEqual(result["optimized"]["games"],1600)
-        self.assertEqual(ticks[-1][1:],(3200,3200))
+        budget=4800+len(result["candidates"])*512
+        self.assertEqual(ticks[-1][1:],(budget,budget))
+        self.assertEqual(result["discovery_games"],1600)
+        self.assertTrue(result["accepted"])
+        self.assertEqual(result["recommended_method"],"plan")
         self.assertEqual(result["baseline"]["score"],0.0)
         self.assertEqual(result["optimized"]["score"],1.0)
         self.assertEqual(result["delta"],1.0)
         self.assertEqual(result["optimized"]["my_bring"],{"lead":["B","A"],"back":["D","C"]})
         self.assertEqual(result["observed_matrix"]["games"],1600)
-        for free,forced in zip(calls[:2],calls[2:]):
+        self.assertTrue(set(x[1] for x in calls[:2]).isdisjoint(x[1] for x in calls[2:]))
+        self.assertTrue(set(x[1] for x in calls[2:-4]).isdisjoint(x[1] for x in calls[-4:]))
+        for free,forced in zip(calls[-4:-2],calls[-2:]):
             side,seed,cells=free
             self.assertEqual((side,seed),forced[:2])
             self.assertEqual([c[1-side] for c in cells],[c[1-side] for c in forced[2]])
