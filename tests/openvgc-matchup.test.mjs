@@ -57,6 +57,7 @@ test("matchup summary ranks evaluated full plans and renders only one matrix at 
   assert.ok(view.includes("{showObserved&&detail?")&&view.includes("<OpenVgcObservedMatchupMatrix detail={detail}/></div>:<PreviewMatrixPanel"));
   assert.ok(view.includes("showCandidates={!detail?.plan_validation?.candidates}")&&panel.includes("planning&&showCandidates"));
   assert.ok(view.includes("Rendimiento en combate · movimientos, objetivos y KOs</summary><OpenVgcSingleMatchupReport"));
-  assert.ok(view.includes("PokéPaste del rival</summary>"));
+  assert.ok(view.includes("{rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}"));
+  assert.ok(!view.includes("PokéPaste del rival</summary>")&&view.includes("<DeclaredRivalSetsGrid sets={sets} threeColumns/>"));
   assert.ok(!report.includes("PlanValidationPanel")&&!report.includes("OpenVgcObservedMatchupMatrix"));
 });
