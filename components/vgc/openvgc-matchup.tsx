@@ -8,7 +8,7 @@ import { getSpriteUrl } from "@/lib/pokemon-data";
 import { DeclaredRivalSetsGrid, PreviewMatrixPanel, type PreviewJob } from "@/components/vgc/replay-analyzer-dialog";
 import type { VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { parseShowdownPaste } from "@/lib/paste";
-import { OpenVgcMatchupSummary, OpenVgcSingleMatchupReport, type SingleMatchupDetail } from "@/components/vgc/openvgc-audit-report";
+import { OpenVgcMatchupSummary, OpenVgcObservedMatchupMatrix, OpenVgcSingleMatchupReport, type SingleMatchupDetail } from "@/components/vgc/openvgc-audit-report";
 type MatchupJob=PreviewJob & {result?:{report?:{matchup_detail?:SingleMatchupDetail;matchup_detail_error?:string}}};
 
 const API = "/api/battle-lab/openvgc-matchup";
@@ -78,6 +78,7 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
   const [run,setRun] = useState<Run|null>(null);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
+  const [matrixMode,setMatrixMode] = useState<"forced"|"free">("forced");
   const lock = useRef(false);
   const current = run && same(run.scope,scope) ? run : null;
   const running = active(run?.job);
@@ -109,7 +110,7 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
   },[jobId,running,busy]);
   async function start(refine=false) {
     if (!ready || running || lock.current) return;
-    lock.current=true;setBusy(true);setError("");
+    lock.current=true;setBusy(true);setError("");setMatrixMode("forced");
     const baseline=current?.job.phase==="completed"?current.job:undefined;
     const jobId=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,"0")).join("");
     try {
@@ -137,6 +138,8 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
   const display = current?.baseline && !current.job.result ? {...current.job,result:current.baseline.result} : current?.job ?? null;
   const detail=display?.result?.report?.matchup_detail;
   const detailError=display?.result?.report?.matchup_detail_error;
+  const canSwitchMatrix=display?.phase==="completed"&&!!detail?.plan_validation?.observed_matrix;
+  const showObserved=canSwitchMatrix&&matrixMode==="free";
   return <section className="min-w-0 space-y-4 rounded-[24px] border border-white/8 bg-slate-900/45 p-4 sm:p-5">
     <header className="space-y-4 border-b border-white/8 pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-300">War Room · Matchup</p><h2 className="mt-1 text-xl font-black text-white">Plan de partida</h2></div><div className="flex flex-wrap gap-2">
@@ -144,14 +147,18 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
         {canPractice&&<Button variant="outline" disabled={running||busy} onClick={onPractice}>Practicar</Button>}
       </div></div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3"><RosterHeader roster={own}/><span className="text-[10px] font-black text-slate-500">VS</span>{rival&&<RosterHeader roster={rival} rival/>}</div>
-      {rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}
+      {running&&detail&&<p className="text-xs text-amber-300">Resultado anterior mientras se actualiza el análisis.</p>}
       {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · descubrimiento libre igualado a la matriz · evaluación de candidatos · confirmación independiente</p>}
     </header>
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
     {!ready&&<p className="text-xs text-amber-300">La simulación requiere un paste rival de seis sets con movimientos y habilidades y un equipo propio con SP y naturaleza. El motor valida la legalidad y solo estima SP/naturalezas ausentes del rival.</p>}
     {error&&!current&&<p role="alert" className="text-xs text-rose-300">{error}</p>}
-    {display&&<PreviewMatrixPanel state={display} error={error} side="p1" planning mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
-    {detail&&<OpenVgcSingleMatchupReport detail={detail}/>}
+    {display&&<section aria-label="Matriz del matchup" className="min-w-0 space-y-2">
+      {canSwitchMatrix&&<div className="flex flex-wrap items-center justify-end gap-1"><span className="mr-auto text-[10px] text-slate-400">Vista de la matriz</span><Button type="button" size="sm" variant={showObserved?"outline":"default"} onClick={()=>setMatrixMode("forced")}>Forzada</Button><Button type="button" size="sm" variant={showObserved?"default":"outline"} onClick={()=>setMatrixMode("free")}>Selección libre</Button></div>}
+      {showObserved&&detail?<div className="rounded-2xl border border-white/10 bg-slate-950/40 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-white">Matriz de selección libre</h3>{display.result?.report?.preview_matrix?.refinement_available&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void start(true)}>Refinar matriz</Button>}</div><OpenVgcObservedMatchupMatrix detail={detail}/></div>:<PreviewMatrixPanel state={display} error={error} side="p1" planning showCandidates={!detail?.plan_validation?.candidates} mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
+    </section>}
+    {detail&&<details key={display?.id} className="rounded-xl border border-white/8 bg-slate-950/30 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-200">Rendimiento en combate · movimientos, objetivos y KOs</summary><OpenVgcSingleMatchupReport detail={detail}/></details>}
+    {rival&&<details key={rivalPaste} className="rounded-xl border border-white/8 bg-slate-950/30 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-200">PokéPaste del rival</summary><div className="mt-3"><RivalPastePanel key={rivalPaste} paste={rivalPaste}/></div></details>}
     {display?.phase==="completed"&&detail&&!detail.plan_validation?.candidates&&<Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Comparar candidatos de ambas matrices</Button>}
     {display?.phase==="completed"&&!detail&&<div className="space-y-2 rounded-lg border border-amber-300/20 p-3 text-xs text-amber-200"><p>{detailError||"Aún no hay telemetría detallada para esta matriz."}</p><Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Calcular rendimiento en combate</Button></div>}
     {display&&error&&running&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo</Button>}
