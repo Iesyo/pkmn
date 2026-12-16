@@ -18,7 +18,7 @@ test("matchup has its own job routes and current-format loopback guard",()=>{
   assert.ok(worker.includes('@app.post("/openvgc-matchup")')&&worker.includes('@app.get("/openvgc-matchup/{job_id}")')&&worker.includes('@app.post("/openvgc-matchup/{job_id}/cancel")'));
   assert.ok(worker.includes('previous.get("request") != request.model_dump()'));
   assert.ok(worker.includes('spawn(root, python, data, "", "matchup", job_id=request.jobId)'));
-  assert.ok(proxy.includes('["openvgc-audit", "openvgc-sparring", "openvgc-matchup"]')&&proxy.includes("status.format !== season?.battleFormat"));
+  assert.ok(proxy.includes('["openvgc-audit", "openvgc-sparring", "openvgc-matchup", "openvgc-matchup-replays"]')&&proxy.includes("status.format !== season?.battleFormat"));
 });
 test("matchup keeps simulations scoped to both pastes and preserves completed base after failed refinement",()=>{
   const view=read("components/vgc/openvgc-matchup.tsx"),war=read("components/vgc/war-room.tsx"),panel=read("components/vgc/replay-analyzer-dialog.tsx"),spar=read("components/vgc/openvgc-sparring.tsx");
@@ -60,4 +60,15 @@ test("matchup summary ranks evaluated full plans and renders only one matrix at 
   assert.ok(view.includes("{rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}"));
   assert.ok(!view.includes("PokéPaste del rival</summary>")&&view.includes("<DeclaredRivalSetsGrid sets={sets} threeColumns/>"));
   assert.ok(!report.includes("PlanValidationPanel")&&!report.includes("OpenVgcObservedMatchupMatrix"));
+});
+
+test("matchup replay demos only run on demand and share the native viewer",()=>{
+  const worker=read("battle_lab/openvgc_audit.py"),demo=read("battle_lab/openvgc_matchup_demo.py"),view=read("components/vgc/openvgc-matchup.tsx"),spar=read("components/vgc/openvgc-sparring.tsx");
+  assert.ok(worker.includes('@app.post("/openvgc-matchup-replays")')&&worker.includes('"kind": "matchup_replays"'));
+  assert.ok(worker.includes('from openvgc_matchup_demo import generate_demos')&&worker.includes('trace_dir = root / "sparring-trace"'));
+  assert.ok(demo.includes('session.advance_selfplay(policy')&&demo.includes('session.export_public_replay({})'));
+  assert.ok(!demo.includes("HistoryStore")&&demo.includes('"source": "matchup_demo"'));
+  assert.ok(view.includes('onClick={()=>void generateReplays()}')&&view.includes('No son las partidas exactas de la confirmación'));
+  assert.ok(view.includes('<NativeSparringAnalyzer key={selectedReplay.id} record={selectedReplay}/>')&&spar.includes('const demo=record.source==="matchup_demo"'));
+  assert.ok(view.includes("demo?.sourceId===display?.id")&&view.includes("demoRunning||lock.current"));
 });
