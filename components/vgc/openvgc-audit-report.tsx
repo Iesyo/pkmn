@@ -135,15 +135,9 @@ export function OpenVgcMatchupSummary({detail}:{detail:SingleMatchupDetail}) {
   const accepted=v?.recommended_method==="plan";
   const row=accepted?v!.optimized:detail.opponent;
   const candidates=v?.candidates??[];
-  // The backend ranks complete screening samples first. Keep lead pairs distinct;
-  // show the backline belonging to the evaluated candidate, not a synthetic plan.
-  const seen=new Set<string>();
-  const top=candidates.filter(c=>{
-    if(c.screen_games!==v?.screening_games||!Number.isFinite(c.screen_score))return false;
-    const key=c.lead.slice().sort().join("|");
-    if(seen.has(key))return false;
-    seen.add(key);return true;
-  }).slice(0,3);
+  // Rank the complete candidate evaluations, including different reserves for
+  // the same lead. The engine already deduplicates full lead/backline plans.
+  const top=candidates.filter(c=>c.screen_games===v?.screening_games&&Number.isFinite(c.screen_score)).slice(0,3);
   const validScore=Number.isFinite(row.score)&&row.games>0;
   const sourceName={matrix:"Matriz",free_frequency:"Libre",free_score:"Libre"} as const;
   const delta=v?.delta;
@@ -156,7 +150,7 @@ export function OpenVgcMatchupSummary({detail}:{detail:SingleMatchupDetail}) {
       </div>
       <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-400"><Interval score={row.score} games={row.games}/>{v?.delta_ci&&<span>IC95% del cambio emparejado: {v.delta_ci.map(x=>(100*x).toFixed(1)+" pp").join(" a ")} (supone pares independientes)</span>}<span>Autojuego Fast · muestra independiente de la matriz</span>{row.unfinished>0&&<span>{row.unfinished} sin terminar</span>}</div>
     </section>
-    {top.length>0&&<section className="space-y-2" aria-label="Top leads evaluados"><div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-bold text-white">Top {top.length} leads</h3><span className="text-[10px] text-slate-400">{v?.screening_games} partidas por candidato · mejor combinación evaluada por lead</span></div>
+    {top.length>0&&<section className="space-y-2" aria-label="Top leads evaluados"><div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-bold text-white">Top {top.length} leads y reservas</h3><span className="text-[10px] text-slate-400">{v?.screening_games} partidas por candidato · ranking de evaluación</span></div>
       <div className="grid gap-2 lg:grid-cols-3">{top.map((c,i)=><div key={c.bring.join("-")} className={"min-w-0 rounded-xl border p-3 "+(accepted&&i===0?"border-cyan-300/25 bg-cyan-300/[0.06]":"border-white/8 bg-slate-950/40")}>
         <div className="flex items-baseline justify-between gap-2"><strong className="text-xs text-slate-200">{i===0?(accepted?"Confirmado":"Finalista"):"Lead "+(i+1)}</strong><strong className="text-lg font-black tabular-nums text-white">{pct(c.screen_score)}</strong></div>
         <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]"><div className="min-w-0"><p className="font-bold text-cyan-300">Lead</p><Strip names={c.lead} size={28}/><p className="text-slate-300">{c.lead.join(" + ")}</p></div><div className="min-w-0 border-l border-white/8 pl-2"><p className="font-bold text-violet-300">Backline</p><Strip names={c.back} size={28}/><p className="text-slate-300">{c.back.join(" + ")}</p></div></div>
