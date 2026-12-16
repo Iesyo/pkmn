@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+
+test("matchup validates both sides and uses the same replay-independent preview engine and cache",()=>{
+  const worker=read("battle_lab/openvgc_audit.py"),matrix=read("battle_lab/openvgc_preview_matrix.py"),adaptive=read("battle_lab/openvgc_preview_adaptive.py");
+  assert.ok(worker.includes('team, _ = validated(request["teamPaste"], exact=True)'));
+  assert.ok(worker.includes('rival, inferred = validated(request["rivalPaste"])'));
+  assert.ok(worker.includes('matrix = evaluate_preview_matrix([team, rival],'));
+  assert.ok(worker.includes('"p2": "inferred_spreads" if inferred else "paste"'));
+  assert.ok(matrix.includes("if public_log is not None else None"));
+  assert.ok(matrix.includes("run_adaptive(CACHE_PATH,cache_key")&&matrix.includes("file_digest(checkpoint)"));
+  assert.ok(adaptive.includes("BASE_GAMES = 16")&&adaptive.includes("if refine and selected:"));
+});
+test("matchup has its own job routes and current-format loopback guard",()=>{
+  const worker=read("battle_lab/openvgc_audit.py"),proxy=read("app/api/battle-lab/[...path]/route.ts");
+  assert.ok(worker.includes('@app.post("/openvgc-matchup")')&&worker.includes('@app.get("/openvgc-matchup/{job_id}")')&&worker.includes('@app.post("/openvgc-matchup/{job_id}/cancel")'));
+  assert.ok(worker.includes('previous.get("request") != request.model_dump()'));
+  assert.ok(worker.includes('spawn(root, python, data, "", "matchup", job_id=request.jobId)'));
+  assert.ok(proxy.includes('["openvgc-audit", "openvgc-sparring", "openvgc-matchup"]')&&proxy.includes("status.format !== season?.battleFormat"));
+});
+test("matchup keeps simulations scoped to both pastes and preserves completed base after failed refinement",()=>{
+  const view=read("components/vgc/openvgc-matchup.tsx"),war=read("components/vgc/war-room.tsx"),panel=read("components/vgc/replay-analyzer-dialog.tsx"),spar=read("components/vgc/openvgc-sparring.tsx");
+  assert.ok(view.includes("a.teamPaste === b.teamPaste && a.rivalPaste === b.rivalPaste && a.format === b.format"));
+  assert.ok(view.includes('run.baseline && (next.phase === "cancelled" || next.phase === "error")'));
+  assert.ok(view.includes("e.status===404")&&view.includes('phase:"queued",message:"Comprobando'));
+  assert.ok(view.includes("onRefine={()=>void start(true)}")&&view.includes('side="p1" planning'));
+  assert.ok(panel.includes("sorted.filter(i=>scores[i]!=null).slice(0,3)"));
+  assert.ok(war.includes('status: "exact", sets, paste, error: ""')&&war.includes('hidden={mode !== "matchup"}'));
+  assert.ok(war.includes('Análisis estructural complementario (heurístico, no win rate)'));
+  assert.ok(war.includes("preparedRival={preparedRival}")&&spar.includes("launch(true,preparedRival)")&&spar.includes("if(!manual&&!prepared)"));
+});
