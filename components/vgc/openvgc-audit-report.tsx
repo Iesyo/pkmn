@@ -25,7 +25,10 @@ export type Matchup = {
   unfinished: number; my_bring: Bring; their_bring: Bring;
   detail?: { games: number; turns: number; mine: Mon[]; theirs: Mon[]; leads: Pair[]; pairings: Pair[] } | null;
 };
-export type SingleMatchupDetail = { requested_games:number; own_species:string[]; opponent:Matchup; method:"fast_free_selection" };
+type ObservedPick=Bring & {games:number;share:number};
+type ObservedMatrix={games:number;rows:ObservedPick[];columns:ObservedPick[];matrix:(number|null)[][];counts:number[][]};
+type PlanValidation={requested_games:number;seed:number;picker:string;predicted_score:number;plan:Bring;baseline:Matchup;optimized:Matchup;delta:number|null;observed_matrix:ObservedMatrix};
+export type SingleMatchupDetail = { requested_games:number; own_species:string[]; opponent:Matchup; method:"fast_free_selection"; plan_validation?:PlanValidation };
 export type OpenVgcResult = {
   version: string; checkpoint: string; device: string; mode: string;
   requestedGames: number; requestedOpponents: number;
@@ -146,10 +149,35 @@ export function OpenVgcMatchupSummary({detail}:{detail:SingleMatchupDetail}) {
   </div>;
 }
 
+function PlanValidationPanel({validation:v}:{validation:PlanValidation}) {
+  const o=v.observed_matrix;
+  const represented=o.counts.flat().reduce((a,b)=>a+b,0);
+  return <section className="space-y-3 border-t border-white/8 pt-4">
+    <div><h3 className="text-base font-bold text-white">Validación independiente del plan</h3><p className="mt-1 text-xs text-slate-400">Mismos picks rivales, mismas semillas de combate y mismo modelo Fast, con hojas abiertas. El rival mantiene su selección libre en ambos escenarios.</p></div>
+    <div className="grid gap-2 sm:grid-cols-3">
+      {[{title:"Selección libre",score:v.baseline.score,n:v.baseline.games},{title:"Estimación de la matriz",score:v.predicted_score,n:null},{title:"Plan recomendado · validación",score:v.optimized.score,n:v.optimized.games}].map(m=><div key={m.title} className="rounded-xl border border-white/8 bg-slate-950/40 p-3"><p className="text-[10px] font-semibold text-slate-400">{m.title}</p><strong className={"text-xl font-black tabular-nums "+tone(m.score)}>{pct(m.score)}</strong><p className="text-[10px] text-slate-400">{m.n===null?"Muestra de descubrimiento":m.n+"/"+v.requested_games+" partidas independientes"}</p>{m.n!==null&&<Interval score={m.score} games={m.n}/>}</div>)}
+    </div>
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3">
+      <div><p className="text-[10px] font-bold text-cyan-300">Lead validado</p><Strip names={v.plan.lead} size={30}/></div><div><p className="text-[10px] font-bold text-violet-300">Backline</p><Strip names={v.plan.back} size={30}/></div>
+      <div className="ml-auto text-right"><p className="text-[10px] text-slate-400">Diferencia vs selección libre</p><strong className={"text-lg font-black tabular-nums "+(v.delta==null?"text-slate-400":v.delta>0?"text-emerald-200":v.delta<0?"text-rose-200":"text-slate-200")}>{v.delta==null?"Sin comparación completa":(v.delta>0?"+":"")+(100*v.delta).toFixed(1)+" pp"}</strong></div>
+    </div>
+    <p className="text-[10px] leading-5 text-slate-400">La diferencia es descriptiva de esta muestra, no una garantía de mejora. El score cuenta empates como medio punto. No se agregan resultados de la matriz de descubrimiento a la validación.</p>
+    <details className="rounded-xl border border-white/8 bg-slate-950/40 p-3">
+      <summary className="cursor-pointer text-xs font-bold text-cyan-200">Matriz observada · selección libre</summary>
+      <p className="my-2 text-[10px] text-slate-400">Cruces realmente ocurridos, distinguiendo leads y reservas. Hasta diez selecciones frecuentes por lado; {represented}/{o.games} partidas representadas. Cada celda indica score y n; las vacías no se observaron.</p>
+      <div className="max-h-[480px] overflow-auto rounded-lg border border-white/8"><table className="min-w-full border-collapse text-[10px]"><thead className="sticky top-0 z-10 bg-slate-900"><tr><th className="px-2 text-left">Tu selección / Rival</th>{o.columns.map((c,j)=><th key={j} className="min-w-[88px] border border-white/8 p-1"><Strip names={c.lead} size={20}/><Strip names={c.back} size={20}/><span>{pct(c.share)}</span></th>)}</tr></thead><tbody>{o.rows.map((r,i)=><tr key={i}><th className="sticky left-0 z-[1] border border-white/8 bg-slate-900 p-1 text-left"><div className="flex gap-1"><Strip names={r.lead} size={20}/><Strip names={r.back} size={20}/></div><span>{pct(r.share)}</span></th>{o.columns.map((_,j)=>{const score=o.matrix[i]?.[j],n=o.counts[i]?.[j]??0;return <td key={j} className={"border border-white/8 p-1 text-center tabular-nums "+(n>=8&&score!=null?(score>=.55?"bg-emerald-400/10 text-emerald-200":score<.45?"bg-rose-400/10 text-rose-200":"text-slate-200"):"text-slate-400")}>{score==null?"—":<><strong>{pct(score)}</strong><span className="block text-[9px]">n={n}</span></>}</td>;})}</tr>)}</tbody></table></div>
+      <p className="mt-2 text-[10px] text-slate-400">Celdas con menos de 8 partidas permanecen neutras; no se interpretan como evidencia sólida.</p>
+    </details>
+  </section>;
+}
+
 export function OpenVgcSingleMatchupReport({detail}:{detail:SingleMatchupDetail}) {
   const [tab,setTab]=useState<"mine"|"theirs"|"crosses">("mine");
   const [focus,setFocus]=useState<{side:"mine"|"theirs";index:number}|null>(null);
-  const row=detail.opponent, d=row.detail;
+  const [sample,setSample]=useState<"free"|"plan">("free");
+  const validation=detail.plan_validation;
+  const forced=sample==="plan"&&!!validation;
+  const row=forced?validation!.optimized:detail.opponent, d=row.detail;
   if(!d)return null;
   const ownAliases=Object.fromEntries(d.mine.map((m,i)=>[m.mon,detail.own_species[i]??m.mon]));
   const rivalAliases=Object.fromEntries(d.theirs.map((m,i)=>[m.mon,row.species[i]??m.mon]));
@@ -163,18 +191,20 @@ export function OpenVgcSingleMatchupReport({detail}:{detail:SingleMatchupDetail}
   const bring=rival?row.their_bring:row.my_bring;
   const aliases=rival?rivalAliases:ownAliases;
   return <section className="min-w-0 space-y-4 border-t border-white/8 pt-4">
-    <div><h3 className="text-base font-bold text-white">Rendimiento en combate</h3><p className="mt-1 text-xs text-slate-400">Explora cada Pokémon, sus movimientos, objetivos y KOs observados en las partidas de selección libre.</p></div>
+    {validation&&<PlanValidationPanel validation={validation}/>}
+    <div><h3 className="text-base font-bold text-white">Rendimiento en combate</h3><p className="mt-1 text-xs text-slate-400">Explora movimientos, objetivos y KOs de {forced?"las partidas con el plan recomendado":"las partidas de selección libre"}.</p></div>
+    {validation&&<div role="group" aria-label="Muestra de combate" className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={forced?"outline":"default"} onClick={()=>{setSample("free");setFocus(null);}}>Selección libre</Button><Button type="button" size="sm" variant={forced?"default":"outline"} onClick={()=>{setSample("plan");setFocus(null);}}>Plan recomendado validado</Button></div>}
     <div role="group" aria-label="Detalle del enfrentamiento" className="flex flex-wrap gap-1 rounded-xl border border-white/8 bg-slate-950/60 p-1">
       {tabs.map(t=><button key={t.id} type="button" aria-pressed={tab===t.id} onClick={()=>{setTab(t.id);setFocus(null);}} className={"flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition "+(tab===t.id?"bg-cyan-300/12 text-cyan-100 ring-1 ring-cyan-300/20":"text-slate-400 hover:bg-white/5 hover:text-white")}>{t.label}</button>)}
     </div>
     {tab!=="crosses"?<div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
-        <div className="rounded-xl border border-white/8 bg-slate-950/40 p-3"><p className="text-[10px] font-semibold text-slate-400">Cuatro más frecuentes · selección libre</p><div className="mt-2 grid grid-cols-2 gap-2"><div><p className="mb-1 text-[10px] font-bold text-cyan-300">Lead</p><Strip names={bring.lead} aliases={aliases} size={30}/></div><div><p className="mb-1 text-[10px] font-bold text-violet-300">Backline</p><Strip names={bring.back} aliases={aliases} size={30}/></div></div></div>
+        <div className="rounded-xl border border-white/8 bg-slate-950/40 p-3"><p className="text-[10px] font-semibold text-slate-400">{forced&&!rival?"Cuatro del plan validado":"Cuatro más frecuentes · selección libre"}</p><div className="mt-2 grid grid-cols-2 gap-2"><div><p className="mb-1 text-[10px] font-bold text-cyan-300">Lead</p><Strip names={bring.lead} aliases={aliases} size={30}/></div><div><p className="mb-1 text-[10px] font-bold text-violet-300">Backline</p><Strip names={bring.back} aliases={aliases} size={30}/></div></div></div>
         <div className="space-y-1"><div className="flex justify-between gap-2 px-2 text-[10px] text-slate-400"><span>Pokémon · elige para ver detalle</span><span>Score al elegirlo</span></div>{ranked.map(m=><button type="button" key={m.index} aria-pressed={selected?.index===m.index} onClick={()=>setFocus({side:rival?"theirs":"mine",index:m.index})} className={"flex w-full items-center gap-2 rounded-xl border p-2 text-left transition "+(selected?.index===m.index?"border-cyan-300/35 bg-cyan-300/[0.07]":"border-white/8 bg-slate-950/40 hover:border-white/20")}>
           <Sprite name={m.name} size={36}/><div className="min-w-0 flex-1"><strong className="block truncate text-xs text-white">{m.name}</strong><p className="text-[10px] text-slate-400">≈ {m.games} picks · {pct(m.mon.brought)} selección{m.games<8?" · muestra baja":""}</p></div><strong className={"text-sm tabular-nums "+(m.score==null||m.games<8?"text-slate-400":tone(m.score))}>{pct(m.score)}</strong>
         </button>)}</div>
       </div>
-      {selected&&<MonCard key={tab+selected.index} mon={selected.mon} species={selected.name} games={d.games} rival={rival} planning comparison={pickComparison({...selected.mon,score_when_brought:selected.score},d.games,(rival?1-row.score:row.score)*d.games)}/>}
+      {selected&&<MonCard key={sample+tab+selected.index} mon={selected.mon} species={selected.name} games={d.games} rival={rival} planning comparison={pickComparison({...selected.mon,score_when_brought:selected.score},d.games,(rival?1-row.score:row.score)*d.games)}/>}
     </div>:<div className="grid min-w-0 gap-3 lg:grid-cols-2">{[{title:"Cruces de leads",rows:d.leads},{title:"Cruces de cuatro",rows:d.pairings}].map(group=><section key={group.title} className="min-w-0 rounded-xl border border-white/8 bg-slate-950/40 p-3"><h4 className="text-sm font-bold text-white">{group.title}</h4><p className="mb-2 mt-1 text-[10px] text-slate-400">Hasta seis cruces observados · {group.rows.reduce((n,p)=>n+p.games,0)}/{d.games} partidas representadas</p><div className="space-y-2">{group.rows.map((p,i)=><div key={i} className="rounded-lg border border-white/7 bg-white/[0.025] p-2"><div className="flex flex-wrap items-center gap-2"><Strip names={pairNames(p.mine)} aliases={ownAliases} size={25}/><span className="text-[10px] text-slate-500">vs</span><Strip names={pairNames(p.theirs)} aliases={rivalAliases} size={25}/></div><div className="mt-2 flex justify-between text-[10px] text-slate-400"><span>{p.games} partidas</span><strong className={tone(p.score)}>{pct(p.score)} tu score</strong></div></div>)}{!group.rows.length&&<p className="text-xs text-slate-400">Sin cruces detallados.</p>}</div></section>)}</div>}
     <p className="text-[10px] leading-5 text-slate-400">Orden por score condicionado al pick (prioriza al menos 8 picks). Para el rival se muestra su propio score. No indica causalidad ni probabilidad de victoria humana; los objetivos y KOs son los atribuidos por el motor.</p>
   </section>;
