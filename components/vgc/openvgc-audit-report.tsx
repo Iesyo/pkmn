@@ -129,9 +129,19 @@ function MatchupCard({row,meta,ownAliases,expanded=false}: {row:Matchup;meta?:Op
 export function OpenVgcMatchupSummary({detail}:{detail:SingleMatchupDetail}) {
   const row=detail.opponent, d=row.detail;
   if(!d)return null;
-  const metrics=[{label:"Tu score",value:pct(row.score),color:tone(row.score)},{label:"Score rival",value:pct(1-row.score),color:tone(1-row.score)},{label:"Partidas terminadas",value:row.games+"/"+detail.requested_games,color:"text-slate-100"},{label:"Turnos de media",value:String(d.turns),color:"text-slate-100"}];
+  const metrics=[{label:"Score rival",value:pct(1-row.score),color:tone(1-row.score)},{label:"Partidas terminadas",value:row.games+"/"+detail.requested_games,color:"text-slate-100"},{label:"Turnos de media",value:String(d.turns),color:"text-slate-100"}];
+  const validScore=Number.isFinite(row.score)&&row.games>0;
   return <div className="space-y-2">
-    <div className="grid grid-cols-2 divide-x divide-white/8 rounded-xl border border-white/8 bg-slate-950/40 sm:grid-cols-4">{metrics.map(m=><div key={m.label} className="min-w-0 px-3 py-3"><p className="text-[10px] font-semibold text-slate-400">{m.label}</p><strong className={"text-xl font-black tabular-nums "+m.color}>{m.value}</strong></div>)}</div>
+    <div className="grid grid-cols-2 divide-x divide-white/8 rounded-xl border border-white/8 bg-slate-950/40 sm:grid-cols-4">
+      <div className="min-w-0 px-3 py-3">
+        <p className="text-[10px] font-semibold text-slate-400">Dificultad del matchup</p>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <strong className={"text-xl font-black tabular-nums "+(validScore?tone(row.score):"text-slate-400")}>{validScore?pct(row.score):"—"}</strong>
+          <span className={"text-xs font-bold "+(validScore?tone(row.score):"text-slate-400")}>{validScore?label(row.score):"Sin datos"}</span>
+        </div>
+        <p className="text-[10px] text-slate-500">Tu score simulado</p>
+      </div>
+      {metrics.map(m=><div key={m.label} className="min-w-0 px-3 py-3"><p className="text-[10px] font-semibold text-slate-400">{m.label}</p><strong className={"text-xl font-black tabular-nums "+m.color}>{m.value}</strong></div>)}</div>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400"><span>Autojuego Fast · selección libre · muestra independiente de la matriz</span><Interval score={row.score} games={row.games}/>{row.unfinished>0&&<span>{row.unfinished} sin terminar</span>}<span>Score: victoria = 1, empate = 0.5.</span></div>
   </div>;
 }
