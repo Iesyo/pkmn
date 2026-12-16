@@ -199,13 +199,13 @@ function ReplayOpeningPreview({r,side,practice,onStart,canStart}:{r:Report;side:
 
 type PreviewPick={lead:string[];back:string[];probability:number;actual:boolean};
 type PreviewMatrix={skipped?:string;rows?:PreviewPick[];columns?:PreviewPick[];matrix?:(number|null)[][];counts?:number[][];games_per_cell?:number;min_games_per_cell?:number;preliminary?:boolean;cached_samples?:number;simulated_samples?:number;refinement_cells?:number;refinement_available?:boolean;reused_cells?:number;simulated_cells?:number;coverage?:Record<Side,number>;evidence?:Record<Side,string>};
-type PreviewJob={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;completed?:number;total?:number;elapsedSeconds?:number;refinementError?:string;result?:{report?:{preview_matrix?:PreviewMatrix}}};
+export type PreviewJob={id:string;phase:"queued"|"running"|"completed"|"error"|"cancelled";message?:string;completed?:number;total?:number;elapsedSeconds?:number;refinementError?:string;result?:{report?:{preview_matrix?:PreviewMatrix}}};
 function PreviewPickIcons({pick}:{pick:PreviewPick}){
   return <span className="inline-flex shrink-0 items-center gap-0.5" title={"Lead: "+pick.lead.join(" + ")+" · Back: "+pick.back.join(" + ")}>
     {[pick.lead,pick.back].map((group,i)=><span key={i} className={"inline-flex "+(i?"border-l border-slate-400/40 pl-0.5":"")}>{group.map((n,j)=><ReplaySprite key={j} species={n} width={28} height={28} className="size-7 object-contain"/>)}</span>)}
   </span>;
 }
-function PreviewMatrixPanel({state,error,side,onRetry,onCancel,onRefine,mutating}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void;onRefine:()=>void;mutating:boolean}){
+export function PreviewMatrixPanel({state,error,side,onRetry,onCancel,onRefine,mutating}:{state:PreviewJob|null;error:string;side:Side;onRetry:()=>void;onCancel:()=>void;onRefine:()=>void;mutating:boolean}){
   const data=state?.result?.report?.preview_matrix;
   if(data?.skipped)return <section className="rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] p-3 text-xs text-slate-800 xl:h-full"><strong>Matriz de selección</strong><p className="mt-2">{data.skipped}</p></section>;
   if(!data?.rows||!data.columns||!data.matrix){
