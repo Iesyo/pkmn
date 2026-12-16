@@ -75,7 +75,17 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
     if games < 8 or games % 2:
         raise ValueError("La validación requiere un número par de partidas.")
     row_index, predicted = recommended_plan(matrix)
-    plan = [int(x) for x in matrix["rows"][row_index]["bring"]]
+    # Matrix indices refer to canonical sorted rosters, not original paste
+    # order. Resolve its species back into the original telemetry roster.
+    chosen=matrix["rows"][row_index]
+    names=chosen["lead"]+chosen["back"]
+    plan=[]
+    for name in names:
+        matches=[i for i,mon in enumerate(mine) if mon["species"]==name]
+        if len(matches)!=1:
+            raise ValueError("No se pudo identificar inequívocamente el plan recomendado.")
+        plan.append(matches[0])
+    pick_key(plan)
     agent = pilot_agent(checkpoint, device)
     if picker_of(agent) == "random":
         raise ValueError("El modelo no dispone de selector de equipo.")
