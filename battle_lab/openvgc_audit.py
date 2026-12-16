@@ -198,6 +198,26 @@ def worker(root, folder):
             return checked, inferred
 
         team, _ = validated(request["teamPaste"], exact=True)
+        if request.get("kind") == "matchup":
+            from vgc_suite.core.models import load_agent
+            from openvgc_preview_matrix import evaluate_preview_matrix
+            progress("preflight", "Validando los sets rivales")
+            rival, inferred = validated(request["rivalPaste"])
+            device = pick_device()
+            progress("loading", "Cargando modelo de selección")
+            agent, ckpt = load_agent(checkpoint, device)
+            matrix = evaluate_preview_matrix([team, rival],
+                {"p1": "paste", "p2": "inferred_spreads" if inferred else "paste"},
+                FORMAT, agent, ckpt, progress, refine=request["previewRefine"])
+            finished = sum(sum(row) for row in matrix["counts"])
+            result = {"engine": "openVGCengine", "version": VERSION,
+                      "format": FORMAT, "checkpoint": checkpoint.name, "device": str(device),
+                      "mode": "fast", "report": {"format": FORMAT, "preview_matrix": matrix}}
+            write_json(folder / "result.json", result)
+            write_json(folder / "state.json", {"phase": "completed", "stage": "done",
+                       "message": "Matriz terminada", "completed": finished, "total": finished,
+                       "elapsedSeconds": round(time.monotonic() - start, 1)})
+            return
         field, rejected, accepted = [], [], []
         candidates = request["opponents"]
         seen = set()
@@ -280,6 +300,12 @@ def install_routes(app, service):
         previewRefine: bool = False
         jobId: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
 
+    class MatchupRequest(BaseModel):
+        teamPaste: str = Field(min_length=1, max_length=16000)
+        rivalPaste: str = Field(min_length=1, max_length=16000)
+        previewRefine: bool = False
+        jobId: str = Field(pattern=r"^[a-f0-9]{16}$")
+
     jobs = {}
     service.openvgc_active_job = None
 
@@ -297,7 +323,7 @@ def install_routes(app, service):
         code = job["process"].poll()
         if code is not None:
             if job.get("cancelled"):
-                state = {"phase": "cancelled", "message": "Auditoría cancelada."}
+                state = {"phase": "cancelled", "message": "Simulación cancelada."}
             elif state.get("phase") in ACTIVE or (code and state.get("phase") != "error"):
                 state = {"phase": "error", "message": "El proceso terminó sin resultado (código %s)." % code}
         if state.get("phase") == "completed" and job.get("kind") != "sparring":
@@ -366,6 +392,38 @@ def install_routes(app, service):
         # A distinct endpoint prevents older runtimes from silently treating a
         # preview request as a normal replay review (Pydantic ignores extras).
         return await launch_replay(request.model_copy(update={"previewOnly": True}))
+
+    @app.post("/openvgc-matchup")
+    async def launch_matchup(request: MatchupRequest):
+        previous = jobs.get(request.jobId)
+        if previous is not None:
+            if previous.get("kind") != "matchup" or previous.get("request") != request.model_dump():
+                raise HTTPException(409, "Identificador de matchup ya utilizado.")
+            return snapshot(previous)
+        if openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None:
+            raise HTTPException(409, "Termina la simulación o Sparring activo primero.")
+        try:
+            root, python = installation()
+            six_blocks(request.teamPaste)
+            six_blocks(request.rivalPaste)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        data = {**request.model_dump(), "kind": "matchup"}
+        result = spawn(root, python, data, "", "matchup", job_id=request.jobId)
+        jobs[request.jobId]["request"] = request.model_dump()
+        return result
+
+    @app.get("/openvgc-matchup/{job_id}")
+    async def matchup_status(job_id: str):
+        if job_id not in jobs or jobs[job_id].get("kind") != "matchup":
+            raise HTTPException(404, "Matchup no encontrado. Calcula de nuevo para reutilizar la caché.")
+        return snapshot(jobs[job_id])
+
+    @app.post("/openvgc-matchup/{job_id}/cancel")
+    async def matchup_cancel(job_id: str):
+        if job_id not in jobs or jobs[job_id].get("kind") != "matchup":
+            raise HTTPException(404, "Matchup no encontrado.")
+        return cancel_job(job_id)
 
     def spawn(root, python, data, team_key, kind, job_id=None):
         for old in list(jobs.values()):
