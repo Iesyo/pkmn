@@ -145,14 +145,14 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
       </div></div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3"><RosterHeader roster={own}/><span className="text-[10px] font-black text-slate-500">VS</span>{rival&&<RosterHeader roster={rival} rival/>}</div>
       {rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}
-      {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · 16–64 por cruce · selección libre y plan: mismo número de partidas que la matriz</p>}
+      {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · descubrimiento libre igualado a la matriz · evaluación de candidatos · confirmación independiente</p>}
     </header>
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
     {!ready&&<p className="text-xs text-amber-300">La simulación requiere un paste rival de seis sets con movimientos y habilidades y un equipo propio con SP y naturaleza. El motor valida la legalidad y solo estima SP/naturalezas ausentes del rival.</p>}
     {error&&!current&&<p role="alert" className="text-xs text-rose-300">{error}</p>}
     {display&&<PreviewMatrixPanel state={display} error={error} side="p1" planning mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
     {detail&&<OpenVgcSingleMatchupReport detail={detail}/>}
-    {display?.phase==="completed"&&detail&&!detail.plan_validation&&<Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Validar plan contra selección libre</Button>}
+    {display?.phase==="completed"&&detail&&!detail.plan_validation?.candidates&&<Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Comparar candidatos de ambas matrices</Button>}
     {display?.phase==="completed"&&!detail&&<div className="space-y-2 rounded-lg border border-amber-300/20 p-3 text-xs text-amber-200"><p>{detailError||"Aún no hay telemetría detallada para esta matriz."}</p><Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Calcular rendimiento en combate</Button></div>}
     {display&&error&&running&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo</Button>}
   </section>;
