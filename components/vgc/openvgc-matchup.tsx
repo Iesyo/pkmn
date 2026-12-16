@@ -9,10 +9,11 @@ type Scope = { teamPaste: string; rivalPaste: string; format: string };
 type Run = { scope: Scope; job: PreviewJob; baseline?: PreviewJob };
 const same = (a: Scope, b: Scope) => a.teamPaste === b.teamPaste && a.rivalPaste === b.rivalPaste && a.format === b.format;
 const active = (j: PreviewJob | undefined) => j?.phase === "queued" || j?.phase === "running";
+class MatchupHttpError extends Error { constructor(message:string,public status:number){super(message);} }
 async function request(path: string, body?: object) {
   const response = await fetch(API + path, { cache: "no-store", ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
   const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No se pudo consultar el matchup.");
+  if (!response.ok) throw new MatchupHttpError(typeof data.detail === "string" ? data.detail : "No se pudo consultar el matchup.",response.status);
   if (!data.id || !["queued", "running", "completed", "error", "cancelled"].includes(data.phase)) throw new Error("Respuesta de matchup inválida.");
   if (data.phase === "completed" && !data.result?.report?.preview_matrix?.matrix) return { ...data, phase: "error", message: "El motor no devolvió una matriz válida." } as PreviewJob;
   return data as PreviewJob;
@@ -45,7 +46,12 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
         if (active(next)) timer = setTimeout(poll,1500);
       } catch (e) {
         if (stopped) return;
-        setError(e instanceof Error ? e.message : String(e));
+        const message=e instanceof Error ? e.message : String(e);
+        if(e instanceof MatchupHttpError && e.status===404){
+          setRun(old=>old?.job.id===jobId?withBaseline(old,{id:jobId,phase:"error",message}):old);
+          setError("");return;
+        }
+        setError(message);
         timer = setTimeout(poll,3000);
       }
     };
@@ -56,18 +62,27 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
     if (!ready || running || lock.current) return;
     lock.current=true;setBusy(true);setError("");
     const baseline=refine&&current?.job.phase==="completed"?current.job:undefined;
+    const jobId=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,"0")).join("");
     try {
-      const jobId=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,"0")).join("");
       const next=await request("",{teamPaste,rivalPaste,previewRefine:refine,jobId});
       setRun(withBaseline({scope,job:next,baseline},next));
-    } catch(e) {setError(e instanceof Error?e.message:String(e));}
+    } catch(e) {
+      const message=e instanceof Error?e.message:String(e);
+      if(e instanceof MatchupHttpError && e.status<500){setError(message);}
+      else {
+        // The launch may have reached Battle Lab before the connection failed.
+        // Recover by the same job ID instead of starting a second simulation.
+        setRun({scope,job:{id:jobId,phase:"queued",message:"Comprobando si se inició la simulación…"},baseline});
+        setError(message);
+      }
+    }
     finally{lock.current=false;setBusy(false);}
   }
   async function cancel() {
     if (!run || !running || lock.current) return;
     lock.current=true;setBusy(true);
     try{const next=await request("/"+run.job.id+"/cancel",{});setRun(old=>old?.job.id===run.job.id?withBaseline(old,next):old);setError("");}
-    catch(e){setError(e instanceof Error?e.message:String(e));}
+    catch(e){const message=e instanceof Error?e.message:String(e);if(e instanceof MatchupHttpError&&e.status===404){setRun(old=>old?.job.id===run.job.id?withBaseline(old,{id:run.job.id,phase:"error",message}):old);setError("");}else setError(message);}
     finally{lock.current=false;setBusy(false);}
   }
   const display = current?.baseline && !current.job.result ? {...current.job,result:current.baseline.result} : current?.job ?? null;
@@ -76,7 +91,7 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
       {canPractice&&<Button variant="outline" disabled={running||busy} onClick={onPractice}>Practicar contra este rival</Button>}</div>
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
     {!ready&&<p className="text-xs text-amber-300">La simulación requiere un paste rival de seis sets con movimientos y habilidades y un equipo propio con SP y naturaleza. El motor valida la legalidad y solo estima SP/naturalezas ausentes del rival.</p>}
-    {!current&&ready&&<Button disabled={running||busy} onClick={()=>void start()}>Calcular matriz</Button>}
+    {!current&&ready&&<Button disabled={running||busy} onClick={()=>void start()}>{busy?"Iniciando…":"Calcular matriz"}</Button>}
     {error&&!current&&<p role="alert" className="text-xs text-rose-300">{error}</p>}
     {display&&<PreviewMatrixPanel state={display} error={error} side="p1" planning mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
     {display&&error&&running&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo</Button>}
