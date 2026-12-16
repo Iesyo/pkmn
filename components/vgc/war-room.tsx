@@ -13,7 +13,6 @@ import { OpenVgcMatchup } from "@/components/vgc/openvgc-matchup";
 import { inspectBattleReadyPaste } from "@/lib/war-room-sparring";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "@/components/ui/combobox";
 import { MAX_VGCPASTES_POKEMON_FILTERS, normalizePokemonSearch } from "@/lib/vgcpastes-scouting";
 import { getVgcPastesScoutingSpeciesIdentity, normalizeVgcPastesScoutingSpeciesFilters } from "@/lib/vgcpastes-scouting-search";
@@ -154,16 +153,12 @@ function LegalityView({ legality }: { legality: WarRoomAuditResult["legality"] }
 function RivalPicker({
   teams,
   selected,
-  query,
-  onQueryChange,
   core,
   onCoreChange,
   onSelect,
 }: {
   teams: WarRoomCorpusTeam[];
   selected: WarRoomCorpusTeam | null;
-  query: string;
-  onQueryChange: (value: string) => void;
   core: string[];
   onCoreChange: (value: string[]) => void;
   onSelect: (team: WarRoomCorpusTeam) => void;
@@ -184,13 +179,9 @@ function RivalPicker({
     return [...options.values()].sort((a, b) => a.localeCompare(b));
   }, [teams]);
   const matching = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
     const coreKeys = normalizeVgcPastesScoutingSpeciesFilters(core).map(normalizePokemonSearch);
-    return pokemonIndex.filter(({ team, species }) =>
-      coreKeys.every((key) => species.has(key)) &&
-      (!normalized || `${team.playerName} ${team.tournament} ${team.rank} ${team.pokemon.join(" ")}`.toLocaleLowerCase().includes(normalized))
-    ).map(({ team }) => team);
-  }, [pokemonIndex, core, query]);
+    return pokemonIndex.filter(({ species }) => coreKeys.every((key) => species.has(key))).map(({ team }) => team);
+  }, [pokemonIndex, core]);
   const visible = matching.slice(0, limit);
   return (
     <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
@@ -208,7 +199,6 @@ function RivalPicker({
           </ComboboxContent>
         </Combobox>
       </div>
-      <Input type="search" value={query} onChange={(event) => { onQueryChange(event.target.value); setLimit(12); }} placeholder="Jugador, evento o Pokémon…" className="mt-2 border-white/10 bg-slate-950/70" />
       <p className="mt-2 text-[10px] text-slate-500">{matching.length} equipos{core.length ? " · deben contener todos los Pokémon" : ""}</p>
       <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {visible.map((team) => (
@@ -306,7 +296,6 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
   const [resourceError, setResourceError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const { epoch: dataEpoch } = useGlobalDataRefresh();
-  const [rivalQuery, setRivalQuery] = useState("");
   const [rivalCore, setRivalCore] = useState<string[]>([]);
   const [rivalId, setRivalId] = useState("");
   const [rivalState, setRivalState] = useState<RivalSetState>(EMPTY_RIVAL_STATE);
@@ -425,7 +414,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
       ) : null}
       {mode === "audit" && legality ? <LegalityView legality={legality} /> : null}
 
-      {resources && workingTeam ? <div hidden={mode !== "matchup"}><div className="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]"><div className="min-w-0 self-start xl:sticky xl:top-4"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} core={rivalCore} onCoreChange={setRivalCore} onSelect={(team) => void selectRival(team)} /></div><div className="min-w-0 space-y-4">
+      {resources && workingTeam ? <div hidden={mode !== "matchup"}><div className="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]"><div className="min-w-0 self-start xl:sticky xl:top-4"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} core={rivalCore} onCoreChange={setRivalCore} onSelect={(team) => void selectRival(team)} /></div><div className="min-w-0 space-y-4">
         <div hidden={!selectedRival}><OpenVgcMatchup teamPaste={workingTeam.paste} rivalPaste={rivalPaste} format={season?.battleFormat??""} ready={matchupReady} canPractice={canPractice} own={{name:workingTeam.name,species:workingTeam.pokemon.map(p=>p.species).filter(Boolean),note:"v"+formatVersion(workingTeam)}} rival={selectedRival?{name:selectedRival.playerName||selectedRival.id,species:selectedRival.pokemon,note:[selectedRival.rank,selectedRival.tournament].filter(v=>v&&v!=="-").join(" · ")}:null} onPractice={()=>{if(selectedRival&&canPractice){setPreparedRival({paste:rivalPaste,label:selectedRival.playerName||selectedRival.id});setMode("sparring");}}}/></div>
         {selectedRival ? <details className="rounded-xl border border-white/8 bg-slate-900/30 p-3" open={!matchupReady&&rivalState.status!=="loading"?true:undefined}><summary className="cursor-pointer text-xs font-semibold text-slate-400">Análisis estructural complementario (heurístico, no win rate)</summary><div className="mt-3"><MatchupView result={matchup} rivalState={rivalState}/></div></details> : <MatchupView result={matchup} rivalState={rivalState}/>} 
       </div></div></div> : null}
