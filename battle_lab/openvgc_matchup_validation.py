@@ -110,8 +110,8 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
             battle_seed=seed+10000+side*100000
             env=VecEnv(1,teams,seed=battle_seed,formats=[fmt,fmt])
             pairs=np.tile(np.array([0,1],dtype=np.int64),(half,1))
-            x=torch.from_numpy(preview_inputs(env,pairs).reshape(2*half,12,-1)).to(agent.dev)
-            gen=torch.Generator(device=agent.dev)
+            x=torch.from_numpy(preview_inputs(env,pairs).reshape(2*half,12,-1)).to(device)
+            gen=torch.Generator(device=device)
             gen.manual_seed(seed+side*1000)
             choices,_,_=draw(agent,x,gen)
             if choices is None:
@@ -141,7 +141,7 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
                 def update(done,total):
                     progress("Plan recomendado" if forced else "Selección libre",
                              offset+side*half+int(done),2*games)
-                points,played=play_fixed(agent.policy,teams,cells,1,agent.dev,
+                points,played=play_fixed(agent.policy,teams,cells,1,device,
                                          seed=battle_seed,fmt=fmt,watch=watch,progress=update)
                 for (a,b),w,n in zip(cells,points,played):
                     if int(n)!=1:
