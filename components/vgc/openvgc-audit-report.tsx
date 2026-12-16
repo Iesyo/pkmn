@@ -27,7 +27,8 @@ export type Matchup = {
 };
 type ObservedPick=Bring & {games:number;share:number};
 type ObservedMatrix={games:number;rows:ObservedPick[];columns:ObservedPick[];matrix:(number|null)[][];counts:number[][]};
-type PlanValidation={requested_games:number;seed:number;picker:string;predicted_score:number;plan:Bring;baseline:Matchup;optimized:Matchup;delta:number|null;observed_matrix:ObservedMatrix};
+type PlanCandidate=Bring & {bring:number[];sources:("matrix"|"free_frequency"|"free_score")[];matrix_score:number|null;observed_score:number|null;observed_games:number;screen_score:number;screen_games:number};
+type PlanValidation={requested_games:number;seed:number;picker:string;predicted_score:number|null;plan:Bring;baseline:Matchup;optimized:Matchup;delta:number|null;observed_matrix:ObservedMatrix; candidates?:PlanCandidate[];screening_games?:number;discovery_games?:number;discovery_score?:number;delta_ci?:number[]|null;recommended_method?:"free"|"plan";accepted?:boolean;reason?:string};
 export type SingleMatchupDetail = { requested_games:number; own_species:string[]; opponent:Matchup; method:"fast_free_selection"; plan_validation?:PlanValidation };
 export type OpenVgcResult = {
   version: string; checkpoint: string; device: string; mode: string;
@@ -130,7 +131,8 @@ function MatchupCard({row,meta,ownAliases,expanded=false}: {row:Matchup;meta?:Op
   </article>;
 }
 export function OpenVgcMatchupSummary({detail}:{detail:SingleMatchupDetail}) {
-  const row=detail.opponent, d=row.detail;
+  const v=detail.plan_validation;
+  const row=v?.recommended_method==="plan"?v.optimized:detail.opponent, d=row.detail;
   if(!d)return null;
   const metrics=[{label:"Score rival",value:pct(1-row.score),color:tone(1-row.score)},{label:"Partidas terminadas",value:row.games+"/"+detail.requested_games,color:"text-slate-100"},{label:"Turnos de media",value:String(d.turns),color:"text-slate-100"}];
   const validScore=Number.isFinite(row.score)&&row.games>0;
@@ -142,29 +144,41 @@ export function OpenVgcMatchupSummary({detail}:{detail:SingleMatchupDetail}) {
           <strong className={"text-xl font-black tabular-nums "+(validScore?tone(row.score):"text-slate-400")}>{validScore?pct(row.score):"—"}</strong>
           <span className={"text-xs font-bold "+(validScore?tone(row.score):"text-slate-400")}>{validScore?label(row.score):"Sin datos"}</span>
         </div>
-        <p className="text-[10px] text-slate-500">Tu score simulado</p>
+        <p className="text-[10px] text-slate-500">{v?.recommended_method==="plan"?"Plan confirmado":v?.recommended_method==="free"?"Selección libre conservada":"Tu score simulado"}</p>
       </div>
       {metrics.map(m=><div key={m.label} className="min-w-0 px-3 py-3"><p className="text-[10px] font-semibold text-slate-400">{m.label}</p><strong className={"text-xl font-black tabular-nums "+m.color}>{m.value}</strong></div>)}</div>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400"><span>Autojuego Fast · selección libre · muestra independiente de la matriz</span><Interval score={row.score} games={row.games}/>{row.unfinished>0&&<span>{row.unfinished} sin terminar</span>}<span>Score: victoria = 1, empate = 0.5.</span></div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400"><span>Autojuego Fast · {v?.recommended_method==="plan"?"plan confirmado":"selección libre"} · muestra independiente de la matriz</span><Interval score={row.score} games={row.games}/>{row.unfinished>0&&<span>{row.unfinished} sin terminar</span>}<span>Score: victoria = 1, empate = 0.5.</span></div>
   </div>;
 }
 
 function PlanValidationPanel({validation:v}:{validation:PlanValidation}) {
   const o=v.observed_matrix;
   const represented=o.counts.flat().reduce((a,b)=>a+b,0);
+  const hybrid=!!v.candidates;
+  const accepted=v.recommended_method==="plan";
+  const sourceName={matrix:"Matriz forzada",free_frequency:"Libre · frecuencia",free_score:"Libre · rendimiento"} as const;
   return <section className="space-y-3 border-t border-white/8 pt-4">
-    <div><h3 className="text-base font-bold text-white">Validación independiente del plan</h3><p className="mt-1 text-xs text-slate-400">Mismos picks rivales, mismas semillas de combate y mismo modelo Fast, con hojas abiertas. El rival mantiene su selección libre en ambos escenarios.</p></div>
+    <div><h3 className="text-base font-bold text-white">{hybrid?"Selección de estrategia · validación independiente":"Validación independiente del plan"}</h3><p className="mt-1 text-xs text-slate-400">Mismos picks rivales, mismas semillas de combate y mismo modelo Fast, con hojas abiertas. El rival mantiene su selección libre en cada comparación.</p></div>
+    {hybrid&&<div className="rounded-xl border border-white/8 bg-slate-950/40 p-3">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Estrategia recomendada</p>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-white">{accepted?"Plan confirmado":"Conservar selección libre"}</strong><strong className={"text-xl font-black tabular-nums "+tone(accepted?v.optimized.score:v.baseline.score)}>{pct(accepted?v.optimized.score:v.baseline.score)}</strong></div>
+      <p className="text-[10px] text-slate-400">{accepted?"La mejora se sostiene en una muestra nueva.":"El candidato no acreditó una mejora suficiente; no se sustituye el selector libre."}</p>
+    </div>}
+    {hybrid&&<div className="space-y-2">
+      <div><h4 className="text-xs font-bold text-white">Candidatos de ambas matrices</h4><p className="text-[10px] text-slate-400">{v.discovery_games}/{v.requested_games} partidas libres de descubrimiento · {v.screening_games} por candidato en una muestra distinta. La primera fila pasa a confirmación.</p></div>
+      <div className="overflow-auto rounded-xl border border-white/8"><table className="w-full min-w-[480px] text-left text-[10px]"><thead className="bg-slate-900 text-slate-400"><tr><th className="p-2">Lead / backline</th><th>Origen</th><th>Estimación</th><th>Libre observado</th><th className="p-2">Evaluación</th></tr></thead><tbody>{v.candidates!.map((c,i)=><tr key={c.bring.join("-")} className={"border-t border-white/8 "+(i===0?"bg-cyan-300/[0.06]":"")}><td className="p-2"><div className="flex flex-wrap items-center gap-2"><Strip names={c.lead} size={25}/><span className="text-slate-500">/</span><Strip names={c.back} size={25}/></div></td><td className="pr-2">{c.sources.map(x=>sourceName[x]).join(" · ")}</td><td className="pr-2">{pct(c.matrix_score)}</td><td className="pr-2">{pct(c.observed_score)} · n={c.observed_games}</td><td className="p-2"><strong className={tone(c.screen_score)}>{pct(c.screen_score)}</strong><span className="block text-slate-400">{c.screen_games}/{v.screening_games}{i===0?" · finalista":""}</span></td></tr>)}</tbody></table></div>
+    </div>}
     <div className="grid gap-2 sm:grid-cols-3">
-      {[{title:"Selección libre",score:v.baseline.score,n:v.baseline.games},{title:"Estimación de la matriz",score:v.predicted_score,n:null},{title:"Plan recomendado · validación",score:v.optimized.score,n:v.optimized.games}].map(m=><div key={m.title} className="rounded-xl border border-white/8 bg-slate-950/40 p-3"><p className="text-[10px] font-semibold text-slate-400">{m.title}</p><strong className={"text-xl font-black tabular-nums "+tone(m.score)}>{pct(m.score)}</strong><p className="text-[10px] text-slate-400">{m.n===null?"Muestra de descubrimiento":m.n+"/"+v.requested_games+" partidas independientes"}</p>{m.n!==null&&<Interval score={m.score} games={m.n}/>}</div>)}
+      {[{title:"Selección libre · confirmación",score:v.baseline.score,n:v.baseline.games},{title:"Estimación de la matriz · finalista",score:v.predicted_score,n:null},{title:"Candidato · confirmación",score:v.optimized.score,n:v.optimized.games}].map(m=><div key={m.title} className="rounded-xl border border-white/8 bg-slate-950/40 p-3"><p className="text-[10px] font-semibold text-slate-400">{m.title}</p><strong className={"text-xl font-black tabular-nums "+(m.score==null?"text-slate-400":tone(m.score))}>{pct(m.score)}</strong><p className="text-[10px] text-slate-400">{m.n===null?(m.score==null?"Candidato de selección libre":"Muestra de descubrimiento"):m.n+"/"+v.requested_games+" partidas independientes"}</p>{m.n!==null&&<Interval score={m.score} games={m.n}/>}</div>)}
     </div>
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3">
-      <div><p className="text-[10px] font-bold text-cyan-300">Lead validado</p><Strip names={v.plan.lead} size={30}/></div><div><p className="text-[10px] font-bold text-violet-300">Backline</p><Strip names={v.plan.back} size={30}/></div>
+      <div><p className="text-[10px] font-bold text-cyan-300">Lead del candidato confirmado en prueba</p><Strip names={v.plan.lead} size={30}/></div><div><p className="text-[10px] font-bold text-violet-300">Backline</p><Strip names={v.plan.back} size={30}/></div>
       <div className="ml-auto text-right"><p className="text-[10px] text-slate-400">Diferencia vs selección libre</p><strong className={"text-lg font-black tabular-nums "+(v.delta==null?"text-slate-400":v.delta>0?"text-emerald-200":v.delta<0?"text-rose-200":"text-slate-200")}>{v.delta==null?"Sin comparación completa":(v.delta>0?"+":"")+(100*v.delta).toFixed(1)+" pp"}</strong></div>
     </div>
-    <p className="text-[10px] leading-5 text-slate-400">La diferencia es descriptiva de esta muestra, no una garantía de mejora. El score cuenta empates como medio punto. No se agregan resultados de la matriz de descubrimiento a la validación.</p>
+    <p className="text-[10px] leading-5 text-slate-400">{v.delta_ci?"IC conservador 95% del cambio emparejado (Hoeffding, asumiendo pares independientes): "+v.delta_ci.map(x=>(100*x).toFixed(1)+" pp").join(" a ")+". Solo se recomienda el candidato si el límite inferior supera cero. ":""}La diferencia es descriptiva de esta muestra, no una garantía de mejora. El score cuenta empates como medio punto. Descubrimiento, evaluación y confirmación usan muestras separadas.</p>
     <details className="rounded-xl border border-white/8 bg-slate-950/40 p-3">
       <summary className="cursor-pointer text-xs font-bold text-cyan-200">Matriz observada · selección libre</summary>
-      <p className="my-2 text-[10px] text-slate-400">Cruces realmente ocurridos, distinguiendo leads y reservas. Hasta diez selecciones frecuentes por lado; {represented}/{o.games} partidas representadas. Cada celda indica score y n; las vacías no se observaron.</p>
+      <p className="my-2 text-[10px] text-slate-400">Cruces realmente ocurridos durante el descubrimiento libre, distinguiendo leads y reservas. Hasta diez selecciones frecuentes por lado; {represented}/{o.games} partidas representadas. Cada celda indica score y n; las vacías no se observaron.</p>
       <div className="max-h-[480px] overflow-auto rounded-lg border border-white/8"><table className="min-w-full border-collapse text-[10px]"><thead className="sticky top-0 z-10 bg-slate-900"><tr><th className="px-2 text-left">Tu selección / Rival</th>{o.columns.map((c,j)=><th key={j} className="min-w-[88px] border border-white/8 p-1"><Strip names={c.lead} size={20}/><Strip names={c.back} size={20}/><span>{pct(c.share)}</span></th>)}</tr></thead><tbody>{o.rows.map((r,i)=><tr key={i}><th className="sticky left-0 z-[1] border border-white/8 bg-slate-900 p-1 text-left"><div className="flex gap-1"><Strip names={r.lead} size={20}/><Strip names={r.back} size={20}/></div><span>{pct(r.share)}</span></th>{o.columns.map((_,j)=>{const score=o.matrix[i]?.[j],n=o.counts[i]?.[j]??0;return <td key={j} className={"border border-white/8 p-1 text-center tabular-nums "+(n>=8&&score!=null?(score>=.55?"bg-emerald-400/10 text-emerald-200":score<.45?"bg-rose-400/10 text-rose-200":"text-slate-200"):"text-slate-400")}>{score==null?"—":<><strong>{pct(score)}</strong><span className="block text-[9px]">n={n}</span></>}</td>;})}</tr>)}</tbody></table></div>
       <p className="mt-2 text-[10px] text-slate-400">Celdas con menos de 8 partidas permanecen neutras; no se interpretan como evidencia sólida.</p>
     </details>
@@ -174,9 +188,9 @@ function PlanValidationPanel({validation:v}:{validation:PlanValidation}) {
 export function OpenVgcSingleMatchupReport({detail}:{detail:SingleMatchupDetail}) {
   const [tab,setTab]=useState<"mine"|"theirs"|"crosses">("mine");
   const [focus,setFocus]=useState<{side:"mine"|"theirs";index:number}|null>(null);
-  const [sample,setSample]=useState<"free"|"plan">("free");
+  const [sample,setSample]=useState<"free"|"plan"|null>(null);
   const validation=detail.plan_validation;
-  const forced=sample==="plan"&&!!validation;
+  const forced=(sample??validation?.recommended_method??"free")==="plan"&&!!validation;
   const row=forced?validation!.optimized:detail.opponent, d=row.detail;
   if(!d)return null;
   const ownAliases=Object.fromEntries(d.mine.map((m,i)=>[m.mon,detail.own_species[i]??m.mon]));
@@ -192,8 +206,8 @@ export function OpenVgcSingleMatchupReport({detail}:{detail:SingleMatchupDetail}
   const aliases=rival?rivalAliases:ownAliases;
   return <section className="min-w-0 space-y-4 border-t border-white/8 pt-4">
     {validation&&<PlanValidationPanel validation={validation}/>}
-    <div><h3 className="text-base font-bold text-white">Rendimiento en combate</h3><p className="mt-1 text-xs text-slate-400">Explora movimientos, objetivos y KOs de {forced?"las partidas con el plan recomendado":"las partidas de selección libre"}.</p></div>
-    {validation&&<div role="group" aria-label="Muestra de combate" className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={forced?"outline":"default"} onClick={()=>{setSample("free");setFocus(null);}}>Selección libre</Button><Button type="button" size="sm" variant={forced?"default":"outline"} onClick={()=>{setSample("plan");setFocus(null);}}>Plan recomendado validado</Button></div>}
+    <div><h3 className="text-base font-bold text-white">Rendimiento en combate</h3><p className="mt-1 text-xs text-slate-400">Explora movimientos, objetivos y KOs de {forced?"las partidas de confirmación del candidato":"las partidas de selección libre"}.</p></div>
+    {validation&&<div role="group" aria-label="Muestra de combate" className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={forced?"outline":"default"} onClick={()=>{setSample("free");setFocus(null);}}>Selección libre</Button><Button type="button" size="sm" variant={forced?"default":"outline"} onClick={()=>{setSample("plan");setFocus(null);}}>{validation.recommended_method==="free"?"Candidato evaluado":"Plan confirmado"}</Button></div>}
     <div role="group" aria-label="Detalle del enfrentamiento" className="flex flex-wrap gap-1 rounded-xl border border-white/8 bg-slate-950/60 p-1">
       {tabs.map(t=><button key={t.id} type="button" aria-pressed={tab===t.id} onClick={()=>{setTab(t.id);setFocus(null);}} className={"flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition "+(tab===t.id?"bg-cyan-300/12 text-cyan-100 ring-1 ring-cyan-300/20":"text-slate-400 hover:bg-white/5 hover:text-white")}>{t.label}</button>)}
     </div>
