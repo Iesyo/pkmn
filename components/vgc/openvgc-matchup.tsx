@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import { Check, Clipboard } from "lucide-react";
 import { getSpriteUrl } from "@/lib/pokemon-data";
-import { PreviewMatrixPanel, type PreviewJob } from "@/components/vgc/replay-analyzer-dialog";
+import { DeclaredRivalSetsGrid, PreviewMatrixPanel, type PreviewJob } from "@/components/vgc/replay-analyzer-dialog";
+import type { VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { parseShowdownPaste } from "@/lib/paste";
 import { OpenVgcMatchupSummary, OpenVgcSingleMatchupReport, type SingleMatchupDetail } from "@/components/vgc/openvgc-audit-report";
 type MatchupJob=PreviewJob & {result?:{report?:{matchup_detail?:SingleMatchupDetail;matchup_detail_error?:string}}};
 
@@ -42,27 +44,41 @@ function RosterHeader({roster,rival=false}:{roster:MatchupRoster;rival?:boolean}
 }
 function RivalPastePanel({paste}:{paste:string}) {
   const [copyState,setCopyState]=useState<"idle"|"copied"|"error">("idle");
+  const [rawOpen,setRawOpen]=useState(false);
   const field=useRef<HTMLTextAreaElement>(null);
+  const sets=useMemo<VisibleSet[]>(()=>{
+    if(!paste.trim())return [];
+    try {
+      return parseShowdownPaste(paste).map(set=>({
+        species:set.species,item:set.item,ability:set.ability,nature:set.nature,
+        moves:set.moves.map(move=>move.name),source:"paste" as const,
+      }));
+    } catch {return [];}
+  },[paste]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(paste);
       setCopyState("copied");
     } catch {
-      field.current?.focus();
-      field.current?.select();
+      setRawOpen(true);
       setCopyState("error");
     }
   }
-  return <details className="rounded-xl border border-white/8 bg-slate-950/40">
-    <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold text-violet-200">PokéPaste rival <span className="ml-1 font-normal text-slate-400">· {paste.trim()?"Ver sets originales":"No disponible"}</span></summary>
-    <div className="space-y-2 border-t border-white/8 p-3">
-      {paste.trim()?<>
-        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] text-slate-400">Paste original publicado, sin completar datos inferidos por el motor.</p><Button type="button" size="sm" variant="outline" onClick={()=>void copy()} className="gap-1.5">{copyState==="copied"?<Check className="size-3.5 text-emerald-300"/>:<Clipboard className="size-3.5"/>}{copyState==="copied"?"Copiado":"Copiar Paste"}</Button></div>
-        <textarea ref={field} aria-label="PokéPaste original del rival" readOnly value={paste} rows={12} spellCheck={false} className="w-full resize-y rounded-lg border border-white/10 bg-slate-950/70 p-3 font-mono text-xs leading-5 text-slate-200"/>
-        {copyState==="error"&&<p role="status" className="text-xs text-amber-300">No se pudo copiar automáticamente. Selecciona el texto y cópialo manualmente.</p>}
-      </>:<p className="text-xs text-slate-400">El paste no está disponible o todavía se está cargando. No se generan sets ficticios.</p>}
+  useEffect(()=>{
+    if(copyState==="error"&&rawOpen){field.current?.focus();field.current?.select();}
+  },[copyState,rawOpen]);
+  return <section aria-label="Paste del equipo rival" className="space-y-2 rounded-xl border border-white/8 bg-slate-950/40 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-xs font-semibold text-violet-200">Equipo rival · PokéPaste {sets.length>0&&<span className="font-normal text-slate-400">· {sets.length}/6</span>}</h3>
+      {paste.trim()&&<Button type="button" size="sm" variant="outline" onClick={()=>void copy()} className="h-7 gap-1.5 text-[10px]">{copyState==="copied"?<Check className="size-3.5 text-emerald-300"/>:<Clipboard className="size-3.5"/>}{copyState==="copied"?"Copiado":"Copiar Paste"}</Button>}
     </div>
-  </details>;
+    {sets.length>0?<><DeclaredRivalSetsGrid sets={sets} threeColumns/><p className="text-[10px] text-slate-400">Solo datos declarados en el paste original; no se muestran naturalezas ni SP inferidos.</p></>:<p className="text-xs text-slate-400">{paste.trim()?"No se pudieron leer los sets originales. Puedes consultar el texto del paste.":"El paste no está disponible o todavía se está cargando."}</p>}
+    {paste.trim()&&<details open={rawOpen} onToggle={event=>setRawOpen(event.currentTarget.open)} className="border-t border-white/8 pt-2">
+      <summary className="cursor-pointer text-[10px] text-slate-400">Ver PokéPaste original</summary>
+      <textarea ref={field} aria-label="PokéPaste original del rival" readOnly value={paste} rows={10} spellCheck={false} className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-slate-950/70 p-3 font-mono text-xs leading-5 text-slate-200"/>
+      {copyState==="error"&&<p role="status" className="text-xs text-amber-300">No se pudo copiar automáticamente. Selecciona el texto y cópialo manualmente.</p>}
+    </details>}
+  </section>;
 }
 export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,canPractice,own,rival}:{teamPaste:string;rivalPaste:string;format:string;ready:boolean;onPractice:()=>void;canPractice:boolean;own:MatchupRoster;rival:MatchupRoster|null}) {
   const scope = { teamPaste, rivalPaste, format };
