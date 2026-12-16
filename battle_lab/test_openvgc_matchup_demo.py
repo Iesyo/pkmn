@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from openvgc_matchup_demo import checked_plan, generate_demos, play_demo, MAX_ATTEMPTS_PER_METHOD
+from openvgc_matchup_demo import checked_plan, generate_demos, play_demo, GAMES_PER_METHOD, MAX_ATTEMPTS_PER_METHOD
 
 class MatchupDemoTests(unittest.TestCase):
     def setUp(self):
@@ -9,31 +9,55 @@ class MatchupDemoTests(unittest.TestCase):
         self.bot.choose_bring.return_value=[0,1,2,3]
         self.plan=[4,5,1,2]
 
-    def test_demos_are_bounded_independent_and_forced_plan_is_preserved(self):
+    def test_demos_keep_five_complete_games_per_method_and_preserve_plan(self):
         seen=[]
         seeds=set()
+        ticks=[]
         def play(teams,bring,bot,method,seed):
             seen.append((method,bring))
             seeds.add(seed)
             return {"result":"win" if len(seen)%2 else "loss","method":method}
-        report=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,play=play)
-        self.assertEqual(report["attempts"],{"free":2,"plan":2})
-        self.assertEqual(len(report["records"]),4)
+        report=generate_demos(self.teams,self.plan,self.bot,lambda *a:ticks.append(a),play=play)
+        self.assertEqual(report["attempts"],{"free":5,"plan":5})
+        self.assertEqual(len(report["records"]),10)
+        self.assertEqual(report["target"],10)
+        self.assertTrue(report["complete"])
         self.assertTrue(report["independent"])
-        self.assertEqual(len(seeds),4)
+        self.assertEqual(len(seeds),10)
         self.assertEqual(seen[0][1][0],[0,1,2,3])
-        self.assertEqual(seen[2][1][0],[4,5,1,2])
-        self.assertEqual(seen[3][1][0],[5,4,1,2])
+        self.assertEqual(seen[5][1][0],[4,5,1,2])
+        self.assertEqual(seen[6][1][0],[5,4,1,2])
+        self.assertEqual(ticks[-1][1:],(10,10))
+        self.assertEqual([r["method"] for r in report["records"]],["free"]*5+["plan"]*5)
 
-    def test_missing_outcome_is_not_fabricated(self):
-        report=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,
-                              play=lambda *a:{"result":"win"})
-        self.assertEqual(report["attempts"],dict.fromkeys(("free","plan"),MAX_ATTEMPTS_PER_METHOD))
-        self.assertEqual(len(report["records"]),2)
-        self.assertTrue(all(r["result"]=="win" for r in report["records"]))
+    def test_repeated_outcomes_are_never_discarded(self):
+        for outcome in ("win","loss","tie"):
+            report=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,
+                                  play=lambda *a:{"result":outcome})
+            self.assertEqual(report["attempts"],dict.fromkeys(("free","plan"),GAMES_PER_METHOD))
+            self.assertEqual(len(report["records"]),10)
+            self.assertTrue(all(r["result"]==outcome for r in report["records"]))
+
+    def test_incomplete_games_are_replaced_within_the_attempt_budget(self):
+        seen={"free":0,"plan":0}
+        def play(teams,bring,bot,method,seed):
+            seen[method]+=1
+            if seen[method]<=2:
+                return None
+            return {"result":"loss","method":method}
+        report=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,play=play)
+        self.assertEqual(report["attempts"],dict.fromkeys(("free","plan"),7))
+        self.assertEqual(report["unfinished"],dict.fromkeys(("free","plan"),2))
+        self.assertTrue(report["complete"])
+        self.assertEqual(len(report["records"]),10)
+
+    def test_attempt_limit_does_not_fabricate_completed_games(self):
         report=generate_demos(self.teams,self.plan,self.bot,lambda *a:None,play=lambda *a:None)
         self.assertEqual(report["records"],[])
-        self.assertEqual(report["unfinished"],report["attempts"])
+        self.assertEqual(report["unfinished"],dict.fromkeys(("free","plan"),MAX_ATTEMPTS_PER_METHOD))
+        self.assertEqual(report["attempts"],report["unfinished"])
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["target"],10)
 
     def test_native_archive_uses_actual_terminal_status_and_public_trace(self):
         session=Mock()
