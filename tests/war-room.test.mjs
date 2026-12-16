@@ -1144,3 +1144,30 @@ test("slot lock protects identity and every set field, with partial state and fu
   assert.deepEqual(togglePokemonFullLock(setOnly), full);
   assert.deepEqual(togglePokemonFullLock(full), unlocked);
 });
+
+
+test("matchup rival picker shares Scouting core identity, AND filters and accessible results", async () => {
+  const view = await readFile(new URL("../components/vgc/war-room.tsx", import.meta.url), "utf8");
+  const picker = view.slice(view.indexOf("function RivalPicker("), view.indexOf("function PlanPokemon("));
+  assert.ok(picker.includes("items={pokemonOptions} multiple value={core}"));
+  assert.ok(picker.includes("normalizePokemonSearch(getVgcPastesScoutingSpeciesIdentity(name))"));
+  assert.ok(picker.includes("normalizeVgcPastesScoutingSpeciesFilters(core).map(normalizePokemonSearch)"));
+  assert.ok(picker.includes("coreKeys.every((key) => species.has(key))"));
+  assert.ok(picker.includes("selectedValue.length >= MAX_VGCPASTES_POKEMON_FILTERS"));
+  assert.ok(picker.includes("team.playerName") && picker.includes("team.tournament"));
+  assert.ok(picker.includes("matching.slice(0, limit)") && picker.includes("setLimit((value) => value + 12)"));
+  assert.ok(view.includes("core={rivalCore} onCoreChange={setRivalCore}"));
+  const { getVgcPastesScoutingSpeciesIdentity, normalizeVgcPastesScoutingSpeciesFilters } =
+    await vite.ssrLoadModule("/lib/vgcpastes-scouting-search.ts");
+  const { normalizePokemonSearch, MAX_VGCPASTES_POKEMON_FILTERS } =
+    await vite.ssrLoadModule("/lib/vgcpastes-scouting.ts");
+  const teams = [["Charizard-Mega-Y", "Incineroar"], ["Charizard", "Garchomp"], ["Incineroar", "Garchomp"]];
+  const keys = normalizeVgcPastesScoutingSpeciesFilters(["Charizard", "Incineroar"]).map(normalizePokemonSearch);
+  const results = teams.filter((team) => {
+    const species = new Set(team.map((name) => normalizePokemonSearch(getVgcPastesScoutingSpeciesIdentity(name))));
+    return keys.every((key) => species.has(key));
+  });
+  assert.deepEqual(results, [teams[0]]);
+  assert.deepEqual(normalizeVgcPastesScoutingSpeciesFilters(["Charizard-Mega-X", "Charizard-Mega-Y"]), ["Charizard"]);
+  assert.equal(normalizeVgcPastesScoutingSpeciesFilters(["A", "B", "C", "D", "E", "F", "G"]).length, MAX_VGCPASTES_POKEMON_FILTERS);
+});
