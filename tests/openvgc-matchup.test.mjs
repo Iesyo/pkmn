@@ -71,8 +71,11 @@ test("matchup replay demos start automatically, stay visible and share the nativ
   assert.ok(view.includes('autoStarted.current.has(sourceId)')&&view.includes('void generateReplays();'));
   assert.ok(view.includes('autoStarted.current.add(sourceId)')&&view.includes('phase:"error",message'));
   assert.ok(view.includes('demostraciones independientes')&&!view.includes('Generar ejemplos'));
-  assert.ok(view.indexOf('aria-label="Repeticiones del bot"')<view.indexOf('<RivalPastePanel key={rivalPaste}'));
-  assert.ok(view.indexOf('aria-label="Repeticiones del bot"')<view.indexOf('<Dialog open={demoOpen'));
+  const replaySection=view.indexOf('aria-label="Repeticiones del bot"');
+  assert.ok(replaySection>view.indexOf('<RivalPastePanel key={rivalPaste}'));
+  assert.ok(replaySection>view.indexOf('aria-label="Matriz del matchup"'));
+  assert.ok(replaySection>view.indexOf('<OpenVgcSingleMatchupReport detail={detail}/>'));
+  assert.ok(replaySection>view.indexOf('Cancelar cálculo</Button>'));
   assert.ok(view.includes('record.selection.own.map')&&view.includes('setDemoSelected(record.id);setDemoOpen(true)'));
   assert.ok(demo.includes('GAMES_PER_METHOD = 5')&&demo.includes('records.append(record)')&&!demo.includes('found.setdefault'));
   assert.ok(worker.includes('count = len(report["records"])')&&worker.includes('target = report["target"]'));
