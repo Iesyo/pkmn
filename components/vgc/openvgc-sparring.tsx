@@ -219,6 +219,9 @@ type ArchivePosition = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"ri
 };
 type HistoryRow={series_id?:string|null;game_number?:number|null;match_format?:MatchFormat;series_score?:{human:number;rival:number}|null;id:string;played_at:string;rival_label:string;result:"win"|"loss"|"tie";turns:number;assisted:boolean;team_version_label?:string;is_draft?:boolean|null;draft_inferred?:boolean;own_species?:string[];rival_species?:string[]};
 type NativeArchive=HistoryRow&{schema:string;source:"sparring";team_version_id:string;team_name:string;team_version_label:string;format:string;engine_version:string;checkpoint:string;own_paste:string;own_bring:number[];positions:ArchivePosition[];visible_sheets:{p1:SetSheet[];p2:SetSheet[]};trace_available:boolean};
+export type MatchupDemoReplay=Pick<NativeArchive,"id"|"played_at"|"result"|"turns"|"rival_label"|"own_species"|"rival_species"|"assisted"|"checkpoint"|"positions"|"visible_sheets"|"own_bring"|"trace_available"> & {
+  schema:"pkmn.openvgc.matchup-demo.v1";source:"matchup_demo";method:"free"|"plan";selection:{own:string[];rival:string[]};
+};
 const resultLabel=(result:HistoryRow["result"])=>result==="win"?"Victoria":result==="loss"?"Derrota":"Empate";
 function archivedChoice(before:ArchivePosition|undefined,choice:Action[]|null){
   if(!before||!choice)return [];
@@ -230,7 +233,9 @@ function archivedChoice(before:ArchivePosition|undefined,choice:Action[]|null){
     return [(actor?.species??"Slot "+(i+1))+": "+(mega?"Mega · ":"")+move+(target?" → "+target:"")];
   });
 }
-function NativeSparringAnalyzer({record}:{record:NativeArchive}){
+export function NativeSparringAnalyzer({record}:{record:NativeArchive|MatchupDemoReplay}){
+  const demo=record.source==="matchup_demo";
+  const ownLabel=demo?"Bot · tu equipo":"Tú";
   const [selectedTurn,setSelectedTurn]=useState<number|null>(null),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
   const positions=record.positions;
   const turns=useMemo(()=>groupNativeReplayTurns(positions),[positions]);
@@ -260,16 +265,16 @@ function NativeSparringAnalyzer({record}:{record:NativeArchive}){
   const score=(v:number|null|undefined)=>v==null?"—":Math.round(v*100)+"/100";
   const groups=positions.slice(0,current.position+1).map(q=>({node:q.node,turn:q.resolved_turn,forced:q.forced,entries:q.entries}));
   const chosen=positions.slice(start+1,end+1).flatMap((q,i)=>archivedChoice(positions[start+i],q.human_choice));
-  const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="sparring-"+record.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=(demo?"matchup-demo-":"sparring-")+record.id+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{record.team_name} · {record.is_draft?"Borrador de v":"v"}{record.team_version_label} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{demo?`Demostración independiente · ${record.method==="free"?"Selección libre":"Plan evaluado"} · ${record.checkpoint}`:<>{record.team_name} · {record.is_draft?"Borrador de v":"v"}{record.team_version_label}</>} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
     <div className="grid gap-3 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)]">
       <div className="space-y-2">
-        <div className="flex items-stretch gap-2"><PositionEvaluationBar score={shown} label="Índice Fast registrado"/><div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={turn} side="p1" players={{p1:"Tú",p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
-          liveTeams={{own:<TeamRail label="Tú" sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/></div></div>
+        <div className="flex items-stretch gap-2">{!demo&&<PositionEvaluationBar score={shown} label="Índice Fast registrado"/>}<div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={turn} side="p1" players={{p1:ownLabel,p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
+          liveTeams={{own:<TeamRail label={ownLabel} sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/></div></div>
       </div>
       <div className="flex h-[clamp(430px,72vh,760px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
-        <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · Turno {turn}</h3><p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p></div>
+        <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · Turno {turn}</h3>{!demo&&<p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>}{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}{!demo&&<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p>}</div>
         <div className="min-h-0 flex-1 overflow-hidden"><BattleLog groups={groups} node={positions[current.position].node} through={current.through}/></div>
       </div>
     </div>
