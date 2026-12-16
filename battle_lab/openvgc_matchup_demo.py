@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 import secrets
 import uuid
 
-MAX_ATTEMPTS_PER_METHOD = 4
+GAMES_PER_METHOD = 5
+MAX_ATTEMPTS_PER_METHOD = 15
 MAX_DECISIONS = 120
 SCHEMA = "pkmn.openvgc.matchup-demo.v1"
 RESULTS = {0: "win", 1: "loss", 2: "tie"}
@@ -49,20 +50,20 @@ def play_demo(teams, bring, bot, method, seed, *, session_factory=None):
 
 
 def generate_demos(teams, plan, bot, progress, *, play=play_demo):
-    """Keep first completed win/loss per method, plus a tie if needed.
+    """Retain the first five completed games per method, regardless of result.
 
-    New seeds, bounded attempts, no backfill or claim of reproducing a batch.
-    Both preview picks are independent of actual opposing lead choice.
+    New seeds, bounded attempts, no outcome filtering or claim of reproducing
+    a batch. Both preview picks are independent of opposing lead choice.
     """
     plan = checked_plan(plan)
     records, attempts, unfinished = [], {}, {}
-    total = 2 * MAX_ATTEMPTS_PER_METHOD
-    done = 0
+    total = 2 * GAMES_PER_METHOD
     for method in ("free", "plan"):
-        found = {}
+        label = "Selección libre" if method == "free" else "Plan evaluado"
         attempts[method] = unfinished[method] = 0
+        completed = 0
         for index in range(MAX_ATTEMPTS_PER_METHOD):
-            progress("Selección libre" if method == "free" else "Plan evaluado", done, total)
+            progress(f"{label} · {completed}/{GAMES_PER_METHOD} partidas · intento {index+1}", len(records), total)
             own = bot.choose_bring(teams[0], teams[1])
             rival = bot.choose_bring(teams[1], teams[0])
             if method == "plan":
@@ -71,14 +72,13 @@ def generate_demos(teams, plan, bot, progress, *, play=play_demo):
                     own[0], own[1] = own[1], own[0]
             record = play(teams, [own, rival], bot, method, secrets.randbits(62))
             attempts[method] += 1
-            done += 1
             if record is None:
                 unfinished[method] += 1
             else:
-                found.setdefault(record["result"], record)
-            if "win" in found and "loss" in found:
+                records.append(record)
+                completed += 1
+            progress(f"{label} · {completed}/{GAMES_PER_METHOD} partidas", len(records), total)
+            if completed == GAMES_PER_METHOD:
                 break
-        records.extend(found[k] for k in ("win", "loss") if k in found)
-        if not any(k in found for k in ("win", "loss")) and "tie" in found:
-            records.append(found["tie"])
-    return {"records": records, "attempts": attempts, "unfinished": unfinished, "independent": True}
+    return {"records": records, "attempts": attempts, "unfinished": unfinished,
+            "target": total, "complete": len(records) == total, "independent": True}
