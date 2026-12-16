@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
+import { Check, Clipboard } from "lucide-react";
 import { getSpriteUrl } from "@/lib/pokemon-data";
 import { PreviewMatrixPanel, type PreviewJob } from "@/components/vgc/replay-analyzer-dialog";
 import { OpenVgcMatchupSummary, OpenVgcSingleMatchupReport, type SingleMatchupDetail } from "@/components/vgc/openvgc-audit-report";
@@ -38,6 +39,30 @@ function withBaseline(run: Run, next: MatchupJob): Run {
 type MatchupRoster={name:string;species:string[];note?:string};
 function RosterHeader({roster,rival=false}:{roster:MatchupRoster;rival?:boolean}){
   return <div className="min-w-0"><p className={"text-[10px] font-bold uppercase tracking-wide "+(rival?"text-violet-300":"text-cyan-300")}>{rival?"Rival":"Tu equipo"}</p><h3 className="mt-1 truncate text-sm font-bold text-white" title={roster.name}>{roster.name}</h3><div className="mt-2 flex flex-wrap gap-1">{roster.species.map((name,i)=><Image key={i} src={getSpriteUrl(name)} alt={name} title={name} width={34} height={34} unoptimized className="size-8 object-contain"/>)}</div>{roster.note&&<p className="mt-1 text-[10px] text-slate-400">{roster.note}</p>}</div>;
+}
+function RivalPastePanel({paste}:{paste:string}) {
+  const [copyState,setCopyState]=useState<"idle"|"copied"|"error">("idle");
+  const field=useRef<HTMLTextAreaElement>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(paste);
+      setCopyState("copied");
+    } catch {
+      field.current?.focus();
+      field.current?.select();
+      setCopyState("error");
+    }
+  }
+  return <details className="rounded-xl border border-white/8 bg-slate-950/40">
+    <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold text-violet-200">PokéPaste rival <span className="ml-1 font-normal text-slate-400">· {paste.trim()?"Ver sets originales":"No disponible"}</span></summary>
+    <div className="space-y-2 border-t border-white/8 p-3">
+      {paste.trim()?<>
+        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] text-slate-400">Paste original publicado, sin completar datos inferidos por el motor.</p><Button type="button" size="sm" variant="outline" onClick={()=>void copy()} className="gap-1.5">{copyState==="copied"?<Check className="size-3.5 text-emerald-300"/>:<Clipboard className="size-3.5"/>}{copyState==="copied"?"Copiado":"Copiar Paste"}</Button></div>
+        <textarea ref={field} aria-label="PokéPaste original del rival" readOnly value={paste} rows={12} spellCheck={false} className="w-full resize-y rounded-lg border border-white/10 bg-slate-950/70 p-3 font-mono text-xs leading-5 text-slate-200"/>
+        {copyState==="error"&&<p role="status" className="text-xs text-amber-300">No se pudo copiar automáticamente. Selecciona el texto y cópialo manualmente.</p>}
+      </>:<p className="text-xs text-slate-400">El paste no está disponible o todavía se está cargando. No se generan sets ficticios.</p>}
+    </div>
+  </details>;
 }
 export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,canPractice,own,rival}:{teamPaste:string;rivalPaste:string;format:string;ready:boolean;onPractice:()=>void;canPractice:boolean;own:MatchupRoster;rival:MatchupRoster|null}) {
   const scope = { teamPaste, rivalPaste, format };
@@ -110,6 +135,7 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
         {canPractice&&<Button variant="outline" disabled={running||busy} onClick={onPractice}>Practicar</Button>}
       </div></div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3"><RosterHeader roster={own}/><span className="text-[10px] font-black text-slate-500">VS</span>{rival&&<RosterHeader roster={rival} rival/>}</div>
+      {rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}
       {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · 16 partidas por cruce · 256 de análisis detallado · refinamiento hasta 64</p>}
     </header>
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
