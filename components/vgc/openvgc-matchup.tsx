@@ -29,13 +29,6 @@ function withBaseline(run: Run, next: MatchupJob): Run {
   if (run.baseline && (next.phase === "cancelled" || next.phase === "error")) {
     return { ...run, baseline: undefined, job: { ...run.baseline, refinementError: next.message || "Refinamiento interrumpido." } };
   }
-  const previous=run.baseline?.result?.report, report=next.result?.report;
-  const fingerprint=report?.preview_matrix?.cache_fingerprint;
-  // A matrix-only refinement may inherit telemetry only when both runs used
-  // exactly the same effective teams and engine fingerprint.
-  if(next.phase==="completed" && fingerprint && fingerprint===previous?.preview_matrix?.cache_fingerprint && previous?.matchup_detail && report && !report.matchup_detail && !report.matchup_detail_error){
-    next={...next,result:{...next.result,report:{...report,matchup_detail:previous.matchup_detail}}};
-  }
   return { ...run, job: next, baseline: next.phase === "completed" ? undefined : run.baseline };
 }
 type MatchupRoster={name:string;species:string[];note?:string};
@@ -152,13 +145,14 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
       </div></div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3"><RosterHeader roster={own}/><span className="text-[10px] font-black text-slate-500">VS</span>{rival&&<RosterHeader roster={rival} rival/>}</div>
       {rival&&<RivalPastePanel key={rivalPaste} paste={rivalPaste}/>}
-      {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · 16 partidas por cruce · 256 de análisis detallado · refinamiento hasta 64</p>}
+      {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · 16 por cruce · validación: 256 libre + 256 con plan · refinamiento hasta 64</p>}
     </header>
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
     {!ready&&<p className="text-xs text-amber-300">La simulación requiere un paste rival de seis sets con movimientos y habilidades y un equipo propio con SP y naturaleza. El motor valida la legalidad y solo estima SP/naturalezas ausentes del rival.</p>}
     {error&&!current&&<p role="alert" className="text-xs text-rose-300">{error}</p>}
     {display&&<PreviewMatrixPanel state={display} error={error} side="p1" planning mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
     {detail&&<OpenVgcSingleMatchupReport detail={detail}/>}
+    {display?.phase==="completed"&&detail&&!detail.plan_validation&&<Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Validar plan contra selección libre</Button>}
     {display?.phase==="completed"&&!detail&&<div className="space-y-2 rounded-lg border border-amber-300/20 p-3 text-xs text-amber-200"><p>{detailError||"Aún no hay telemetría detallada para esta matriz."}</p><Button size="sm" variant="outline" disabled={busy||!ready} onClick={()=>void start()}>Calcular rendimiento en combate</Button></div>}
     {display&&error&&running&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo</Button>}
   </section>;
