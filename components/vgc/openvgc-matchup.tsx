@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import Image from "next/image";
+import { getSpriteUrl } from "@/lib/pokemon-data";
 import { PreviewMatrixPanel, type PreviewJob } from "@/components/vgc/replay-analyzer-dialog";
-import { OpenVgcSingleMatchupReport, type SingleMatchupDetail } from "@/components/vgc/openvgc-audit-report";
+import { OpenVgcMatchupSummary, OpenVgcSingleMatchupReport, type SingleMatchupDetail } from "@/components/vgc/openvgc-audit-report";
 type MatchupJob=PreviewJob & {result?:{report?:{matchup_detail?:SingleMatchupDetail;matchup_detail_error?:string}}};
 
 const API = "/api/battle-lab/openvgc-matchup";
@@ -33,7 +35,11 @@ function withBaseline(run: Run, next: MatchupJob): Run {
   }
   return { ...run, job: next, baseline: next.phase === "completed" ? undefined : run.baseline };
 }
-export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,canPractice}:{teamPaste:string;rivalPaste:string;format:string;ready:boolean;onPractice:()=>void;canPractice:boolean}) {
+type MatchupRoster={name:string;species:string[];note?:string};
+function RosterHeader({roster,rival=false}:{roster:MatchupRoster;rival?:boolean}){
+  return <div className="min-w-0"><p className={"text-[10px] font-bold uppercase tracking-wide "+(rival?"text-violet-300":"text-cyan-300")}>{rival?"Rival":"Tu equipo"}</p><h3 className="mt-1 truncate text-sm font-bold text-white" title={roster.name}>{roster.name}</h3><div className="mt-2 flex flex-wrap gap-1">{roster.species.map((name,i)=><Image key={i} src={getSpriteUrl(name)} alt={name} title={name} width={34} height={34} unoptimized className="size-8 object-contain"/>)}</div>{roster.note&&<p className="mt-1 text-[10px] text-slate-400">{roster.note}</p>}</div>;
+}
+export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,canPractice,own,rival}:{teamPaste:string;rivalPaste:string;format:string;ready:boolean;onPractice:()=>void;canPractice:boolean;own:MatchupRoster;rival:MatchupRoster|null}) {
   const scope = { teamPaste, rivalPaste, format };
   const [run,setRun] = useState<Run|null>(null);
   const [error,setError] = useState("");
@@ -97,12 +103,17 @@ export function OpenVgcMatchup({teamPaste,rivalPaste,format,ready,onPractice,can
   const display = current?.baseline && !current.job.result ? {...current.job,result:current.baseline.result} : current?.job ?? null;
   const detail=display?.result?.report?.matchup_detail;
   const detailError=display?.result?.report?.matchup_detail_error;
-  return <section className="min-w-0 space-y-3 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-bold text-white">Preparación con OpenVGC</h2><p className="text-xs text-slate-400">16 partidas por cruce · 256 de análisis detallado · refinamiento opcional hasta 64</p></div>
-      {canPractice&&<Button variant="outline" disabled={running||busy} onClick={onPractice}>Practicar contra este rival</Button>}</div>
+  return <section className="min-w-0 space-y-4 rounded-[24px] border border-white/8 bg-slate-900/45 p-4 sm:p-5">
+    <header className="space-y-4 border-b border-white/8 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-300">War Room · Matchup</p><h2 className="mt-1 text-xl font-black text-white">Plan de partida</h2></div><div className="flex flex-wrap gap-2">
+        {!current&&ready&&<Button disabled={running||busy} onClick={()=>void start()}>{busy?"Iniciando…":"Analizar matchup"}</Button>}
+        {canPractice&&<Button variant="outline" disabled={running||busy} onClick={onPractice}>Practicar</Button>}
+      </div></div>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-white/8 bg-slate-950/40 p-3"><RosterHeader roster={own}/><span className="text-[10px] font-black text-slate-500">VS</span>{rival&&<RosterHeader roster={rival} rival/>}</div>
+      {detail?<OpenVgcMatchupSummary detail={detail}/>:<p className="text-[11px] text-slate-400">OpenVGC Fast · 16 partidas por cruce · 256 de análisis detallado · refinamiento hasta 64</p>}
+    </header>
     {running&&!current&&<div className="space-y-2 text-xs text-amber-300"><p>Hay una matriz en curso para otro enfrentamiento. Regresa a ese rival o cancela el trabajo antes de empezar otro.</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void cancel()}>Cancelar cálculo anterior</Button></div>}
     {!ready&&<p className="text-xs text-amber-300">La simulación requiere un paste rival de seis sets con movimientos y habilidades y un equipo propio con SP y naturaleza. El motor valida la legalidad y solo estima SP/naturalezas ausentes del rival.</p>}
-    {!current&&ready&&<Button disabled={running||busy} onClick={()=>void start()}>{busy?"Iniciando…":"Analizar matchup"}</Button>}
     {error&&!current&&<p role="alert" className="text-xs text-rose-300">{error}</p>}
     {display&&<PreviewMatrixPanel state={display} error={error} side="p1" planning mutating={busy} onRetry={()=>void start()} onCancel={()=>void cancel()} onRefine={()=>void start(true)}/>}
     {detail&&<OpenVgcSingleMatchupReport detail={detail}/>}
