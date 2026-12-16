@@ -216,16 +216,17 @@ def worker(root, folder):
             # Checkpoint the completed matrix before the independent telemetry run.
             # The two samples have different selection distributions; never pool them.
             write_json(folder / "result.json", result)
-            from openvgc_matchup_validation import validate_plan, VALIDATION_GAMES
+            from openvgc_matchup_validation import validate_plan, matrix_sample_budget
             detail_started = time.monotonic()
-            def detail_progress(msg, done=0, total=2*VALIDATION_GAMES):
+            def detail_progress(msg, done, total):
                 elapsed = time.monotonic() - detail_started
                 eta = (" · ~%ds restantes" % max(0, elapsed * (total - done) / done)) if done > 0 else ""
                 progress("matchup_detail", "Validación · " + msg + eta,
                          done, total, partial=matrix)
             try:
-                detail_progress("Preparando comparación independiente")
-                comparison = validate_plan(team, rival, matrix, checkpoint, device, FORMAT, detail_progress)
+                detail_games = matrix_sample_budget(matrix)
+                detail_progress(f"Preparando {detail_games} partidas por método", 0, 2*detail_games)
+                comparison = validate_plan(team, rival, matrix, checkpoint, device, FORMAT, detail_progress, games=detail_games)
                 result["report"]["matchup_detail"] = {
                     "requested_games": comparison["requested_games"],
                     "own_species": [s["species"] for s in team],
