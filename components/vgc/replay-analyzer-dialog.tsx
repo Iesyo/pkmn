@@ -40,17 +40,8 @@ export function formatVisibleTeamPaste(sets:VisibleSet[]){
     ...(set.moves??[]).filter(move=>move?.trim()).map(move=>"- "+move.trim()),
   ].join("\n")).join("\n\n");
 }
-function RivalPaste({r,side}:{r:Report;side:Side}){
-  const [copyState,setCopyState]=useState<"idle"|"copied"|"manual">("idle");
-  const sets=(r.visible_sets?.[side]??[]).filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim());
-  const paste=formatVisibleTeamPaste(sets);
-  const source=sets.some(set=>set.source==="paste")?"Paste aportado · datos visibles":"Hoja abierta de Showdown";
-  const missingNature=sets.some(set=>!set.nature);
-  return <section className="border-t border-white/10 py-2 text-xs" aria-label="Paste del equipo rival">
-    <h3 className="font-medium text-slate-200">Paste del equipo rival {paste&&<span className="ml-1 font-normal text-slate-400">· {sets.length}/6</span>}</h3>
-    <div className="mt-2 space-y-2">
-      {paste?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-400">{source} · {r.replay.players[side]}</span><Button type="button" size="sm" variant="outline" className="h-7" onClick={async()=>{try{await navigator.clipboard.writeText(paste);setCopyState("copied");}catch{setCopyState("manual");}}}>{copyState==="copied"?"Copiado":"Copiar paste"}</Button></div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,100px),1fr))] gap-1.5" aria-label="Sets declarados del rival">
+export function DeclaredRivalSetsGrid({sets,threeColumns=false}:{sets:VisibleSet[];threeColumns?:boolean}){
+  return <div className={threeColumns?"grid grid-cols-2 gap-1.5 sm:grid-cols-3":"grid grid-cols-[repeat(auto-fit,minmax(min(100%,100px),1fr))] gap-1.5"} aria-label="Sets declarados del rival">
         {sets.map((set,i)=>{
           return <article key={set.species+":"+i} className="min-w-0 overflow-hidden rounded border border-slate-600/45 bg-[#19272f] p-1.5 text-[10px] leading-[1.35]">
             <div className="flex flex-col items-center gap-0.5 pb-1 text-center">
@@ -68,7 +59,19 @@ function RivalPaste({r,side}:{r:Report;side:Side}){
             </div>
           </article>;
         })}
-      </div>
+      </div>;
+}
+function RivalPaste({r,side}:{r:Report;side:Side}){
+  const [copyState,setCopyState]=useState<"idle"|"copied"|"manual">("idle");
+  const sets=(r.visible_sets?.[side]??[]).filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim());
+  const paste=formatVisibleTeamPaste(sets);
+  const source=sets.some(set=>set.source==="paste")?"Paste aportado · datos visibles":"Hoja abierta de Showdown";
+  const missingNature=sets.some(set=>!set.nature);
+  return <section className="border-t border-white/10 py-2 text-xs" aria-label="Paste del equipo rival">
+    <h3 className="font-medium text-slate-200">Paste del equipo rival {paste&&<span className="ml-1 font-normal text-slate-400">· {sets.length}/6</span>}</h3>
+    <div className="mt-2 space-y-2">
+      {paste?<><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-400">{source} · {r.replay.players[side]}</span><Button type="button" size="sm" variant="outline" className="h-7" onClick={async()=>{try{await navigator.clipboard.writeText(paste);setCopyState("copied");}catch{setCopyState("manual");}}}>{copyState==="copied"?"Copiado":"Copiar paste"}</Button></div>
+      <DeclaredRivalSetsGrid sets={sets}/>
       {missingNature&&<p className="text-[10px] text-amber-200/90">{r.nature_evidence_version!==2?"Reporte anterior: abre Configuración del análisis y pulsa Analizar partida para recuperar las naturalezas.":"Naturaleza —: no consta una naturaleza explícita y no ambigua en los datos disponibles."}</p>}
       <p className="text-[10px] text-slate-400">Solo datos declarados; el paste no incluye SP ni valores no conservados.</p>
       {copyState==="manual"&&<><p role="status" className="text-slate-400">Selecciona el texto y cópialo manualmente.</p><Textarea readOnly value={paste} aria-label="Paste visible del rival" spellCheck={false} onFocus={e=>e.currentTarget.select()} className="h-32 resize-y border-white/10 bg-slate-950 font-mono text-[11px] leading-relaxed"/></>}</>:<p className="text-slate-400">No hay hoja abierta ni paste aportado para este equipo en el análisis. No se muestran sets inferidos.</p>}
