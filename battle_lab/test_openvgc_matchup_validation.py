@@ -1,7 +1,21 @@
 import unittest
-from openvgc_matchup_validation import observed_matrix, pick_key, recommended_plan
+from openvgc_matchup_validation import matrix_sample_budget, observed_matrix, pick_key, recommended_plan
 
 class MatchupValidationTests(unittest.TestCase):
+    def test_budget_counts_actual_matrix_samples_even_if_cached_or_refined(self):
+        matrix={"matrix":[[.5]*10 for _ in range(10)],"counts":[[16]*10 for _ in range(10)],
+                "cached_samples":1600,"simulated_samples":0}
+        self.assertEqual(matrix_sample_budget(matrix),1600)
+        for i in range(35):
+            row,col=divmod(i,10)
+            matrix["counts"][row][col]=64
+        self.assertEqual(matrix_sample_budget(matrix),3280)
+        matrix["matrix"][0][0]=None
+        self.assertEqual(matrix_sample_budget(matrix),3216)
+        matrix["counts"].pop()
+        with self.assertRaises(ValueError):
+            matrix_sample_budget(matrix)
+
     def test_matrix_ranking_uses_normalized_rival_weights_and_excludes_partial(self):
         rows=[{"bring":[0,1,2,3]},{"bring":[2,3,0,1]},{"bring":[1,2,3,4]}]
         matrix={"rows":rows,"columns":[{"probability":.6},{"probability":.2}],
@@ -42,7 +56,7 @@ class MatchupValidationTests(unittest.TestCase):
         mine=[{"species":x} for x in ["F","E","D","C","B","A"]]
         foe=[{"species":"R"+str(i)} for i in range(6)]
         matrix={"rows":[{"bring":[0,1,2,3],"lead":["A","B"],"back":["C","D"]}],
-                "columns":[{"probability":1.0}],"matrix":[[.7]]}
+                "columns":[{"probability":1.0}],"matrix":[[.7]],"counts":[[1600]]}
         calls=[]
         sheets=contextvars.ContextVar("test_sheets",default=False)
         class Stats:
@@ -57,8 +71,8 @@ class MatchupValidationTests(unittest.TestCase):
         def draw(agent,x,gen):
             # Distinct side-zero and side-one selections.
             return np.tile([[0,1,2,3],[1,2,3,4]],(len(x)//2,1)),None,None
-        def play(policy,teams,cells,n,dev,seed,fmt,watch,progress):
-            assert dev=="cpu"
+        def play(policy,teams,cells,n,dev,seed,fmt,watch,progress,batch):
+            assert dev=="cpu" and batch==128
             side=watch.mine_side
             assert sheets.get()
             calls.append((side,seed,cells))
@@ -82,13 +96,18 @@ class MatchupValidationTests(unittest.TestCase):
             "vgc_trainer.batch":SimpleNamespace(preview_inputs=lambda e,p:np.zeros((len(p),2,12,1))),
             "vgc_trainer.env":SimpleNamespace(VecEnv=lambda *a,**kw:object(),SHEETS_OPEN=sheets),
         }
+        ticks=[]
         with patch.dict(sys.modules,mods):
-            result=validate_plan(mine,foe,matrix,"fake","cpu","fmt",lambda *a:None,games=8)
+            result=validate_plan(mine,foe,matrix,"fake","cpu","fmt",lambda *a:ticks.append(a))
+        self.assertEqual(result["requested_games"],1600)
+        self.assertEqual(result["baseline"]["games"],1600)
+        self.assertEqual(result["optimized"]["games"],1600)
+        self.assertEqual(ticks[-1][1:],(3200,3200))
         self.assertEqual(result["baseline"]["score"],0.0)
         self.assertEqual(result["optimized"]["score"],1.0)
         self.assertEqual(result["delta"],1.0)
         self.assertEqual(result["optimized"]["my_bring"],{"lead":["B","A"],"back":["D","C"]})
-        self.assertEqual(result["observed_matrix"]["games"],8)
+        self.assertEqual(result["observed_matrix"]["games"],1600)
         for free,forced in zip(calls[:2],calls[2:]):
             side,seed,cells=free
             self.assertEqual((side,seed),forced[:2])
