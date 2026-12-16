@@ -52,12 +52,13 @@ class MatchupValidationTests(unittest.TestCase):
             def report(self,opp):
                 return {"games":self.games,"score":round(self.points/self.games,3)}
         class Gen:
-            def __init__(self,device): pass
+            def __init__(self,device): assert device=="cpu"
             def manual_seed(self,seed): pass
         def draw(agent,x,gen):
             # Distinct side-zero and side-one selections.
             return np.tile([[0,1,2,3],[1,2,3,4]],(len(x)//2,1)),None,None
         def play(policy,teams,cells,n,dev,seed,fmt,watch,progress):
+            assert dev=="cpu"
             side=watch.mine_side
             assert sheets.get()
             calls.append((side,seed,cells))
@@ -69,9 +70,12 @@ class MatchupValidationTests(unittest.TestCase):
             watch.points+=len(cells)*own_points
             progress(len(cells),len(cells))
             return points,np.ones(len(cells),dtype=int)
+        def to_device(a,dev):
+            assert dev=="cpu"
+            return a
         mods={
-            "torch":SimpleNamespace(Generator=Gen,from_numpy=lambda a:SimpleNamespace(to=lambda dev:a)),
-            "vgc_suite.core.bring":SimpleNamespace(pilot_agent=lambda *a:SimpleNamespace(dev="cpu",policy="fake"),draw=draw,picker_of=lambda a:"value"),
+            "torch":SimpleNamespace(Generator=Gen,from_numpy=lambda a:SimpleNamespace(to=lambda dev:to_device(a,dev))),
+            "vgc_suite.core.bring":SimpleNamespace(pilot_agent=lambda *a:SimpleNamespace(policy="fake"),draw=draw,picker_of=lambda a:"value"),
             "vgc_suite.core.selfplay":SimpleNamespace(play_fixed=play),
             "vgc_suite.core.matchup_stats":SimpleNamespace(MatchupStats=Stats),
             "vgc_suite.core.validator":SimpleNamespace(_ci=lambda p,n:[p,p]),
