@@ -7,8 +7,27 @@ these statistics.
 """
 import math
 
-VALIDATION_GAMES = 256
 VALIDATION_SEED = 48132
+VALIDATION_BATCH = 128
+
+
+def matrix_sample_budget(matrix):
+    """Count usable completed discovery samples, including cached and refined cells."""
+    values, counts = matrix["matrix"], matrix["counts"]
+    if len(values) != len(counts) or any(len(row) != len(ns) for row, ns in zip(values, counts)):
+        raise ValueError("Dimensiones de muestras de matriz inválidas.")
+    games = 0
+    for row, ns in zip(values, counts):
+        for score, n in zip(row, ns):
+            if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+                raise ValueError("Conteo de muestras inválido.")
+            if score is not None and math.isfinite(score) and 0 <= score <= 1:
+                if n <= 0:
+                    raise ValueError("Cruce sin muestras válidas.")
+                games += n
+    if games < 8 or games % 2:
+        raise ValueError("La matriz no contiene un presupuesto par de muestras válido.")
+    return games
 
 
 def pick_key(bring):
@@ -62,7 +81,7 @@ def observed_matrix(records, mine, rival, limit=10):
 
 
 def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
-                  games=VALIDATION_GAMES, seed=VALIDATION_SEED):
+                  games=None, seed=VALIDATION_SEED):
     import numpy as np
     import torch
     from vgc_suite.core.bring import pilot_agent, draw, picker_of
@@ -72,6 +91,8 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
     from vgc_trainer.batch import preview_inputs
     from vgc_trainer.env import VecEnv, SHEETS_OPEN
 
+    if games is None:
+        games = matrix_sample_budget(matrix)
     if games < 8 or games % 2:
         raise ValueError("La validación requiere un número par de partidas.")
     row_index, predicted = recommended_plan(matrix)
@@ -142,7 +163,7 @@ def validate_plan(mine, rival, matrix, checkpoint, device, fmt, progress,
                     progress("Plan recomendado" if forced else "Selección libre",
                              offset+side*half+int(done),2*games)
                 points,played=play_fixed(agent.policy,teams,cells,1,device,
-                                         seed=battle_seed,fmt=fmt,watch=watch,progress=update)
+                                         seed=battle_seed,batch=VALIDATION_BATCH,fmt=fmt,watch=watch,progress=update)
                 for (a,b),w,n in zip(cells,points,played):
                     if int(n)!=1:
                         continue
