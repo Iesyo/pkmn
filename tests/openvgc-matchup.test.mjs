@@ -31,3 +31,16 @@ test("matchup keeps simulations scoped to both pastes and preserves completed ba
   assert.ok(war.includes('Análisis estructural complementario (heurístico, no win rate)'));
   assert.ok(war.includes("preparedRival={preparedRival}")&&spar.includes("launch(true,preparedRival)")&&spar.includes("if(!manual&&!prepared)"));
 });
+
+
+test("matchup has a unified dark report without reusing the audit matchup wrapper",()=>{
+  const view=read("components/vgc/openvgc-matchup.tsx"),panel=read("components/vgc/replay-analyzer-dialog.tsx"),audit=read("components/vgc/openvgc-audit-report.tsx");
+  const report=audit.slice(audit.indexOf("export function OpenVgcSingleMatchupReport("),audit.indexOf("export function OpenVgcAuditReport("));
+  assert.ok(view.includes("<RosterHeader roster={own}/>")&&view.includes("<RosterHeader roster={rival} rival/>"));
+  assert.ok(view.includes("<OpenVgcMatchupSummary detail={detail}/>")&&view.includes("<OpenVgcSingleMatchupReport detail={detail}/>"));
+  assert.ok(panel.includes('const surface=planning?"rounded-2xl border border-white/10 bg-slate-950/40')&&panel.includes('bg-[#e2e8e4]'));
+  assert.ok(report.includes('id:"mine",label:"Tu equipo"')&&report.includes('id:"theirs",label:"Equipo rival"')&&report.includes('id:"crosses",label:"Cruces frecuentes"'));
+  assert.ok(report.includes('mon={selected.mon}')&&!report.includes("<MatchupCard"));
+  assert.ok(audit.includes("planning && rival && mon.score_when_brought!=null ? 1-mon.score_when_brought"));
+  assert.ok(audit.includes("muestra independiente de la matriz"));
+});
