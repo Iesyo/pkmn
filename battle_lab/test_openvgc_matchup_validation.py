@@ -5,10 +5,10 @@ class MatchupValidationTests(unittest.TestCase):
     def test_matrix_ranking_uses_normalized_rival_weights_and_excludes_partial(self):
         rows=[{"bring":[0,1,2,3]},{"bring":[2,3,0,1]},{"bring":[1,2,3,4]}]
         matrix={"rows":rows,"columns":[{"probability":.6},{"probability":.2}],
-                "matrix":[[.75,.25],[.5,1.0],[1.0,None]]}
+                "matrix":[[.8,.25],[.5,1.0],[1.0,None]]}
         i,score=recommended_plan(matrix)
         self.assertEqual(i,0)
-        self.assertAlmostEqual(score,.625)
+        self.assertAlmostEqual(score,.6625)
         matrix["matrix"]=[[None,.25],[.5,None],[1.0,None]]
         with self.assertRaises(ValueError):
             recommended_plan(matrix)
