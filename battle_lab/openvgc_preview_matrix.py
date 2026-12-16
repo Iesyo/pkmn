@@ -102,14 +102,10 @@ def summarize_cells(points, played, rows, cols, games=GAMES):
 
 
 def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress, refine=False):
-    import numpy as np
-    from vgc_suite.core.preview_advisor import head_view, head_orders
-    from vgc_suite.core.brings import play_cells
     from vgc_suite.core.positions import with_spreads
     from vgc_suite.core.teams import validated_sets
     from vgc_trainer.search import guessed_spreads
     from vgc_trainer.showdown.live_search import spread_source
-    from vgc_trainer.env import SHEETS_OPEN
     from openvgc_replay import public_playback_log, public_sheet_natures
     import json
 
@@ -136,12 +132,32 @@ def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress, refine=Fals
         if len(team) != 6 or any(len(s.get("moves") or []) != 4 or not s.get("ability") for s in team):
             raise ValueError("El motor no devolvió seis sets completos.")
         teams.append(team)
+    return evaluate_preview_matrix(teams, evidence, fmt, agent, checkpoint, progress,
+                                   refine=refine, public_log=public_playback_log(raw))
+
+
+def evaluate_preview_matrix(teams, evidence, fmt, agent, checkpoint, progress,
+                            *, refine=False, public_log=None):
+    """Evaluate two validated teams, with optional replay evidence for observed picks.
+
+    Callers without a replay must provide complete validated teams in p1/p2
+    order and their set provenance. No selection is treated as observed.
+    The simulation and cache identity are identical to the replay path.
+    """
+    if len(teams) != 2 or any(len(team) != 6 or any(
+            len(s.get("moves") or []) != 4 or not s.get("ability") for s in team)
+            for team in teams):
+        raise ValueError("Se necesitan dos equipos de seis sets completos.")
+    if set(evidence) != {"p1", "p2"}:
+        raise ValueError("Falta la procedencia de los sets de ambos equipos.")
+    from vgc_suite.core.preview_advisor import head_view, head_orders
+    from vgc_suite.core.brings import play_cells
+    from vgc_trainer.env import SHEETS_OPEN
     from openvgc_preview_cache import CACHE_PATH, canonical_teams, file_digest, fingerprint
     from openvgc_preview_adaptive import run_adaptive, BASE_GAMES
     from pathlib import Path
     import vgc_engine
     from vgc_suite import __version__
-    public = public_playback_log(raw)
     teams, swapped = canonical_teams(teams)
     side_order = ("p2", "p1") if swapped else ("p1", "p2")
     root = Path(checkpoint).resolve().parent.parent
@@ -158,7 +174,8 @@ def analyze_opening(log, own, raw, fmt, agent, checkpoint, progress, refine=Fals
             mine, foe = teams[i], teams[1-i]
             probs = head_view(agent, mine, foe, fmt)
             seqs = head_orders(agent, mine, foe, fmt)
-            picks.append(candidate_options(mine, seqs, probs, actual_pick(public, side, mine)))
+            observed = actual_pick(public_log, side, mine) if public_log is not None else None
+            picks.append(candidate_options(mine, seqs, probs, observed))
         rows, cols = picks
         cells = [(r["bring"], c["bring"]) for r in rows for c in cols]
         def payload(points, played, stats, preliminary=False):
