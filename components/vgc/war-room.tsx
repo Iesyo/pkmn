@@ -12,6 +12,9 @@ import { OpenVgcSparring } from "@/components/vgc/openvgc-sparring";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "@/components/ui/combobox";
+import { MAX_VGCPASTES_POKEMON_FILTERS, normalizePokemonSearch } from "@/lib/vgcpastes-scouting";
+import { getVgcPastesScoutingSpeciesIdentity, normalizeVgcPastesScoutingSpeciesFilters } from "@/lib/vgcpastes-scouting-search";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CHAMPIONS_REGULATION } from "@/lib/champions-regulation.mjs";
@@ -150,20 +153,60 @@ function RivalPicker({
   selected,
   query,
   onQueryChange,
+  core,
+  onCoreChange,
   onSelect,
 }: {
   teams: WarRoomCorpusTeam[];
   selected: WarRoomCorpusTeam | null;
   query: string;
   onQueryChange: (value: string) => void;
+  core: string[];
+  onCoreChange: (value: string[]) => void;
   onSelect: (team: WarRoomCorpusTeam) => void;
 }) {
-  const normalized = query.trim().toLocaleLowerCase();
-  const visible = teams.filter((team) => !normalized || `${team.playerName} ${team.tournament} ${team.rank} ${team.pokemon.join(" ")}`.toLocaleLowerCase().includes(normalized)).slice(0, 12);
+  const pokemonAnchor = useComboboxAnchor();
+  const [limit, setLimit] = useState(12);
+  const pokemonIndex = useMemo(() => teams.map((team) => ({
+    team,
+    species: new Set(team.pokemon.map((name) => normalizePokemonSearch(getVgcPastesScoutingSpeciesIdentity(name)))),
+  })), [teams]);
+  const pokemonOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const team of teams) for (const name of team.pokemon) {
+      const species = getVgcPastesScoutingSpeciesIdentity(name);
+      const key = normalizePokemonSearch(species);
+      if (key && !options.has(key)) options.set(key, species);
+    }
+    return [...options.values()].sort((a, b) => a.localeCompare(b));
+  }, [teams]);
+  const matching = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase();
+    const coreKeys = normalizeVgcPastesScoutingSpeciesFilters(core).map(normalizePokemonSearch);
+    return pokemonIndex.filter(({ team, species }) =>
+      coreKeys.every((key) => species.has(key)) &&
+      (!normalized || `${team.playerName} ${team.tournament} ${team.rank} ${team.pokemon.join(" ")}`.toLocaleLowerCase().includes(normalized))
+    ).map(({ team }) => team);
+  }, [pokemonIndex, core, query]);
+  const visible = matching.slice(0, limit);
   return (
     <section className="rounded-[24px] border border-white/8 bg-slate-900/45 p-5">
       <div className="flex items-start gap-3"><div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-violet-300/15 bg-violet-300/7"><Search className="size-4 text-violet-300" /></div><div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-violet-300">Rival target</p><h2 className="mt-1 text-lg font-black text-white">Selecciona un equipo publicado</h2></div></div>
-      <Input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Jugador, evento o Pokémon…" className="mt-4 border-white/10 bg-slate-950/70" />
+      <div className="mt-4 grid min-w-0 gap-2">
+        <label className="text-[10px] font-black uppercase tracking-wide text-slate-500">Buscar core · hasta {MAX_VGCPASTES_POKEMON_FILTERS} Pokémon</label>
+        <Combobox items={pokemonOptions} multiple value={core} onValueChange={(value: string[]) => { onCoreChange(normalizeVgcPastesScoutingSpeciesFilters(value)); setLimit(12); }}>
+          <ComboboxValue>{(selectedValue: string[]) => <ComboboxChips ref={pokemonAnchor} className="min-h-10 border-white/10 bg-slate-950/70">
+            {selectedValue.map((species) => <ComboboxChip key={species} className="bg-cyan-300/10 text-cyan-100">{species}</ComboboxChip>)}
+            <ComboboxChipsInput aria-label="Buscar Pokémon rival" placeholder={selectedValue.length ? "Añadir otro Pokémon" : "Ej. Sneasler"} disabled={selectedValue.length >= MAX_VGCPASTES_POKEMON_FILTERS} />
+          </ComboboxChips>}</ComboboxValue>
+          <ComboboxContent anchor={pokemonAnchor} className="border-white/10 bg-slate-950">
+            <ComboboxEmpty>No encontramos ese Pokémon en este formato.</ComboboxEmpty>
+            <ComboboxList>{(species: string) => <ComboboxItem key={species} value={species} disabled={core.length >= MAX_VGCPASTES_POKEMON_FILTERS && !core.includes(species)}>{species}</ComboboxItem>}</ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      </div>
+      <Input type="search" value={query} onChange={(event) => { onQueryChange(event.target.value); setLimit(12); }} placeholder="Jugador, evento o Pokémon…" className="mt-2 border-white/10 bg-slate-950/70" />
+      <p className="mt-2 text-[10px] text-slate-500">{matching.length} equipos{core.length ? " · deben contener todos los Pokémon" : ""}</p>
       <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {visible.map((team) => (
           <button key={team.id} type="button" onClick={() => onSelect(team)} className={cn("w-full rounded-xl border px-3 py-2.5 text-left transition", selected?.id === team.id ? "border-violet-300/35 bg-violet-300/9" : "border-white/7 bg-slate-950/45 hover:border-violet-300/20 hover:bg-violet-300/[0.035]")}>
@@ -173,6 +216,7 @@ function RivalPicker({
           </button>
         ))}
         {!visible.length ? <p className="px-3 py-8 text-center text-xs text-slate-600">No hay equipos con esa búsqueda.</p> : null}
+        {visible.length < matching.length ? <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setLimit((value) => value + 12)}>Ver más ({matching.length - visible.length})</Button> : null}
       </div>
     </section>
   );
@@ -260,6 +304,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
   const [reloadKey, setReloadKey] = useState(0);
   const { epoch: dataEpoch } = useGlobalDataRefresh();
   const [rivalQuery, setRivalQuery] = useState("");
+  const [rivalCore, setRivalCore] = useState<string[]>([]);
   const [rivalId, setRivalId] = useState("");
   const [rivalState, setRivalState] = useState<RivalSetState>(EMPTY_RIVAL_STATE);
   const rivalRequest = useRef(0);
@@ -372,7 +417,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
       ) : null}
       {mode === "audit" && legality ? <LegalityView legality={legality} /> : null}
 
-      {resources && workingTeam && mode === "matchup" ? <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} onSelect={(team) => void selectRival(team)} /><MatchupView result={matchup} rivalState={rivalState} /></div> : null}
+      {resources && workingTeam && mode === "matchup" ? <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]"><RivalPicker teams={resources.corpus.teams} selected={selectedRival} query={rivalQuery} onQueryChange={setRivalQuery} core={rivalCore} onCoreChange={setRivalCore} onSelect={(team) => void selectRival(team)} /><MatchupView result={matchup} rivalState={rivalState} /></div> : null}
 
       {workingTeam && season?.battleFormat === "gen9championsvgc2026regmd" ? <div hidden={mode !== "sparring"}><OpenVgcSparring team={workingTeam} group={groups.find(g=>g.versions.some(v=>v.id===workingTeam.id))??groups.find(g=>g.id===workingTeam.teamId)} snapshot={resources?.snapshot??null} corpusTeams={resources?.corpus.teams ?? []} /></div> : null}
       {legacyReady && resources && workingTeam && mode === "sparring" ? <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-xs text-slate-400">Sparring clásico (Showdown)</summary><WarRoomSparring team={workingTeam} corpusTeams={resources.corpus.teams} /></details> : null}
