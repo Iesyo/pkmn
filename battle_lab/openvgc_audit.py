@@ -120,6 +120,11 @@ def worker(root, folder):
         os.chdir(root)
         sys.path[:0] = [str(root / "trainer"), str(root / "suite")]
         os.environ.pop("OPENVGC_STANDIN_REGULATION", None)
+        if request.get("kind") == "matchup_replays":
+            trace_dir = root / "sparring-trace"
+            if not trace_dir.is_dir():
+                raise ValueError("Instala la traza nativa de Sparring antes de generar replays.")
+            sys.path.insert(0, str(trace_dir))
         from vgc_trainer.formats import CURRENT
         from vgc_trainer.amp import pick_device
         from vgc_suite import __version__
@@ -198,6 +203,28 @@ def worker(root, folder):
             return checked, inferred
 
         team, _ = validated(request["teamPaste"], exact=True)
+        if request.get("kind") == "matchup_replays":
+            from openvgc_matchup_demo import generate_demos
+            from openvgc_sparring_policy import FastPolicy
+            rival, inferred = validated(request["rivalPaste"])
+            if not hasattr(ve.BattlePool, "step_traced"):
+                raise ValueError("La traza nativa instalada no es compatible.")
+            bot = FastPolicy(seed=uuid.uuid4().int % (2**62),
+                             bring_mode=request["picker"])
+            actual_picker = "value" if bot.value_bring is not None else "head"
+            if actual_picker != request["picker"]:
+                raise ValueError("El selector Fast no coincide con el del matchup.")
+            def demo_progress(label, done, total):
+                progress("matchup_replays", "Generando replay · " + label, done, total)
+            report = generate_demos([team, rival], request["plan"], bot, demo_progress)
+            report.update(checkpoint=checkpoint.name, picker=actual_picker,
+                          format=FORMAT, version=VERSION, inferred_sets=inferred)
+            write_json(folder / "result.json", report)
+            attempts = sum(report["attempts"].values())
+            write_json(folder / "state.json", {"phase": "completed", "stage": "done",
+                       "message": "Replays de demostración terminados", "completed": attempts,
+                       "total": attempts, "elapsedSeconds": round(time.monotonic() - start, 1)})
+            return
         if request.get("kind") == "matchup":
             from vgc_suite.core.models import load_agent
             from openvgc_preview_matrix import evaluate_preview_matrix
@@ -329,6 +356,13 @@ def install_routes(app, service):
         previewRefine: bool = False
         jobId: str = Field(pattern=r"^[a-f0-9]{16}$")
 
+    class MatchupReplayRequest(BaseModel):
+        teamPaste: str = Field(min_length=1, max_length=16000)
+        rivalPaste: str = Field(min_length=1, max_length=16000)
+        plan: list[int] = Field(min_length=4, max_length=4)
+        picker: Literal["head", "value"]
+        jobId: str = Field(pattern=r"^[a-f0-9]{16}$")
+
     jobs = {}
     service.openvgc_active_job = None
 
@@ -455,6 +489,43 @@ def install_routes(app, service):
     async def matchup_cancel(job_id: str):
         if job_id not in jobs or jobs[job_id].get("kind") != "matchup":
             raise HTTPException(404, "Matchup no encontrado.")
+        return cancel_job(job_id)
+
+    @app.post("/openvgc-matchup-replays")
+    async def launch_matchup_replays(request: MatchupReplayRequest):
+        if __package__:
+            from .openvgc_matchup_demo import checked_plan
+        else:
+            from openvgc_matchup_demo import checked_plan
+        previous = jobs.get(request.jobId)
+        if previous is not None:
+            if previous.get("kind") != "matchup_replays" or previous.get("request") != request.model_dump():
+                raise HTTPException(409, "Identificador de replay ya utilizado.")
+            return snapshot(previous)
+        if openvgc_is_running(service) or service.active_session is not None or service.active_auto_lab is not None:
+            raise HTTPException(409, "Termina la simulación o Sparring activo primero.")
+        try:
+            root, python = installation()
+            six_blocks(request.teamPaste)
+            six_blocks(request.rivalPaste)
+            checked_plan(request.plan)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        data = {**request.model_dump(), "kind": "matchup_replays"}
+        result = spawn(root, python, data, "", "matchup_replays", job_id=request.jobId)
+        jobs[request.jobId]["request"] = request.model_dump()
+        return result
+
+    @app.get("/openvgc-matchup-replays/{job_id}")
+    async def matchup_replays_status(job_id: str):
+        if job_id not in jobs or jobs[job_id].get("kind") != "matchup_replays":
+            raise HTTPException(404, "Trabajo de replay no encontrado.")
+        return snapshot(jobs[job_id])
+
+    @app.post("/openvgc-matchup-replays/{job_id}/cancel")
+    async def matchup_replays_cancel(job_id: str):
+        if job_id not in jobs or jobs[job_id].get("kind") != "matchup_replays":
+            raise HTTPException(404, "Trabajo de replay no encontrado.")
         return cancel_job(job_id)
 
     def spawn(root, python, data, team_key, kind, job_id=None):
