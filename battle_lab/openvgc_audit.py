@@ -220,10 +220,13 @@ def worker(root, folder):
             report.update(checkpoint=checkpoint.name, picker=actual_picker,
                           format=FORMAT, version=VERSION, inferred_sets=inferred)
             write_json(folder / "result.json", report)
-            attempts = sum(report["attempts"].values())
+            count = len(report["records"])
+            target = report["target"]
             write_json(folder / "state.json", {"phase": "completed", "stage": "done",
-                       "message": "Replays de demostración terminados", "completed": attempts,
-                       "total": attempts, "elapsedSeconds": round(time.monotonic() - start, 1)})
+                       "message": "Replays de demostración terminados" if report["complete"] else
+                                  f"Se completaron {count}/{target} partidas dentro del límite de intentos.",
+                       "completed": count, "total": target,
+                       "elapsedSeconds": round(time.monotonic() - start, 1)})
             return
         if request.get("kind") == "matchup":
             from vgc_suite.core.models import load_agent
@@ -395,6 +398,11 @@ def install_routes(app, service):
         if state.get("phase") == "completed" and job.get("kind") != "sparring":
             try:
                 state["result"] = read_json(folder / "result.json")
+                # Do not launch the automatic replay job while the matchup worker
+                # is still releasing its engine/model resources.
+                if code is None and job.get("kind") in ("matchup", "matchup_replays"):
+                    state["phase"] = "running"
+                    state["stage"] = "finalizing"
             except (OSError, ValueError):
                 state = {"phase": "error", "message": "Resultado del motor ilegible."}
         return {"id": job["id"], **state}
