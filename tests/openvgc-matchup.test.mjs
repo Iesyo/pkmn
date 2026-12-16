@@ -62,13 +62,21 @@ test("matchup summary ranks evaluated full plans and renders only one matrix at 
   assert.ok(!report.includes("PlanValidationPanel")&&!report.includes("OpenVgcObservedMatchupMatrix"));
 });
 
-test("matchup replay demos only run on demand and share the native viewer",()=>{
+test("matchup replay demos start automatically, stay visible and share the native viewer",()=>{
   const worker=read("battle_lab/openvgc_audit.py"),demo=read("battle_lab/openvgc_matchup_demo.py"),view=read("components/vgc/openvgc-matchup.tsx"),spar=read("components/vgc/openvgc-sparring.tsx");
   assert.ok(worker.includes('@app.post("/openvgc-matchup-replays")')&&worker.includes('"kind": "matchup_replays"'));
   assert.ok(worker.includes('from openvgc_matchup_demo import generate_demos')&&worker.includes('trace_dir = root / "sparring-trace"'));
   assert.ok(demo.includes('session.advance_selfplay(policy')&&demo.includes('session.export_public_replay({})'));
   assert.ok(!demo.includes("HistoryStore")&&demo.includes('"source": "matchup_demo"'));
-  assert.ok(view.includes('onClick={()=>void generateReplays()}')&&view.includes('No son las partidas exactas de la confirmación'));
+  assert.ok(view.includes('autoStarted.current.has(sourceId)')&&view.includes('void generateReplays();'));
+  assert.ok(view.includes('autoStarted.current.add(sourceId)')&&view.includes('phase:"error",message'));
+  assert.ok(view.includes('demostraciones independientes')&&!view.includes('Generar ejemplos'));
+  assert.ok(view.indexOf('aria-label="Repeticiones del bot"')<view.indexOf('<RivalPastePanel key={rivalPaste}'));
+  assert.ok(view.indexOf('aria-label="Repeticiones del bot"')<view.indexOf('<Dialog open={demoOpen'));
+  assert.ok(view.includes('record.selection.own.map')&&view.includes('setDemoSelected(record.id);setDemoOpen(true)'));
+  assert.ok(demo.includes('GAMES_PER_METHOD = 5')&&demo.includes('records.append(record)')&&!demo.includes('found.setdefault'));
+  assert.ok(worker.includes('count = len(report["records"])')&&worker.includes('target = report["target"]'));
+  assert.ok(worker.includes('code is None and job.get("kind") in ("matchup", "matchup_replays")'));
   assert.ok(view.includes('<NativeSparringAnalyzer key={selectedReplay.id} record={selectedReplay}/>')&&spar.includes('const demo=record.source==="matchup_demo"'));
   assert.ok(view.includes("demo?.sourceId===display?.id")&&view.includes("demoRunning||lock.current"));
 });
