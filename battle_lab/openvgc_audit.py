@@ -213,9 +213,39 @@ def worker(root, folder):
             result = {"engine": "openVGCengine", "version": VERSION,
                       "format": FORMAT, "checkpoint": checkpoint.name, "device": str(device),
                       "mode": "fast", "report": {"format": FORMAT, "preview_matrix": matrix}}
+            # Checkpoint the completed matrix before the independent telemetry run.
+            # The two samples have different selection distributions; never pool them.
             write_json(folder / "result.json", result)
+            if not request["previewRefine"]:
+                detail_games = 256
+                detail_started = time.monotonic()
+                def detail_progress(msg, done=None, total=None, phase=None):
+                    n = int(done or 0)
+                    elapsed = time.monotonic() - detail_started
+                    eta = (" · ~%ds restantes" % max(0, elapsed * (detail_games - n) / n)) if n > 0 else ""
+                    progress("matchup_detail", "Analizando rendimiento · " + str(msg) + eta,
+                             n, detail_games, partial=matrix)
+                try:
+                    detail_progress("Preparando partidas")
+                    telemetry = run_validation(
+                        team, [("rival", rival)], checkpoint, games=detail_games,
+                        seed=48132, dev=device, weights=[1.0], field_name="Matchup",
+                        fmt=FORMAT, search_games=0, progress=detail_progress,
+                    )
+                    opponents = telemetry.get("opponents", [])
+                    if len(opponents) != 1 or not telemetry.get("games") or not opponents[0].get("detail") or not math.isfinite(opponents[0]["score"]):
+                        raise ValueError("OpenVGC no devolvió telemetría válida para este rival.")
+                    result["report"]["matchup_detail"] = {
+                        "requested_games": detail_games,
+                        "own_species": telemetry["team"]["species"],
+                        "opponent": opponents[0],
+                        "method": "fast_free_selection",
+                    }
+                except Exception as error:
+                    result["report"]["matchup_detail_error"] = str(error)[:500]
+                write_json(folder / "result.json", result)
             write_json(folder / "state.json", {"phase": "completed", "stage": "done",
-                       "message": "Matriz terminada", "completed": finished, "total": finished,
+                       "message": "Análisis terminado", "completed": finished, "total": finished,
                        "elapsedSeconds": round(time.monotonic() - start, 1)})
             return
         field, rejected, accepted = [], [], []
@@ -324,6 +354,15 @@ def install_routes(app, service):
         if code is not None:
             if job.get("cancelled"):
                 state = {"phase": "cancelled", "message": "Simulación cancelada."}
+                if job.get("kind") == "matchup":
+                    try:
+                        saved = read_json(folder / "result.json")
+                        if saved.get("report", {}).get("preview_matrix"):
+                            saved["report"].setdefault("matchup_detail_error", "Análisis detallado cancelado; se conserva la matriz.")
+                            write_json(folder / "result.json", saved)
+                            state = {"phase": "completed", "message": "Matriz conservada"}
+                    except (OSError, ValueError):
+                        pass
             elif state.get("phase") in ACTIVE or (code and state.get("phase") != "error"):
                 state = {"phase": "error", "message": "El proceso terminó sin resultado (código %s)." % code}
         if state.get("phase") == "completed" and job.get("kind") != "sparring":
