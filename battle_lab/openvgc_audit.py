@@ -358,9 +358,9 @@ def install_routes(app, service):
                     try:
                         saved = read_json(folder / "result.json")
                         if saved.get("report", {}).get("preview_matrix"):
-                            saved["report"].setdefault("matchup_detail_error", "Análisis detallado cancelado; se conserva la matriz.")
-                            write_json(folder / "result.json", saved)
-                            state = {"phase": "completed", "message": "Matriz conservada"}
+                            if not saved["report"].get("matchup_detail"):
+                                saved["report"].setdefault("matchup_detail_error", "Análisis detallado cancelado; se conserva la matriz.")
+                            return {"id": job["id"], "phase": "completed", "message": "Matriz conservada", "result": saved}
                     except (OSError, ValueError):
                         pass
             elif state.get("phase") in ACTIVE or (code and state.get("phase") != "error"):
