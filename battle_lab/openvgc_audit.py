@@ -225,7 +225,7 @@ def worker(root, folder):
                          done, total, partial=matrix)
             try:
                 detail_games = matrix_sample_budget(matrix)
-                detail_progress(f"Preparando {detail_games} partidas por método", 0, 2*detail_games)
+                detail_progress(f"Preparando descubrimiento y confirmación de {detail_games} partidas por método", 0, 3*detail_games+5*min(detail_games,512))
                 comparison = validate_plan(team, rival, matrix, checkpoint, device, FORMAT, detail_progress, games=detail_games)
                 result["report"]["matchup_detail"] = {
                     "requested_games": comparison["requested_games"],
