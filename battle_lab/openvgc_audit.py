@@ -216,34 +216,26 @@ def worker(root, folder):
             # Checkpoint the completed matrix before the independent telemetry run.
             # The two samples have different selection distributions; never pool them.
             write_json(folder / "result.json", result)
-            if not request["previewRefine"]:
-                detail_games = 256
-                detail_started = time.monotonic()
-                def detail_progress(msg, done=None, total=None, phase=None):
-                    n = int(done or 0)
-                    elapsed = time.monotonic() - detail_started
-                    eta = (" · ~%ds restantes" % max(0, elapsed * (detail_games - n) / n)) if n > 0 else ""
-                    progress("matchup_detail", "Analizando rendimiento · " + str(msg) + eta,
-                             n, detail_games, partial=matrix)
-                try:
-                    detail_progress("Preparando partidas")
-                    telemetry = run_validation(
-                        team, [("rival", rival)], checkpoint, games=detail_games,
-                        seed=48132, dev=device, weights=[1.0], field_name="Matchup",
-                        fmt=FORMAT, search_games=0, progress=detail_progress,
-                    )
-                    opponents = telemetry.get("opponents", [])
-                    if len(opponents) != 1 or not telemetry.get("games") or not opponents[0].get("detail") or not math.isfinite(opponents[0]["score"]):
-                        raise ValueError("OpenVGC no devolvió telemetría válida para este rival.")
-                    result["report"]["matchup_detail"] = {
-                        "requested_games": detail_games,
-                        "own_species": telemetry["team"]["species"],
-                        "opponent": opponents[0],
-                        "method": "fast_free_selection",
-                    }
-                except Exception as error:
-                    result["report"]["matchup_detail_error"] = str(error)[:500]
-                write_json(folder / "result.json", result)
+            from openvgc_matchup_validation import validate_plan, VALIDATION_GAMES
+            detail_started = time.monotonic()
+            def detail_progress(msg, done=0, total=2*VALIDATION_GAMES):
+                elapsed = time.monotonic() - detail_started
+                eta = (" · ~%ds restantes" % max(0, elapsed * (total - done) / done)) if done > 0 else ""
+                progress("matchup_detail", "Validación · " + msg + eta,
+                         done, total, partial=matrix)
+            try:
+                detail_progress("Preparando comparación independiente")
+                comparison = validate_plan(team, rival, matrix, checkpoint, device, FORMAT, detail_progress)
+                result["report"]["matchup_detail"] = {
+                    "requested_games": comparison["requested_games"],
+                    "own_species": [s["species"] for s in team],
+                    "opponent": comparison["baseline"],
+                    "method": "fast_free_selection",
+                    "plan_validation": comparison,
+                }
+            except Exception as error:
+                result["report"]["matchup_detail_error"] = str(error)[:500]
+            write_json(folder / "result.json", result)
             write_json(folder / "state.json", {"phase": "completed", "stage": "done",
                        "message": "Análisis terminado", "completed": finished, "total": finished,
                        "elapsedSeconds": round(time.monotonic() - start, 1)})
