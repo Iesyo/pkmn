@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Flag, Undo2, Lightbulb, LayoutGrid, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { PositionEvaluationBar, ReplayTurnScene, ReplayTeamRail, buildReplayTurnControls, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { ReplayTurnScene, ReplayTeamRail, buildReplayTurnControls, type LiveBattleBoard, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { getSpriteUrl, getMoveData } from "@/lib/pokemon-data";
 import { availableActions, completePasses, legalJoint, targetCode } from "@/lib/openvgc-sparring-choices.mjs";
 import { chooseRotatingRival, cleanRotation, type Rotation } from "@/lib/openvgc-rival-rotation.mjs";
@@ -271,8 +271,8 @@ export function NativeSparringAnalyzer({record}:{record:NativeArchive|MatchupDem
     <div className="flex flex-wrap items-center justify-between gap-2"><div><strong>{resultLabel(record.result)} · {record.rival_label}</strong><p className="text-xs text-slate-400">{demo?`Demostración independiente · ${record.method==="free"?"Selección libre":record.method==="manual"?"Plan manual":"Plan evaluado"} · ${record.checkpoint}`:<>{record.team_name} · {record.is_draft?"Borrador de v":"v"}{record.team_version_label}</>} · {record.turns} turnos{record.assisted?" · Asistida":""}</p></div><Button variant="outline" size="sm" onClick={download}>Exportar replay JSON</Button></div>
     <div className="grid gap-3 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)]">
       <div className="space-y-2">
-        <div className="flex items-stretch gap-2">{!demo&&<PositionEvaluationBar score={shown} label="Índice Fast registrado"/>}<div className="min-w-0 flex-1"><ReplayTurnScene log="" turn={turn} side="p1" players={{p1:ownLabel,p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
-          liveTeams={{own:<TeamRail label={ownLabel} sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/></div></div>
+        <ReplayTurnScene evaluation={demo?undefined:{score:shown,label:"Índice Fast registrado"}} log="" turn={turn} side="p1" players={{p1:ownLabel,p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
+          liveTeams={{own:<TeamRail label={ownLabel} sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/>
       </div>
       <div className="flex h-[clamp(430px,72vh,760px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
         <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · Turno {turn}</h3>{!demo&&<p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>}{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}{!demo&&<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p>}</div>
@@ -527,14 +527,9 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams,preparedRival}:
     </div>}
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
-        <div className="flex items-stretch gap-2">
-          <PositionEvaluationBar score={evaluation?.score} label={evaluation?.source==="result"?"Resultado final":animating?"Resolviendo turno":"Evaluación Fast (índice del modelo, no probabilidad calibrada)"}/>
-          <div className="min-w-0 flex-1">
-        <ReplayTurnScene log="" turn={shownTurn} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
+        <ReplayTurnScene evaluation={{score:evaluation?.score,label:evaluation?.source==="result"?"Resultado final":animating?"Resolviendo turno":"Evaluación Fast (índice del modelo, no probabilidad calibrada)"}} log="" turn={shownTurn} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
           liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} seen={display.ownHp} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>}}
           live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
-          </div>
-        </div>
         {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
         <div className="min-h-[190px] space-y-2 p-2">
         {battle.pending!=="over"&&battle.human_to_move&&<section className="space-y-2">

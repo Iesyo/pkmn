@@ -2,7 +2,7 @@
 
 import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { useEffect, useState } from "react";
-import { PositionEvaluationBar, ReplayTurnScene, ReplaySprite, buildReplayTurnControls, type VisibleSet } from "@/components/vgc/replay-turn-scene";
+import { ReplayFieldRow, replayFieldFooterInset, ReplayTurnScene, ReplaySprite, buildReplayTurnControls, type VisibleSet, type ReplayFieldEvaluation } from "@/components/vgc/replay-turn-scene";
 import { Brain, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -297,6 +297,7 @@ function ReplayReport({job,ownSide,matchId}:{job:Job;ownSide:Side|null;matchId:s
   </section>:undefined;
   const events=r.narration?.turns.find(t=>t.turn===turn)?.events??[];
   const turnControls=buildReplayTurnControls(available,turn,chooseTurn);
+  const fieldEvaluation:ReplayFieldEvaluation|undefined=position!=null&&Number.isFinite(position)?{score:position,hideOnSmall:true,label:opening?"Valor estimado al inicio del turno 1; no evaluación de selección":"Valor estimado al inicio; rival = complemento"}:undefined;
   const perspectiveControls=<div className="flex flex-wrap items-center justify-end gap-2"><div className="flex flex-wrap gap-1">{(["p1","p2"] as Side[]).filter(s=>r.turns.some(t=>t.side===s)).map(s=><Button key={s} size="sm" variant={side===s?"default":"outline"} onClick={()=>chooseSide(s)}>{r.replay.players[s]}</Button>)}<Button size="sm" variant={practice?"default":"outline"} onClick={()=>{setAutoPlayTurn(null);setPractice(v=>!v);setRevealed(false);}}>Practicar</Button></div></div>;
   const resultLabel=(s:Side)=>r.narration?.result===r.replay.players[s]?"WIN":r.narration?.result===r.replay.players[s==="p1"?"p2":"p1"]?"LOSS":"";
   return <div className="space-y-2">
@@ -307,10 +308,7 @@ function ReplayReport({job,ownSide,matchId}:{job:Job;ownSide:Side|null;matchId:s
     <div className={"grid gap-3 xl:grid-cols-[minmax(0,2.65fr)_minmax(280px,1fr)] "+(opening?"items-stretch":"items-start")}>
       <main className="min-w-0 space-y-2">
         {!opening&&perspectiveControls}
-        <div className="flex gap-2">
-          {position!=null&&Number.isFinite(position)&&<PositionEvaluationBar score={position} className={opening?"hidden sm:block":"mb-12 hidden sm:block"} label={opening?"Valor estimado al inicio del turno 1; no evaluación de selección":"Valor estimado al inicio; rival = complemento"}/>}
-          <div className="min-w-0 flex-1">{opening?<div><ReplayOpeningPreview r={r} side={side} practice={practice} canStart={available.length>1} onStart={()=>chooseTurn(available[1])}/></div>:r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species} decisionOverlay={decisionOverlay}/>:<div><Battlefield r={r} t={focus} side={side}/>{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div>}</div>
-        </div>
+        {opening?<ReplayFieldRow evaluation={fieldEvaluation}><ReplayOpeningPreview r={r} side={side} practice={practice} canStart={available.length>1} onStart={()=>chooseTurn(available[1])}/></ReplayFieldRow>:r.playback_log?<ReplayTurnScene key={turn+":"+side} log={r.playback_log} turn={turn} side={side} players={r.replay.players} visibleSets={r.visible_sets} allowPlayback={!hidden} autoPlay={!practice&&autoPlayTurn===turn} turnControls={turnControls} rosterSpecies={r.species} decisionOverlay={decisionOverlay} evaluation={fieldEvaluation}/>:<div><ReplayFieldRow evaluation={fieldEvaluation}><Battlefield r={r} t={focus} side={side}/></ReplayFieldRow><div className={replayFieldFooterInset(fieldEvaluation)}>{decisionOverlay&&<div className="mt-2">{decisionOverlay}</div>}<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div><p className="text-xs text-slate-400">Repite el análisis para activar la reproducción.</p></div></div>}
         {!opening&&hidden?<div className="flex justify-between rounded border border-white/10 p-3 text-sm"><span>¿Qué jugarías?</span><Button onClick={()=>setRevealed(true)}>Revelar</Button></div>:null}
 
       </main>
@@ -324,7 +322,7 @@ function ReplayReport({job,ownSide,matchId}:{job:Job;ownSide:Side|null;matchId:s
         </>}
       </aside>
     </div>
-    {opening&&<div className="grid gap-3 xl:grid-cols-[minmax(0,2.65fr)_minmax(280px,1fr)]"><div className={position!=null&&Number.isFinite(position)?"sm:pl-10":""}><div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div></div></div>}
+    {opening&&<div className="grid gap-3 xl:grid-cols-[minmax(0,2.65fr)_minmax(280px,1fr)]"><div className={replayFieldFooterInset(fieldEvaluation)}><div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div></div></div>}
     <details className="border-t border-white/10 pt-2 text-xs text-slate-400"><summary className="cursor-pointer">Datos del análisis</summary><div className="mt-2 grid gap-2 md:grid-cols-2">{(["p1","p2"] as Side[]).map(s=><div key={s}>{r.replay.players[s]} · {evidence[r.set_evidence[s]]??"Sets desconocidos"}</div>)}</div><p>{r.format_name} · {result.checkpoint} · {result.device} · {result.mode} · {job.elapsedSeconds??"—"} s</p><p>Valores estimados, no resultados garantizados. Sets y acciones pueden ser inferidos.</p>{!opening&&!hidden&&<div className="mt-3 space-y-3 text-slate-100" aria-label="Análisis del turno seleccionado"><p className="text-xs text-slate-400">Turno {turn} · {r.replay.players[side]}</p>
           <div className="space-y-2"><strong className="text-sm">{r.replay.players[side]}</strong>
             {result.mode==="search"&&<div className="flex items-center justify-between gap-1 text-xs"><span className={"rounded px-1.5 py-1 "+g.cls}>{g.label}</span><span>{pp(search?.median_gap)}</span></div>}

@@ -76,6 +76,17 @@ export function PositionEvaluationBar({score,className="",label="Valor estimado 
     <span className={"absolute inset-x-0 bottom-2 text-center text-[10px] font-bold "+(value==null||value<=3?"text-white":"text-slate-900")}>{own==null?"—":own}</span>
   </div>;
 }
+export type ReplayFieldEvaluation={score:number|null|undefined;label?:string;hideOnSmall?:boolean};
+/** The evaluation bar stretches only against the actual field, never its footer. */
+export function ReplayFieldRow({evaluation,children}:{evaluation?:ReplayFieldEvaluation;children:ReactNode}){
+  return <div className="flex min-w-0 items-stretch gap-2" data-replay-field-row>
+    {evaluation&&<PositionEvaluationBar score={evaluation.score} label={evaluation.label} className={evaluation.hideOnSmall?"hidden sm:block":""}/>}
+    <div className="min-w-0 flex-1">{children}</div>
+  </div>;
+}
+export function replayFieldFooterInset(evaluation?:ReplayFieldEvaluation){
+  return evaluation?(evaluation.hideOnSmall?"sm:pl-10":"pl-10"):"";
+}
 export type LiveBattleBoard = {active:PlaybackBoard;conditions:string[];effects?:PlaybackEffect[];revision:number;motions?:Record<string,string>;actions?:Record<string,string>;outcomes?:Record<string,{text:string;tone:"damage"|"critical"|"heal"|"neutral"}[]>;shields?:string[];attack?:{actor:string;targets:string[];label:string};caption?:string;animationMs?:number;selectableSlots?:string[];onSelectSlot?:(slot:string)=>void};
 const effectLabels:Record<string,string>={sunnyday:"Sol",raindance:"Lluvia",sandstorm:"Arena",snow:"Nieve",hail:"Granizo",trickroom:"Trick Room",reflect:"Reflect",lightscreen:"Light Screen",auroraveil:"Aurora Veil",tailwind:"Tailwind",electricterrain:"Campo eléctrico",grassyterrain:"Campo de hierba",mistyterrain:"Campo de niebla",psychicterrain:"Campo psíquico",gravity:"Gravedad"};
 const replayEffectKey=replayEffectId;
@@ -184,7 +195,7 @@ export function buildReplayTurnControls(available:number[],turn:number,onSelect:
   };
 }
 type NativeReplayControls={index:number;count:number;playing:boolean;speed:number;jump:(index:number)=>void;toggle:()=>void;toggleSpeed:()=>void};
-export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies,autoPlay=false,nativePlayback,decisionOverlay}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>;autoPlay?:boolean;nativePlayback?:NativeReplayControls;decisionOverlay?:ReactNode}){
+export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets,live,liveTeams,turnControls,rosterSpecies,autoPlay=false,nativePlayback,decisionOverlay,evaluation}:{log:string;turn:number;side:Side;players:Record<Side,string>;allowPlayback:boolean;visibleSets?:Partial<Record<Side,VisibleSet[]>>;live?:LiveBattleBoard;liveTeams?:{own:ReactNode;rival:ReactNode};turnControls?:ReplayTurnControls;rosterSpecies?:Partial<Record<Side,string[]>>;autoPlay?:boolean;nativePlayback?:NativeReplayControls;decisionOverlay?:ReactNode;evaluation?:ReplayFieldEvaluation}){
   const data=useMemo(()=>buildReplayPlayback(log),[log]);
   const scene=useMemo(()=>live?{start:live.active,conditions:live.conditions,frames:[]}:data[turn],[live,data,turn]);
   const [step,setStep]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1);
@@ -209,7 +220,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
     const id=window.setTimeout(()=>setStep(s=>Math.min(count,s+1)),(step>0&&scene?.frames[step-1]?.kind==="move"?1150:750)/speed);
     return ()=>window.clearTimeout(id);
   },[allowPlayback,playing,step,count,speed,scene]);
-  if(!scene)return <div className="space-y-2"><div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div>{decisionOverlay}{turnControls&&<div className="flex flex-wrap items-center justify-center gap-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}</div>;
+  if(!scene)return <div className="space-y-2"><ReplayFieldRow evaluation={evaluation}><div className="rounded-xl border border-white/10 p-4 text-sm text-slate-400">No hay eventos visuales de este turno.</div></ReplayFieldRow><div className={"space-y-2 "+replayFieldFooterInset(evaluation)}>{decisionOverlay}{turnControls&&<div className="flex flex-wrap items-center justify-center gap-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}</div></div>;
   const index=allowPlayback?Math.min(step,count):0;
   const frame=index>0?scene.frames[index-1]:undefined;
   const active=frame?.active??scene.start;
@@ -253,6 +264,7 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
   const showPlayback=!live||!!nativePlayback;
   const playbackButtonClass="size-8 shrink-0 border-slate-500/20 bg-white/30 p-0 text-slate-700 hover:bg-white/90 hover:text-slate-900 disabled:opacity-30";
   return <div className="min-w-0 space-y-1">
+    <ReplayFieldRow evaluation={evaluation}>
     <div ref={fieldRef} className={"relative isolate h-[clamp(460px,60vh,650px)] w-full min-w-0 overflow-visible rounded-sm border border-[#c8d2c2] bg-[#e2e8e4] px-2 text-slate-800 "+(decisionOverlay?"flex flex-col pb-4 pt-2":"py-4")} style={{backgroundImage:"radial-gradient(#ffffffa0 1px, transparent 1px)",backgroundSize:"13px 13px",height:narrowDecisionHeader?"clamp(540px, calc(60vh + 80px), 730px)":undefined}}>
       <ReplayFieldEffects effects={replayEffects} conditions={conditions} previousEffects={live?priorLiveEffects:previous?.effects??data[turn]?.effects??[]} previousConditions={live?[]:previous?.conditions??scene.conditions} side={side} eventIndex={live?.revision??index}/>
       {decisionOverlay?<div className="relative z-10 min-w-0 shrink-0 space-y-1" aria-label="Cabecera del análisis">
@@ -287,7 +299,8 @@ export function ReplayTurnScene({log,turn,side,players,allowPlayback,visibleSets
       {live?.caption&&<div className={"absolute z-10 rounded-md px-3 py-2 text-sm font-semibold "+(nativePlayback?"left-1/2 top-10 max-w-[70%] -translate-x-1/2 truncate border border-slate-300 bg-white/95 text-slate-800":"inset-x-3 bottom-2 bg-slate-900/85 text-white")} title={live.caption}>{live.caption}</div>}
       {!decisionOverlay&&frame&&!frame.actor&&<div className={"absolute left-1/2 z-10 max-w-[42%] -translate-x-1/2 truncate rounded border border-slate-300 bg-white/95 px-2 py-1 text-center text-xs font-medium "+(live?"top-2":"top-10")} title={frame.text}>{frame.text}</div>}
     </div>
-    {replayTeams&&!inlineRoster&&<div className="grid grid-cols-2 gap-2">{replayTeams.own}{replayTeams.rival}</div>}
-    {showPlayback&&turnControls&&<div className="flex flex-wrap items-center justify-center gap-2 py-2" aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}
+    </ReplayFieldRow>
+    {replayTeams&&!inlineRoster&&<div className={"grid grid-cols-2 gap-2 "+replayFieldFooterInset(evaluation)}>{replayTeams.own}{replayTeams.rival}</div>}
+    {showPlayback&&turnControls&&<div className={"flex flex-wrap items-center justify-center gap-2 py-2 "+replayFieldFooterInset(evaluation)} aria-label="Controles de turno">{turnControls.previous}{turnControls.indicator}{turnControls.next}</div>}
   </div>;
 }
