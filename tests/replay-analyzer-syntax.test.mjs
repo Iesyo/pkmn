@@ -77,6 +77,8 @@ test("rival sheet remains visible and detailed review is below the battlefield",
  const code=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const cards=code.slice(code.indexOf("function RivalPaste("),code.indexOf("function SpriteStrip("));
  assert.ok(cards.includes('aria-label="Paste del equipo rival"')&&!cards.includes("<details"));
+ assert.ok(!cards.includes("<h3")&&!cards.includes("{sets.length}/6"));
+ assert.ok(cards.includes("{source} · {r.replay.players[side]}")&&cards.includes("Copiar paste")&&cards.includes("<DeclaredRivalSetsGrid sets={sets}/>"));
  assert.ok(code.includes('<HeldItemLabel item={set.item} />'));
  assert.ok(cards.includes('navigator.clipboard.writeText(paste)'));
  const sidebar=code.slice(code.indexOf("<aside"),code.indexOf("</aside>"));
