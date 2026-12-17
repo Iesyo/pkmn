@@ -557,10 +557,10 @@ export function VgcDashboard() {
 
         <TabsContent value="library" className="mt-0 outline-none">
           <div className="grid items-start gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
-            <aside className="rounded-[24px] border border-white/8 bg-slate-900/40 p-3 backdrop-blur-xl lg:sticky lg:top-24">
-              <div className="flex items-center justify-between gap-2 px-1 pb-3">
-                <div><h2 className="flex items-center gap-2 text-sm font-black text-white"><BookOpen className="size-4 text-cyan-300" />Teams</h2><p className="mt-1 text-[10px] text-slate-600">{storedGroups.length} equipos · versiones inmutables · {teamFolders.length} carpetas</p></div>
-                <div className="flex items-center gap-1.5"><ArchivedTeamsDialog teams={archivedTeams} onChanged={handleTeamArchiveChanged} /><CreateFolderDialog onCreated={handleFolderCreated} /><AddTeamDialog onCreated={handleTeamCreated} /></div>
+            <aside className="min-w-0 rounded-[24px] border border-white/8 bg-slate-900/40 p-3 backdrop-blur-xl lg:sticky lg:top-24">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-3">
+                <div className="min-w-0 flex-1 basis-36"><h2 className="flex items-center gap-2 text-sm font-black text-white"><BookOpen className="size-4 text-cyan-300" />Teams</h2><p className="mt-1 text-[10px] text-slate-600">{storedGroups.length} equipos · versiones inmutables · {teamFolders.length} carpetas</p></div>
+                <div className="ml-auto flex max-w-full flex-none flex-wrap items-center justify-end gap-1.5"><ArchivedTeamsDialog teams={archivedTeams} onChanged={handleTeamArchiveChanged} /><CreateFolderDialog onCreated={handleFolderCreated} /><AddTeamDialog onCreated={handleTeamCreated} /></div>
               </div>
               <ScrollArea className="h-[calc(100vh-250px)] min-h-80 pr-2">
                 <div className="space-y-2">
