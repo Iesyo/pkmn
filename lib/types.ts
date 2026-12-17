@@ -87,6 +87,9 @@ export interface MatchRecord {
   rating: number | null;
   notes: string;
   playedAt: string;
+  /** UTC time the replay/match was registered, not the battle date. */
+  savedAt?: string;
+  saveOrder?: number;
 }
 
 export type ScoutingAnalysisStatus = "queued" | "running" | "complete" | "error";
