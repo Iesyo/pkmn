@@ -273,7 +273,7 @@ function MatchupView({ result, rivalState }: { result: WarRoomMatchupResult | nu
   );
 }
 
-export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialTeam?: TeamVersion; onOpenBuilder: (version: TeamVersion) => void }) {
+export function WarRoom({ groups, initialTeam, activeVersion }: { groups: TeamGroup[]; initialTeam?: TeamVersion; activeVersion?: TeamVersion; onOpenBuilder: (version: TeamVersion) => void }) {
   const versions = useMemo(() => {
     const stored = groups.flatMap((group) => group.versions);
     return initialTeam && !stored.some((version) => version.id === initialTeam.id)
@@ -301,7 +301,8 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
   const [rivalState, setRivalState] = useState<RivalSetState>(EMPTY_RIVAL_STATE);
   const [preparedRival,setPreparedRival] = useState<{paste:string;label:string}|null>(null);
   const rivalRequest = useRef(0);
-  const selectedTeam = versions.find((version) => version.id === teamId) ?? versions[0] ?? null;
+  const explicitTeam = versions.find((version) => version.id === teamId);
+  const selectedTeam = explicitTeam ?? activeVersion ?? versions[0] ?? null;
   const workingTeam = selectedTeam;
   const workingTeamKey = useMemo(() => workingTeam ? pasteEvidenceTeamKey(workingTeam) : "", [workingTeam]);
   const selectedRival = resources?.corpus.teams.find((team) => team.id === rivalId) ?? null;
@@ -341,7 +342,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
   const canPractice = matchupReady && inspectBattleReadyPaste(rivalPaste).ready;
 
   function changeTeam(value: string) {
-    setTeamId(value);
+    setTeamId(value === "__active__" ? "" : value);
   }
 
   async function selectRival(team: WarRoomCorpusTeam) {
@@ -385,7 +386,7 @@ export function WarRoom({ groups, initialTeam }: { groups: TeamGroup[]; initialT
         <div className="p-5">
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
             <div className="max-w-3xl"><div className="flex flex-wrap items-center gap-2"><Swords className="size-5 text-rose-300" /><p className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-200">War Room</p><Badge variant="outline" className="border-cyan-300/15 bg-cyan-300/7 text-[9px] text-cyan-200">Champions {season?.regulation ?? "sin confirmar"}</Badge></div><h1 className="mt-2 text-2xl font-black tracking-tight text-white">Del dato a una decisión de torneo</h1><p className="mt-1 text-xs leading-5 text-slate-500">Audita, prepara y prueba el Team en combate. Cada conclusión declara si proviene del set exacto, del team preview o del corpus.</p></div>
-            <div className="min-w-0 xl:w-[420px]"><label className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Team y versión de trabajo</label><Select value={selectedTeam?.id ?? ""} onValueChange={changeTeam}><SelectTrigger className="mt-2 w-full border-white/10 bg-slate-950/70"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200">{versions.map((version) => { const storedGroup = groups.find((group) => group.versions.some((entry) => entry.id === version.id)); return <SelectItem key={version.id} value={version.id}>{storedGroup ? `${storedGroup.name} · v${formatVersion(version)}` : `${version.name} · borrador`}</SelectItem>; })}</SelectContent></Select></div>
+            <div className="min-w-0 xl:w-[420px]"><label className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Team y versión de trabajo</label><Select value={explicitTeam?.id ?? "__active__"} onValueChange={changeTeam}><SelectTrigger className="mt-2 w-full border-white/10 bg-slate-950/70"><SelectValue /></SelectTrigger><SelectContent className="border-white/10 bg-slate-950 text-slate-200"><SelectItem value="__active__">Equipo activo{activeVersion ? ` · ${activeVersion.name} v${formatVersion(activeVersion)}` : ""}</SelectItem>{versions.map((version) => { const storedGroup = groups.find((group) => group.versions.some((entry) => entry.id === version.id)); return <SelectItem key={version.id} value={version.id}>{storedGroup ? `${storedGroup.name} · v${formatVersion(version)}` : `${version.name} · borrador`}</SelectItem>; })}</SelectContent></Select></div>
           </div>
           <div className="mt-5 grid gap-2 border-t border-white/7 pt-5 md:grid-cols-2 xl:grid-cols-3">
             {MODES.map((entry) => {
