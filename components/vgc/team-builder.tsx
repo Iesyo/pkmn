@@ -46,6 +46,7 @@ const DamageCalculatorView = lazy(async () => {
 type BuilderProps = {
   groups: TeamGroup[];
   initialVersion?: TeamVersion;
+  activeVersion?: TeamVersion;
   initialImport?: TournamentTeamBuilderImport;
   onTeamCreated: (team: TeamGroup) => void;
   onVersionCreated: (version: TeamVersion) => void;
@@ -164,7 +165,7 @@ function PasteDialog({ mode, paste, downloadName = "", onImport }: { mode: "impo
   );
 }
 
-function MyTeamsDialog({ groups, onLoad }: { groups: TeamGroup[]; onLoad: (versionId: string) => void }) {
+function MyTeamsDialog({ groups, activeVersion, onLoad }: { groups: TeamGroup[]; activeVersion?: TeamVersion; onLoad: (versionId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [teamId, setTeamId] = useState("");
   const [versionId, setVersionId] = useState("");
@@ -176,8 +177,8 @@ function MyTeamsDialog({ groups, onLoad }: { groups: TeamGroup[]; onLoad: (versi
 
   function handleOpenChange(nextOpen: boolean) {
     if (nextOpen) {
-      const team = savedGroups.find((group) => group.id === teamId) ?? savedGroups[0];
-      const version = team?.versions.find((entry) => entry.id === versionId) ?? team?.versions[0];
+      const team = savedGroups.find((group) => group.id === activeVersion?.teamId) ?? savedGroups[0];
+      const version = team?.versions.find((entry) => entry.id === activeVersion?.id) ?? team?.versions[0];
       setTeamId(team?.id ?? "");
       setVersionId(version?.id ?? "");
     }
@@ -293,7 +294,7 @@ function isBuilderSessionDraft(value: unknown): value is BuilderSessionDraft {
       && (value.sharedRival.opponentSetSelectionId === null || typeof value.sharedRival.opponentSetSelectionId === "string")));
 }
 
-export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreated, onVersionCreated, onOpenWarRoom }: BuilderProps) {
+export function TeamBuilder({ groups, initialVersion, activeVersion, initialImport, onTeamCreated, onVersionCreated, onOpenWarRoom }: BuilderProps) {
   const [initialImportState] = useState(() => {
     if (!initialImport) return null;
     try {
@@ -567,7 +568,7 @@ export function TeamBuilder({ groups, initialVersion, initialImport, onTeamCreat
             <div className="grid gap-1.5"><Label htmlFor="builder-name" className="text-[10px] uppercase tracking-[0.14em] text-slate-500">Nombre del Team</Label><Input id="builder-name" value={teamName} onChange={(event) => setTeamName(event.target.value)} disabled={Boolean(sourceTeamId)} placeholder="Ej. Aurora Protocol" className="border-white/10 bg-black/20" /></div>
             <div className="grid gap-1.5"><Label className="text-[10px] uppercase tracking-[0.14em] text-slate-500">Formato</Label><Select value={format} onValueChange={changeFormat}><SelectTrigger className="w-full border-white/10 bg-black/20"><SelectValue /></SelectTrigger><SelectContent>{BATTLE_FORMATS.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.label}</SelectItem>)}</SelectContent></Select></div>
           </div>
-          <div className="flex flex-wrap gap-2"><MyTeamsDialog groups={groups} onLoad={loadVersion} /><PokemonLibraryDialog format={format} onLoad={loadPokemonFromLibrary} /><PasteDialog mode="import" paste="" onImport={importPaste} /><PasteDialog mode="export" paste={paste} downloadName={teamName} /><Button variant="outline" onClick={openWarRoom} className="gap-2 rounded-full border-violet-300/15 bg-violet-300/5 text-violet-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={resetBuilder} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-200"><Eraser className="size-4" />Nuevo</Button><Button onClick={saveTeam} disabled={saving || validationErrors.length > 0 || teamName.trim().length < 2 || teamName.trim().length > 80} className="gap-2 rounded-full bg-cyan-300 px-5 font-black text-slate-950 hover:bg-cyan-200">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}{sourceTeamId ? "Guardar versión" : "Guardar en Teams"}</Button></div>
+          <div className="flex flex-wrap gap-2"><MyTeamsDialog groups={groups} activeVersion={activeVersion} onLoad={loadVersion} /><PokemonLibraryDialog format={format} onLoad={loadPokemonFromLibrary} /><PasteDialog mode="import" paste="" onImport={importPaste} /><PasteDialog mode="export" paste={paste} downloadName={teamName} /><Button variant="outline" onClick={openWarRoom} className="gap-2 rounded-full border-violet-300/15 bg-violet-300/5 text-violet-100"><Swords className="size-4" />Enviar a War Room</Button><Button variant="outline" onClick={resetBuilder} className="gap-2 rounded-full border-rose-300/15 bg-rose-300/5 text-rose-200"><Eraser className="size-4" />Nuevo</Button><Button onClick={saveTeam} disabled={saving || validationErrors.length > 0 || teamName.trim().length < 2 || teamName.trim().length > 80} className="gap-2 rounded-full bg-cyan-300 px-5 font-black text-slate-950 hover:bg-cyan-200">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}{sourceTeamId ? "Guardar versión" : "Guardar en Teams"}</Button></div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-600">Mecánicas</span>{(["tera", "dynamax", "mega", "zmove"] as BattleMechanic[]).map((mechanic) => <label key={mechanic} className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px]", mechanics.includes(mechanic) ? "border-cyan-300/20 bg-cyan-300/8 text-cyan-100" : "border-white/7 bg-white/3 text-slate-600", format !== "custom" && "pointer-events-none opacity-75")}><Checkbox checked={mechanics.includes(mechanic)} disabled={format !== "custom"} onCheckedChange={(checked) => setMechanics((current) => checked ? [...new Set([...current, mechanic])] : current.filter((entry) => entry !== mechanic))} />{MECHANIC_LABELS[mechanic]}</label>)}<div className="ml-auto flex flex-wrap items-center gap-2"><div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-slate-950/60 p-0.5" role="group" aria-label="Modo de Team Builder"><button type="button" title="Editar" aria-label="Editar" aria-pressed={builderMode === "edit"} onClick={() => setBuilderMode("edit")} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "edit" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Pencil className="size-3.5" /></button><button type="button" title="Optimizar" aria-label="Optimizar" aria-pressed={builderMode === "optimize"} onClick={() => { setOptimizerStarted(true); setBuilderMode("optimize"); }} className={cn("flex size-6 items-center justify-center rounded-md transition focus-visible:outline focus-visible:outline-cyan-300", builderMode === "optimize" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-500 hover:text-slate-200")}><Sparkles className="size-3.5" /></button></div></div></div>
         {dex && validationErrors.length > 0 ? <details className="mt-2 rounded-xl border border-rose-300/20 bg-rose-300/5 px-3 py-2 text-xs text-rose-200"><summary className="cursor-pointer font-semibold">Equipo no válido · {validationErrors.length} {validationErrors.length === 1 ? "error" : "errores"}</summary><ul className="mt-2 max-h-52 list-disc space-y-1 overflow-auto pl-5">{validationErrors.map((issue, index) => <li key={index}>{issue}</li>)}</ul></details> : null}
