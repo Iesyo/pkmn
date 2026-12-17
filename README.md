@@ -90,8 +90,16 @@ npm test
 ```
 
 `npm run dev` prepara y actualiza automáticamente la base SQLite/D1 local
-antes de iniciar el sitio. Los datos de desarrollo permanecen en
-`.wrangler/state/` entre reinicios.
+antes de iniciar el sitio en modo estable de uso diario: sin HMR ni el canal
+WebSocket de recarga de Vite. La aplicación sigue usando el mismo puerto,
+servicio Python y datos en `.wrangler/state/` entre reinicios. Los refrescos
+de datos desde la interfaz no dependen de HMR.
+
+Para desarrollo con recarga automática, usa `npm run dev -- --hmr`
+(o `npm.cmd run dev -- --hmr` en Windows). Los argumentos adicionales de Vite
+se conservan. Después de cambiar código en modo estable, reinicia el launcher.
+El navegador aún puede descartar pestañas por su propio ahorro de memoria;
+si persiste una recarga, revisa `document.wasDiscarded` en la consola.
 
 En Windows PowerShell, si la política del sistema bloquea `npm.ps1`, usa los
 ejecutables `.cmd` sin modificar la política de seguridad:
