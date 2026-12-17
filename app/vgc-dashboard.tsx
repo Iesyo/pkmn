@@ -2,7 +2,7 @@
 
 import { loadGlobalShowdownSnapshot, refreshAllDataSources, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeftRight, BookOpen, Database, Flame, Hammer, Library, RefreshCw, ScanSearch, Swords } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, BookOpen, ChevronDown, Database, Flame, Hammer, History, Layers, Library, RefreshCw, ScanSearch, Swords } from "lucide-react";
 
 import { LibraryCard } from "@/components/vgc/library-card";
 import { ArchiveTeamDialog, ArchivedTeamsDialog, type ArchivedTeamSummary } from "@/components/vgc/team-archive-dialogs";
@@ -16,6 +16,7 @@ import { WarRoom } from "@/components/vgc/war-room";
 import { AddTeamDialog, NewVersionDialog, ShowdownNamesDialog } from "@/components/vgc/team-dialogs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -478,27 +479,58 @@ export function VgcDashboard() {
     globalRefresh.catalog.phase === "ready" ? "Showdown · " + basesDate : globalRefresh.catalog.phase === "error" ? "Showdown: " + globalRefresh.catalog.detail : "Cargando Pokédex",
   ].join(" · ");
 
+  const activeTeamLabel = activeVersion ? `${activeVersion.name} · v${formatVersion(activeVersion)}` : "Sin equipo";
+  const activeTeamFallback = activeTeamMode === "latest-replay" && activeTeam.source !== activeTeamMode && Boolean(activeVersion);
+  const activeTeamModeLabel = activeTeamMode === "latest-replay" ? "Último replay guardado" : "Última versión guardada";
+  const activeTeamDetail = `Equipo activo: ${activeTeamLabel} · ${activeTeamModeLabel}${activeTeamFallback ? " (sin replays: se usa última versión)" : ""}`;
+
   return (
     <Tabs value={activeView} onValueChange={changeActiveView} className="vgc-app min-h-screen">
       <header className="sticky top-0 z-40 border-b border-white/7 bg-[#070b14]/88 backdrop-blur-2xl">
-        <div className="mx-auto flex w-full max-w-none items-center justify-between gap-4 px-3 py-3 sm:px-4 lg:px-5">
+        <div className="mx-auto grid w-full max-w-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="relative flex size-10 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/20 bg-gradient-to-br from-cyan-300/20 to-violet-400/15 shadow-[0_0_30px_rgba(34,211,238,0.12)]"><Flame className="size-5 text-cyan-200" /><span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-[#070b14] bg-emerald-400" /></div>
-            <div className="min-w-0"><p className="truncate text-sm font-black tracking-[-0.02em] text-white sm:text-base">Like No One Ever Was</p><p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-600">VGC Performance Lab</p></div>
+            <div className="relative hidden size-10 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/20 min-[420px]:flex bg-gradient-to-br from-cyan-300/20 to-violet-400/15 shadow-[0_0_30px_rgba(34,211,238,0.12)]"><Flame className="size-5 text-cyan-200" /><span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-[#070b14] bg-emerald-400" /></div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-black leading-4 tracking-[-0.02em] text-white sm:text-base">Like No One Ever Was</p>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label={activeTeamDetail} title={activeTeamError || activeTeamDetail} disabled={connection !== "ready" || activeTeamSaving} className="group flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md text-left text-[11px] leading-none text-slate-400 transition-colors hover:text-cyan-100 focus-visible:outline-2 focus-visible:outline-cyan-300/70 disabled:cursor-default disabled:opacity-65 data-[state=open]:text-cyan-100">
+                    <span className="hidden shrink-0 font-medium xl:inline">Activo</span>
+                    <span className="min-w-0 truncate font-semibold text-cyan-100">{activeTeamLabel}</span>
+                    <span className={activeTeamFallback ? "shrink-0 rounded bg-amber-300/10 px-1 py-0.5 font-bold text-amber-200" : "shrink-0 rounded bg-white/6 px-1 py-0.5 font-bold text-slate-400"}>
+                      {activeTeamSaving ? "Guardando" : activeTeamFallback ? "Sin replay" : activeTeamMode === "latest-replay" ? "Replay" : "Versión"}
+                    </span>
+                    {activeTeamError ? <AlertTriangle className="size-3 shrink-0 text-rose-300" aria-hidden="true" /> : null}
+                    <ChevronDown className="size-3 shrink-0 text-slate-500 transition-colors group-hover:text-cyan-200" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" sideOffset={9} className="w-60 rounded-xl border-white/10 bg-[#0e1728] p-1.5 text-slate-200 shadow-xl">
+                  <DropdownMenuLabel className="px-2 py-1.5"><span className="block text-[10px] font-bold uppercase tracking-wide text-slate-400">Equipo activo</span><span className="mt-1 block break-words text-xs font-semibold text-cyan-100">{activeTeamLabel}</span></DropdownMenuLabel>
+                  <DropdownMenuRadioGroup aria-label="Criterio del equipo activo" value={activeTeamMode} onValueChange={(value) => void changeActiveTeamMode(value)}>
+                    <DropdownMenuRadioItem value="latest-version" className="rounded-lg py-2 text-xs focus:bg-cyan-300/10 focus:text-cyan-100"><Layers className="size-4 text-slate-400" />Última versión guardada</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="latest-replay" className="rounded-lg py-2 text-xs focus:bg-cyan-300/10 focus:text-cyan-100"><History className="size-4 text-slate-400" />Último replay guardado</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  {activeTeamFallback ? <><DropdownMenuSeparator className="bg-white/8" /><p className="px-2 py-1.5 text-[10px] text-amber-200">Sin replays: se usa la última versión.</p></> : null}
+                  {activeTeamError ? <p className="px-2 py-1.5 text-xs text-rose-300">{activeTeamError}</p> : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <span className="sr-only" role="status" aria-live="polite">{activeTeamSaving ? "Guardando criterio" : activeTeamDetail}</span>
+              {activeTeamError ? <span role="alert" className="sr-only">{activeTeamError}</span> : null}
+            </div>
           </div>
 
-          <TabsList className="h-10 rounded-full border border-white/8 bg-white/4 p-1">
-            <TabsTrigger value="compare" className="gap-2 rounded-full px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-4"><ArrowLeftRight className="size-3.5" /><span className="hidden sm:inline">Comparador</span></TabsTrigger>
-            <TabsTrigger value="library" className="gap-2 rounded-full px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-4"><Library className="size-3.5" /><span className="hidden sm:inline">Teams</span></TabsTrigger>
-            <TabsTrigger value="builder" className="gap-2 rounded-full px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-4"><Hammer className="size-3.5" /><span className="hidden sm:inline">Team Builder</span></TabsTrigger>
-            <TabsTrigger value="scouting" className="gap-2 rounded-full px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-4"><ScanSearch className="size-3.5" /><span className="hidden sm:inline">Scouting</span></TabsTrigger>
-            <TabsTrigger value="war-room" className="gap-2 rounded-full px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-4"><Swords className="size-3.5" /><span className="hidden sm:inline">War Room</span></TabsTrigger>
+          <TabsList className="col-span-2 row-start-2 h-10 justify-self-center rounded-full border border-white/8 bg-white/4 p-1 lg:col-span-1 lg:col-start-2 lg:row-start-1">
+            <TabsTrigger value="compare" aria-label="Comparador" title="Comparador" className="gap-2 rounded-full px-2.5 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-3 xl:px-4"><ArrowLeftRight className="size-3.5" /><span className="hidden lg:inline">Comparador</span></TabsTrigger>
+            <TabsTrigger value="library" aria-label="Teams" title="Teams" className="gap-2 rounded-full px-2.5 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-3 xl:px-4"><Library className="size-3.5" /><span className="hidden lg:inline">Teams</span></TabsTrigger>
+            <TabsTrigger value="builder" aria-label="Team Builder" title="Team Builder" className="gap-2 rounded-full px-2.5 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-3 xl:px-4"><Hammer className="size-3.5" /><span className="hidden lg:inline">Team Builder</span></TabsTrigger>
+            <TabsTrigger value="scouting" aria-label="Scouting" title="Scouting" className="gap-2 rounded-full px-2.5 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-3 xl:px-4"><ScanSearch className="size-3.5" /><span className="hidden lg:inline">Scouting</span></TabsTrigger>
+            <TabsTrigger value="war-room" aria-label="War Room" title="War Room" className="gap-2 rounded-full px-2.5 text-xs data-[state=active]:bg-white data-[state=active]:text-slate-950 sm:px-3 xl:px-4"><Swords className="size-3.5" /><span className="hidden lg:inline">War Room</span></TabsTrigger>
           </TabsList>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Badge variant="outline" role="status" aria-live="polite" aria-label={"Estado global de las bases: " + basesDetail} title={basesDetail} className={basesError ? "gap-1.5 whitespace-nowrap border-rose-300/15 bg-rose-300/7 text-rose-200" : basesLoading ? "gap-1.5 whitespace-nowrap border-white/10 text-slate-400" : "gap-1.5 whitespace-nowrap border-emerald-300/15 bg-emerald-300/7 text-emerald-300"}>{basesError ? <AlertTriangle className="size-3" /> : basesLoading ? <RefreshCw className="size-3 animate-spin" /> : <Database className="size-3" />}<span>{basesDate || (basesError ? "Sin bases" : "Cargando")}</span></Badge>
-            <Button type="button" variant="outline" size="sm" title="Actualizar todas las bases" aria-label="Actualizar todas las bases" disabled={globalRefresh.busy} onClick={() => void refreshAllDataSources()} className="h-8 gap-1.5 rounded-full border-cyan-300/20 bg-cyan-300/5 px-2 text-[10px] text-cyan-200"><RefreshCw className={globalRefresh.busy ? "size-3.5 animate-spin" : "size-3.5"} /><span className="hidden 2xl:inline">{globalRefresh.busy ? globalRefresh.stage : "Actualizar bases"}</span></Button>
-            <div className="hidden items-center gap-2 2xl:flex">
+          <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-2 lg:col-start-3">
+            <Badge variant="outline" role="status" aria-live="polite" aria-label={"Estado global de las bases: " + basesDetail} title={basesDetail} className={basesError ? "gap-1.5 whitespace-nowrap border-rose-300/15 bg-rose-300/7 text-rose-200" : basesLoading ? "gap-1.5 whitespace-nowrap border-white/10 text-slate-400" : "gap-1.5 whitespace-nowrap border-emerald-300/15 bg-emerald-300/7 text-emerald-300"}>{basesError ? <AlertTriangle className="size-3" /> : basesLoading ? <RefreshCw className="size-3 animate-spin" /> : <Database className="size-3" />}<span className="max-w-24 truncate xl:max-w-32">{basesDate || (basesError ? "Sin bases" : "Cargando")}</span></Badge>
+            <Button type="button" variant="outline" size="sm" title="Actualizar todas las bases" aria-label="Actualizar todas las bases" disabled={globalRefresh.busy} onClick={() => void refreshAllDataSources()} className="h-8 gap-1.5 rounded-full border-cyan-300/20 bg-cyan-300/5 px-2 text-[10px] text-cyan-200"><RefreshCw className={globalRefresh.busy ? "size-3.5 animate-spin" : "size-3.5"} /><span className="hidden max-w-28 truncate 2xl:inline">{globalRefresh.busy ? globalRefresh.stage : "Actualizar bases"}</span></Button>
+            <div className="hidden min-w-0 max-w-44 items-center gap-2 2xl:flex [&>button]:max-w-full">
             <ShowdownNamesDialog names={showdownNames} onSaved={setShowdownNames} />
             </div>
           </div>
@@ -512,23 +544,7 @@ export function VgcDashboard() {
 
       <main className="relative mx-auto w-full max-w-none px-3 py-6 sm:px-4 lg:px-5 lg:py-8">
         <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px] bg-[radial-gradient(circle_at_18%_12%,rgba(34,211,238,0.10),transparent_34%),radial-gradient(circle_at_82%_8%,rgba(217,70,239,0.09),transparent_34%)]" />
-        <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-400">Equipo activo:</span>
-            <span className="max-w-56 truncate text-xs font-bold text-cyan-100" title={activeVersion?.name}>{activeVersion ? `${activeVersion.name} · v${formatVersion(activeVersion)}` : "Sin equipo"}</span>
-            <Select value={activeTeamMode} onValueChange={(value) => void changeActiveTeamMode(value)} disabled={connection !== "ready" || activeTeamSaving}>
-              <SelectTrigger aria-label="Criterio del equipo activo" className="h-8 w-auto gap-2 border-white/10 bg-slate-950/70 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent className="border-white/10 bg-slate-950 text-slate-200">
-                <SelectItem value="latest-version">Última versión guardada</SelectItem>
-                <SelectItem value="latest-replay">Último replay guardado</SelectItem>
-              </SelectContent>
-            </Select>
-            {activeTeamMode === "latest-replay" && activeTeam.source !== activeTeamMode && activeVersion ? <span className="text-[10px] text-amber-200">Sin replays · última versión</span> : null}
-            {activeTeamError ? <span role="alert" className="text-xs text-rose-300">{activeTeamError}</span> : null}
-            {activeTeamSaving ? <span role="status" className="text-xs text-slate-400">Guardando…</span> : null}
-          </div>
-          <div className="lg:hidden"><ShowdownNamesDialog names={showdownNames} onSaved={setShowdownNames} /></div>
-        </div>
+        <div className="mb-4 flex flex-wrap justify-end gap-2 lg:hidden"><ShowdownNamesDialog names={showdownNames} onSaved={setShowdownNames} /></div>
 
         <TabsContent value="compare" className="mt-0 outline-none">
           <section aria-label="Selección de equipos" className="relative mb-5 grid items-center gap-3 xl:grid-cols-[minmax(0,1fr)_72px_minmax(0,1fr)]">
