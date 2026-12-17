@@ -16,12 +16,16 @@ export function TeamSelector({
   groups,
   onChange,
   accent,
+  onUseActive,
+  usingActive,
 }: {
   label: string;
   value: string;
   groups: TeamGroup[];
   onChange: (value: string) => void;
   accent: "cyan" | "violet";
+  onUseActive?: () => void;
+  usingActive?: boolean;
 }) {
   const availableGroups = groups.filter((group) => group.versions.length > 0);
   const currentGroup = availableGroups.find((group) => group.versions.some((version) => version.id === value)) ?? availableGroups[0];
@@ -36,6 +40,7 @@ export function TeamSelector({
     <div className={cn("rounded-2xl border bg-slate-950/70 p-3", accent === "cyan" ? "border-cyan-300/20" : "border-fuchsia-300/20")}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className={cn("text-[10px] font-black uppercase tracking-[0.18em]", accent === "cyan" ? "text-cyan-300" : "text-fuchsia-300")}>{label}</span>
+        {onUseActive ? <button type="button" onClick={onUseActive} aria-pressed={Boolean(usingActive)} className={cn("rounded-full border px-2 py-0.5 text-[10px]", usingActive ? "border-cyan-300/25 text-cyan-200" : "border-white/10 text-slate-400")}>Equipo activo</button> : null}
         {current ? <span className="text-[10px] text-slate-600">{current.games} partidas · {winRate(current.wins, current.games)}%</span> : null}
       </div>
 
