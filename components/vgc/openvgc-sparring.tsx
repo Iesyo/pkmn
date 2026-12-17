@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Flag, Undo2, Lightbulb, LayoutGrid, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -173,7 +174,7 @@ function TeamRail({label,sheets,active,seen,own=false}:{label:string;sheets:Visi
   });
   return <ReplayTeamRail label={label} cards={cards} own={own} details={i=>{
     const m=sheets[i],card=cards[i],hp=card.hp;
-    return <><strong>{card.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{card.active?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: {m.item||"—"}</p><p>Habilidad: {m.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</>;
+    return <><strong>{card.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{card.active?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: <HeldItemLabel item={m.item} /></p><p>Habilidad: {m.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</>;
   }}/>;
 }
 function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>}){
@@ -190,7 +191,7 @@ function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:Playback
           <strong className="block break-words text-center text-slate-100">{m.species}</strong>
           <div className="mb-1 text-center text-[9px] text-emerald-200">{hp==null?"—":hp===0?"KO":hp+"%"}</div>
           <div className="space-y-0.5 break-words border-y border-white/10 py-1 [overflow-wrap:anywhere]">
-            <p className="text-amber-200" title="Objeto">{m.item||"—"}</p>
+            <p className="text-amber-200" title="Objeto"><HeldItemLabel item={m.item} /></p>
             <p className="text-sky-200" title="Habilidad">{m.ability||"—"}</p>
             <p className="text-violet-200" title="Naturaleza">{m.nature||"—"}</p>
           </div>
@@ -493,7 +494,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams,preparedRival}:
               <strong className="min-w-0 break-words text-sm text-slate-100">{m.species}</strong>
             </div>
             <div className="mt-1 space-y-1 border-y border-white/10 py-2 leading-tight">
-              <p className="break-words"><span className="text-slate-400">Objeto: </span><span className="text-slate-100">{m.item||"—"}</span></p>
+              <p className="break-words"><span className="text-slate-400">Objeto: </span><span className="text-slate-100"><HeldItemLabel item={m.item} /></span></p>
               <p className="break-words"><span className="text-slate-400">Habilidad: </span><span className="text-slate-100">{m.ability||"—"}</span></p>
               <p className="break-words"><span className="text-slate-400">Naturaleza: </span><span className="text-slate-100">{m.nature||"—"}</span></p>
             </div>

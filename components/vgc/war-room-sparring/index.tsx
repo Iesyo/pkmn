@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -412,7 +413,7 @@ function PreviewSetCard({
           <strong className="truncate text-xs text-white">{set.species}</strong>
           {set.teraType ? <span className="rounded-md border border-white/8 px-1.5 py-0.5 text-[7px] font-bold text-slate-500">Tera {set.teraType}</span> : null}
         </div>
-        <p className="mt-0.5 truncate text-[9px] text-slate-500">{set.item} · {set.ability}</p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[9px] text-slate-500"><HeldItemLabel item={set.item} fallback="" truncate size={14} /><span className="min-w-0 truncate">· {set.ability}</span></p>
         <div className="mt-2 grid grid-cols-2 gap-1">
           {set.moves.slice(0, 4).map((move) => <span key={move.name} className="truncate rounded-md border border-white/6 bg-slate-950/35 px-1.5 py-1 text-[7px] text-slate-500">{move.name}</span>)}
         </div>

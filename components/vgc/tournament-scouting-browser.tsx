@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { reportTournamentStatus, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 
 import Image from "next/image";
@@ -119,7 +120,7 @@ function TournamentInspectorSetCard({ set }: { set: PokemonSet }) {
             <h3 className="truncate text-base font-black text-white">{set.species}</h3>
             {set.teraType ? <Badge variant="outline" className="border-violet-300/15 bg-violet-300/7 text-[9px] text-violet-200">Tera {set.teraType}</Badge> : null}
           </div>
-          <p className="mt-1 text-[10px] font-semibold text-cyan-200">{set.item || "Sin objeto explícito"}</p>
+          <p className="mt-1 text-[10px] font-semibold text-cyan-200"><HeldItemLabel item={set.item} fallback="Sin objeto explícito" /></p>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-[9px] sm:grid-cols-3">

@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { useEffect, useState } from "react";
 import { PositionEvaluationBar, ReplayTurnScene, ReplaySprite, buildReplayTurnControls, type VisibleSet } from "@/components/vgc/replay-turn-scene";
 import { Brain, LoaderCircle } from "lucide-react";
@@ -9,7 +10,6 @@ import { Progress } from "@/components/ui/progress";
 import { projectReplayPreview } from "@/lib/replay-playback.mjs";
 import { Textarea } from "@/components/ui/textarea";
 import { serializeShowdownPaste } from "@/lib/team-builder";
-import itemIconIndex from "@/lib/pokemon-item-icon-index.json";
 import type { MatchRecord, TeamVersion } from "@/lib/types";
 
 
@@ -26,12 +26,6 @@ const pct=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(10
 const pp=(x:number|undefined|null)=>typeof x==="number"&&Number.isFinite(x)?(x>=0?"+":"")+(100*x).toFixed(1)+" pp":"—";
 const box="rounded-2xl border border-white/10 bg-slate-950/60 p-4";
 const evidence:Record<string,string>={paste:"Paste aportado; SP declarados",sheet_with_inferred_spreads:"Team sheet; SP inferidos",inferred:"Sets inferidos"};
-function HeldItemIcon({item}:{item:string}){
-  const id=(item??"").toLowerCase().replace(/[^a-z0-9]/g,"");
-  const num=(itemIconIndex.items as Record<string,number>)[id];
-  if(!Number.isInteger(num)||num<=0)return null;
-  return <span role="img" aria-label={item} title={item} className="inline-block size-6 shrink-0 [image-rendering:pixelated]" style={{backgroundImage:"url(https://play.pokemonshowdown.com/sprites/itemicons-sheet.png?v1)",backgroundRepeat:"no-repeat",backgroundPosition:(-(num%16)*24)+"px "+(-Math.floor(num/16)*24)+"px"}}/>;
-}
 export function formatVisibleTeamPaste(sets:VisibleSet[]){
   return sets.filter(set=>(set.source==="sheet"||set.source==="paste")&&set.species?.trim()).map(set=>[
     set.species.trim()+(set.item?.trim()?" @ "+set.item.trim():""),
@@ -45,11 +39,11 @@ export function DeclaredRivalSetsGrid({sets,threeColumns=false}:{sets:VisibleSet
         {sets.map((set,i)=>{
           return <article key={set.species+":"+i} className="min-w-0 overflow-hidden rounded border border-slate-600/45 bg-[#19272f] p-1.5 text-[10px] leading-[1.35]">
             <div className="flex flex-col items-center gap-0.5 pb-1 text-center">
-              <div className="relative flex h-10 w-full items-center justify-center"><ReplaySprite key={set.species} species={set.species} width={40} height={40} className="size-10 object-contain"/><span className="absolute bottom-0 right-0"><HeldItemIcon item={set.item}/></span></div>
+              <div className="relative flex h-10 w-full items-center justify-center"><ReplaySprite key={set.species} species={set.species} width={40} height={40} className="size-10 object-contain"/></div>
               <strong className="w-full break-words text-[11px] text-slate-100">{set.species}</strong>
             </div>
             <div className="space-y-0.5 border-t border-white/10 py-1">
-              <p className="break-words text-amber-200" title="Objeto">{set.item||"—"}</p>
+              <p className="break-words text-amber-200" title="Objeto"><HeldItemLabel item={set.item} /></p>
               <p className="break-words text-cyan-200" title="Habilidad">{set.ability||"—"}</p>
               <p className="break-words text-slate-300" title="Naturaleza">{set.nature||"Naturaleza —"}</p>
             </div>

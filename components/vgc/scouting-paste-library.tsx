@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import {
@@ -80,7 +81,7 @@ function SetCard({ set }: { set: PokemonSet }) {
             <h3 className="truncate text-base font-black text-white">{set.species}</h3>
             {set.teraType ? <Badge variant="outline" className="border-violet-300/15 bg-violet-300/7 text-[9px] text-violet-200">Tera {set.teraType}</Badge> : null}
           </div>
-          <p className="mt-1 text-[10px] font-semibold text-cyan-200">{set.item || "Sin objeto explícito"}</p>
+          <p className="mt-1 text-[10px] font-semibold text-cyan-200"><HeldItemLabel item={set.item} fallback="Sin objeto explícito" /></p>
           <p className="mt-1 text-[9px] text-slate-500">{set.ability || "Habilidad no explícita"} · {set.nature || "Naturaleza no explícita"} · Lv. {set.level}</p>
         </div>
       </div>

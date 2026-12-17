@@ -122,7 +122,7 @@ test("starts a wide calculator-only Team Builder in Champions with current summa
   assert.match(slotCard, /flex h-16 shrink-0 items-center justify-center/);
   assert.match(slotCard, /size-16 object-contain/);
   assert.match(slotCard, /text-\[7px\].*>\{type\}<\/TypeBadge>/);
-  assert.match(slotCard, /text-\[9px\].*\{pokemon\.item \|\| "Sin objeto"\}/);
+  assert.match(slotCard, /text-\[9px\].*<HeldItemLabel item=\{pokemon\.item\} fallback="Sin objeto"/);
   assert.match(slotCard, /text-\[9px\].*\{pokemon\.nature \|\| "Sin naturaleza"\}/);
   assert.match(slotCard, /text-\[9px\].*\{pokemon\.ability \|\| "Sin habilidad"\}/);
   assert.match(slotCard, /pokemon\.moves\.map\(\(move, moveIndex\) =>/);

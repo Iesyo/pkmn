@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { loadGlobalShowdownSnapshot, useGlobalDataRefresh } from "@/lib/global-data-refresh";
 
 import Image from "next/image";
@@ -104,7 +105,7 @@ function SlotCard({ pokemon, selected, onClick, onClear, lockState, onToggleLock
             <div className="flex h-16 shrink-0 items-center justify-center"><Image src={getSpriteUrl(pokemon.species)} alt={pokemon.species} width={72} height={72} unoptimized className="size-16 object-contain" /></div>
             <div className="min-w-0">
               <p className="w-full min-w-0 truncate text-xs font-black text-white">{pokemon.species}</p>
-              <p className="mt-0.5 truncate text-[9px] font-semibold text-amber-200/90">{pokemon.item || "Sin objeto"}</p>
+              <p className="mt-0.5 truncate text-[9px] font-semibold text-amber-200/90"><HeldItemLabel item={pokemon.item} fallback="Sin objeto" truncate size={14} /></p>
               <div className="mt-0.5 flex h-4 min-w-0 flex-nowrap gap-1 overflow-hidden">{pokemon.types.map((type) => <TypeBadge key={type} type={type} className="shrink-0 px-1.5 py-0 text-[7px]">{type}</TypeBadge>)}</div>
               <p className="mt-1 truncate text-[9px] font-semibold text-fuchsia-300/85">{pokemon.nature || "Sin naturaleza"}</p>
               <p className="mt-0.5 truncate text-[9px] font-semibold text-emerald-300/80">{pokemon.ability || "Sin habilidad"}</p>

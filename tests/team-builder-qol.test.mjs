@@ -8,7 +8,7 @@ test("renders six summary cards with per-slot removal", async () => {
   const source = await readFile(builderSourceUrl, "utf8");
 
   assert.match(source, /relative h-56 min-w-0 overflow-hidden rounded-2xl border/);
-  assert.ok(source.includes('pokemon.item || "Sin objeto"'));
+  assert.ok(source.includes('<HeldItemLabel item={pokemon.item} fallback="Sin objeto"'));
   assert.ok(source.includes('pokemon.nature || "Sin naturaleza"'));
   assert.ok(source.includes('pokemon.ability || "Sin habilidad"'));
   assert.ok(source.includes('pokemon.moves.map((move, moveIndex) =>'));
@@ -22,7 +22,7 @@ test("renders six summary cards with per-slot removal", async () => {
   assert.ok(source.includes('onClear={() => clearSlot(index)}'));
 
   const nameIndex = source.indexOf('{pokemon.species}</p>');
-  const itemIndex = source.indexOf('{pokemon.item || "Sin objeto"}</p>');
+  const itemIndex = source.indexOf('<HeldItemLabel item={pokemon.item} fallback="Sin objeto"');
   const typesIndex = source.indexOf('pokemon.types.map((type) =>');
   const natureIndex = source.indexOf('{pokemon.nature || "Sin naturaleza"}</p>');
   assert.ok(nameIndex >= 0 && nameIndex < itemIndex && itemIndex < typesIndex && typesIndex < natureIndex);

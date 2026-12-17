@@ -1,3 +1,4 @@
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import Image from "next/image";
 import { Activity, Crosshair, Gauge, ShieldCheck, Sparkles } from "lucide-react";
 
@@ -72,7 +73,7 @@ export function PokemonCard({ pokemon, totalGames, accent, audit }: { pokemon: P
             </div>
             <Badge variant="outline" className="h-5 shrink-0 border-white/10 bg-white/4 px-1.5 text-[9px] text-slate-400">#{pokemon.slot}</Badge>
           </div>
-          <p className="mt-1 truncate text-[11px] font-medium text-slate-300">@ {pokemon.item || "Sin objeto"}</p>
+          <p className="mt-1 truncate text-[11px] font-medium text-slate-300"><HeldItemLabel item={pokemon.item} fallback="Sin objeto" prefix="@ " truncate /></p>
           <div className="mt-2 flex flex-wrap gap-1">
             {pokemon.types.map((type) => <TypeBadge key={type} type={type} />)}
             {pokemon.teraType ? <TypeBadge type={pokemon.teraType} className="border-dashed"><Sparkles className="mr-1 size-2.5" />Tera {pokemon.teraType}</TypeBadge> : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
 
 import Image from "next/image";
@@ -200,7 +201,7 @@ function InspectorSetCard({ set }: { set: PokemonSet }) {
             {set.teraType ? <Badge variant="outline" className="border-violet-300/15 bg-violet-300/7 text-[9px] text-violet-200">Tera {set.teraType}</Badge> : null}
           </div>
           {set.nickname && set.nickname !== set.species ? <p className="mt-0.5 truncate text-[9px] text-slate-600">{set.nickname}</p> : null}
-          <p className="mt-1 text-[10px] font-semibold text-cyan-200">{set.item || "Sin objeto explícito"}</p>
+          <p className="mt-1 text-[10px] font-semibold text-cyan-200"><HeldItemLabel item={set.item} fallback="Sin objeto explícito" /></p>
         </div>
       </div>
 

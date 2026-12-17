@@ -77,7 +77,7 @@ test("rival sheet remains visible and detailed review is below the battlefield",
  const code=readFileSync(new URL("../components/vgc/replay-analyzer-dialog.tsx",import.meta.url),"utf8");
  const cards=code.slice(code.indexOf("function RivalPaste("),code.indexOf("function SpriteStrip("));
  assert.ok(cards.includes('aria-label="Paste del equipo rival"')&&!cards.includes("<details"));
- assert.ok(cards.includes('<HeldItemIcon item={set.item}/>'));
+ assert.ok(code.includes('<HeldItemLabel item={set.item} />'));
  assert.ok(cards.includes('navigator.clipboard.writeText(paste)'));
  const sidebar=code.slice(code.indexOf("<aside"),code.indexOf("</aside>"));
  const review=code.slice(code.indexOf(">Datos del análisis</summary>"));
@@ -91,7 +91,8 @@ test("rival sheet remains visible and detailed review is below the battlefield",
    assert.ok(Number.isInteger(index[id])&&index[id]>0);
  }
  assert.equal(index.choicespecs,70);
- assert.ok(code.includes("itemicons-sheet.png?v1")&&code.includes("Math.floor(num/16)*24"));
+ const itemLabel=readFileSync(new URL("../components/vgc/held-item-label.tsx",import.meta.url),"utf8");
+ assert.ok(itemLabel.includes("itemicons-sheet.png?v1")&&itemLabel.includes("Math.floor(index / 16) * size"));
 });
 
 test("analyzer preflight fills only the identified player's paste and defaults viewer safely",()=>{

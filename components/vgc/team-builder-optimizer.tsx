@@ -1,5 +1,6 @@
 "use client";
 
+import { HeldItemLabel } from "@/components/vgc/held-item-label";
 import { useGlobalDataRefresh } from "@/lib/global-data-refresh";
 
 import Image from "next/image";
@@ -117,9 +118,11 @@ function FieldLockButton({
   locked,
   disabled = false,
   onToggle,
+  itemValue = false,
 }: {
   label: string;
   value: string;
+  itemValue?: boolean;
   locked: boolean;
   disabled?: boolean;
   onToggle: () => void;
@@ -143,7 +146,7 @@ function FieldLockButton({
         {locked ? <Lock className="size-3 shrink-0 text-cyan-300" /> : <Unlock className="size-3 shrink-0 text-slate-700" />}
         {label}
       </span>
-      <span className="mt-1 block truncate text-[9px]" title={value}>{value}</span>
+      <span className="mt-1 block truncate text-[9px]" title={value}>{itemValue ? <HeldItemLabel item={value} truncate size={14} /> : value}</span>
     </button>
   );
 }
@@ -201,7 +204,7 @@ function PokemonLockCard({
 
       <div className="mt-3 grid grid-cols-2 gap-1.5">
         <FieldLockButton label="Identidad" value={set.species || "Slot libre"} locked={locks.identity} disabled={!set.species || (!locks.identity && identityCount >= MAX_WAR_ROOM_LOCKED_IDENTITIES)} onToggle={() => onToggle("identity")} />
-        <FieldLockButton label="Objeto" value={set.item || "Sin objeto"} locked={locks.item} onToggle={() => onToggle("item")} />
+        <FieldLockButton label="Objeto" itemValue value={set.item || "Sin objeto"} locked={locks.item} onToggle={() => onToggle("item")} />
         <FieldLockButton label="Habilidad" value={set.ability || "Sin declarar"} locked={locks.ability} onToggle={() => onToggle("ability")} />
         <FieldLockButton label="Naturaleza" value={set.nature || "Sin declarar"} locked={locks.nature} onToggle={() => onToggle("nature")} />
         <div className="col-span-2">
