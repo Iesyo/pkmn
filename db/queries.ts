@@ -30,6 +30,7 @@ import type {
 } from "@/lib/types";
 import { POKEMON_TYPES } from "@/lib/types";
 import { getDatabase } from "./raw";
+import { normalizeActiveTeamMode, type ActiveTeamMode } from "@/lib/active-team";
 import { validateCompetitiveTeam, validateOwnedPasteSyntax } from "@/lib/team-validation.mjs";
 import { loadTeamValidationSnapshot } from "./team-validation-snapshot";
 
@@ -86,6 +87,8 @@ interface MatchRow {
   rating: number | null;
   notes: string;
   played_at: string;
+  created_at: string;
+  save_order: number;
 }
 
 export class DomainError extends Error {
@@ -120,6 +123,19 @@ export async function saveShowdownNames(names: string[]): Promise<string[]> {
     .bind(JSON.stringify(normalized))
     .run();
   return normalized;
+}
+
+export async function getActiveTeamMode(): Promise<ActiveTeamMode> {
+  const db = await getDatabase();
+  const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'active_team_mode'").first<{ value: string }>();
+  return normalizeActiveTeamMode(row?.value);
+}
+
+export async function saveActiveTeamMode(mode: unknown): Promise<ActiveTeamMode> {
+  if (mode !== "latest-version" && mode !== "latest-replay") throw new DomainError("Criterio de equipo activo inválido.");
+  const db = await getDatabase();
+  await db.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('active_team_mode', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP").bind(mode).run();
+  return mode;
 }
 
 function parseArray<T>(value: string, fallback: T[] = []) {
@@ -216,6 +232,8 @@ function toMatch(row: MatchRow): MatchRecord {
     rating: row.rating,
     notes: row.notes,
     playedAt: row.played_at,
+    savedAt: row.created_at,
+    saveOrder: row.save_order,
   };
 }
 
@@ -296,7 +314,7 @@ export async function listTeamGroups(): Promise<TeamGroup[]> {
     db.prepare("SELECT id, name, created_at, updated_at FROM teams ORDER BY updated_at DESC, name ASC").all<TeamRow>(),
     db.prepare("SELECT id, team_id, version_number, minor_version, format, mechanics_json, paste, paste_hash, created_at FROM team_versions ORDER BY team_id, version_number DESC, minor_version DESC").all<VersionRow>(),
     db.prepare("SELECT id, team_version_id, slot, nickname, species, item, ability, level, tera_type, mechanics_json, evs, nature, moves_json, types_json FROM pokemon_sets ORDER BY team_version_id, slot").all<PokemonRow>(),
-    db.prepare("SELECT id, team_version_id, result, opponent_name, opponent_paste, replay_url, origin, replay_artifact_json IS NOT NULL AS has_replay_artifact, EXISTS (SELECT 1 FROM replay_analyses a WHERE a.match_id = matches.id AND a.status = 'completed') AS has_replay_analysis, selected_json, opponent_selected_json, lead_json, moves_used_json, rating, notes, played_at FROM matches ORDER BY played_at DESC").all<MatchRow>(),
+    db.prepare("SELECT id, team_version_id, result, opponent_name, opponent_paste, replay_url, origin, replay_artifact_json IS NOT NULL AS has_replay_artifact, EXISTS (SELECT 1 FROM replay_analyses a WHERE a.match_id = matches.id AND a.status = 'completed') AS has_replay_analysis, selected_json, opponent_selected_json, lead_json, moves_used_json, rating, notes, played_at, created_at, rowid AS save_order FROM matches ORDER BY played_at DESC").all<MatchRow>(),
   ]);
 
   return teamResult.results.map((team) => ({
