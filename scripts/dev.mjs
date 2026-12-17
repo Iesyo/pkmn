@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { CHAMPIONS_REGULATION } from "../lib/champions-regulation.mjs";
 import { currentWarRoomSeason } from "../lib/war-room-current.mjs";
 import { ensureChampionsRelease } from "./ensure-champions-release.mjs";
+import { resolveLocalLaunch } from "./local-runtime.mjs";
+
+const localLaunch = resolveLocalLaunch(process.argv.slice(2));
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const wranglerCli = resolve(
@@ -179,12 +182,15 @@ await run(
 );
 
 console.log("[local] Base SQLite lista. Iniciando Like No One Ever Was...");
+console.log(localLaunch.liveReload
+  ? "[local] Modo desarrollo: HMR activo."
+  : "[local] Modo estable: recargas automáticas de desarrollo desactivadas.");
 const championsService = await startChampionsService();
 try {
   await run(
     process.execPath,
-    [viteCli, ...process.argv.slice(2)],
-    localEnvironment,
+    [viteCli, ...localLaunch.viteArgs],
+    { ...localEnvironment, ...localLaunch.viteEnv },
     { forwardSignals: true },
   );
 } finally {
