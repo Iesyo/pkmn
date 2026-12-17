@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type PluginOption, type UserConfig } from "vite";
 import { sites } from "./build/sites-vite-plugin";
+import { localBrowserServerOptions } from "./scripts/local-runtime.mjs";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -41,6 +42,7 @@ export default defineConfig(async (): Promise<UserConfig> => {
     server: {
       host: "0.0.0.0",
       allowedHosts: ["terminal.local"],
+      ...localBrowserServerOptions(process.env.PKMN_LOCAL_HMR),
       watch: {
         // The Python queue creates and moves temporary files here. Watching
         // them on Windows can throw EBUSY and terminate the Vite server.
