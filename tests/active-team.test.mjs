@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { resolveActiveTeam, normalizeActiveTeamMode } from "../lib/active-team.ts";
-import { parseComparisonSelection, resolveComparedVersions } from "../lib/comparison-selection.ts";
+import test, { after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const vite = await createServer({
+  appType: "custom", configFile: false, root,
+  resolve: { alias: { "@": root } },
+  server: { middlewareMode: true },
+});
+after(async () => { await vite.close(); });
+const { resolveActiveTeam, normalizeActiveTeamMode } = await vite.ssrLoadModule("/lib/active-team.ts");
+const { parseComparisonSelection, resolveComparedVersions } = await vite.ssrLoadModule("/lib/comparison-selection.ts");
 const replay = (savedAt, saveOrder, extra = {}) => ({ savedAt, saveOrder, replayUrl: "https://example.invalid/replay", hasReplayArtifact: false, ...extra });
 const v = (id, teamId, createdAt, matches = [], extra = {}) => ({ id, teamId, createdAt, matches, ...extra });
 const old = v("a1", "a", "2026-12-11 13:00:00", [replay("2026-12-17 12:00:00", 2, { playedAt: "2026-10-01" })]);
