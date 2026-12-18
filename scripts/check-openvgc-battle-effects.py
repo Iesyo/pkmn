@@ -1112,25 +1112,35 @@ def cannot_act(base, *, cause):
                     evs={"hp":32,"spa":32,"def":2},moves=["Ice Beam","Surf","Protect","Helping Hand"])
         move="Ice Beam"
     else: move="Nuzzle"
+    # Nuzzle and Ice Beam inflict status as secondary effects. Covert Cloak
+    # on the recipient prevents those effects, so keep the baseline item
+    # (as in the already-proven status application cases) for these two.
+    target_item = None if cause in ("Paralysis","Freeze") else "Covert Cloak"
+    status_applied = 0
     for seed in range(4242,4338):
-        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],"Covert Cloak")],bring,
+        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],target_item)],bring,
                              seed=seed,replacements=[(0,0,setter)])
         state=play(pool,[[(move,0),PROTECT],[("Tailwind",),PROTECT]])
         target=active_mon(state,1,0)
         if target["hp"]==0: continue
         if cause in ("Sleep","Paralysis","Freeze") and target["status"]!={"Sleep":6,"Paralysis":3,"Freeze":2}[cause]:continue
         if cause=="Confusion" and "confusion" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"]):continue
+        status_applied += 1
         hp=target["hp"]
         state,frames,log=traced(pool,teams,bring,[PASSIVE,[("Air Slash",0),PROTECT]])
         blocked=[d for f in frames for d in f["details"] if d["kind"]=="cant" and d["target"]=="p2a"]
-        if not blocked: continue
-        assert len(blocked)==1 and blocked[0]["cause"]==cause and blocked[0]["move"]==""
+        executed=any(e["kind"]=="move" and e["slot"]=="p2a" and e["move"]=="Air Slash" for f in frames for e in f["events"])
+        if not blocked:
+            assert executed, f"{cause}: status applied but neither an executed move nor a cannot-act event was observed (seed {seed})"
+            continue
+        assert len(blocked)==1 and blocked[0]["cause"]==cause and blocked[0]["move"]=="", f"{cause}: unexpected cannot-act detail at seed {seed}: {blocked}"
         assert blocked[0]["amount"] is None and blocked[0]["percent"] is None
-        assert not any(e["kind"]=="move" and e["slot"]=="p2a" and e["move"]=="Air Slash" for f in frames for e in f["events"])
+        assert not executed
         assert any(e["kind"]=="cant" for e in log)
         if cause=="Confusion": assert active_mon(state,1,0)["hp"]<hp
         return
-    raise AssertionError("no actual blocked action for "+cause+" in bounded seeds")
+    assert status_applied, f"{cause}: setup never applied the status in bounded seeds"
+    raise AssertionError(f"{cause}: status applied in {status_applied} seeds, but no confirmed blocked action")
 
 
 def recharge(base):
