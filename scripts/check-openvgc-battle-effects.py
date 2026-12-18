@@ -40,9 +40,14 @@ def choose(pool, side, slot, move, target=None):
     allowed = masks(pool)[0][side][slot]
     if move == "switch":
         party = state["sides"][side]["mons"]
-        candidates = [16+i for i, m in enumerate(party)
-                      if m["species"] == target and allowed & (1 << (16+i))]
-        assert len(candidates) == 1, f"ambiguous or illegal switch {target} in {side}/{slot}"
+        legal_switches = [(16+i, m["species"]) for i, m in enumerate(party)
+                          if allowed & (1 << (16+i))]
+        candidates = [action for action, species in legal_switches if species == target]
+        active_species = [party[i]["species"] for i in state["sides"][side]["active"] if 0 <= i < len(party)]
+        assert len(candidates) == 1, (
+            f"ambiguous or illegal switch {target} in {side}/{slot}; "
+            f"active={active_species}, legal replacements={[species for _, species in legal_switches]}"
+        )
         return (candidates[0], 0)
     index = list(mon["moves"]).index(move)
     candidates = [4*index+t for t in range(4) if (target is None or t==target) and allowed & (1<<(4*index+t))]
@@ -356,9 +361,21 @@ def leech_seed(base):
         assert old["hp"]-target["hp"]==old["max_hp"]//8
         assert "leechseed" in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
         assert "leechseed" in ids(observe_view(pool,1,teams,state)["own_effects"][0])
-        state=play(pool,[PASSIVE,[("switch","Charizard"),PROTECT]])
+        seeded_hp = target["hp"]
+        # Charizard occupies the partner slot; Farigiraf is a legal non-Grass
+        # reserve. A real switch must clear the marker and residual damage.
+        state=play(pool,[PASSIVE,[("switch","Farigiraf"),PROTECT]])
+        incoming=active_mon(state,1,0)
+        assert incoming["species"]=="Farigiraf" and incoming["hp"]==incoming["max_hp"]
         assert "leechseed" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
-        assert active_mon(state,1,0)["hp"]==active_mon(state,1,0)["max_hp"]
+        assert "leechseed" not in ids(observe_view(pool,1,teams,state)["own_effects"][0])
+        # Verify that the original seeded occupant also loses the effect, not
+        # just that the replacement is clean. It must not take another tick.
+        state=play(pool,[PASSIVE,[("switch","Incineroar"),PROTECT]])
+        returned=active_mon(state,1,0)
+        assert returned["species"]=="Incineroar" and returned["hp"]==seeded_hp
+        assert "leechseed" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+        assert "leechseed" not in ids(observe_view(pool,1,teams,state)["own_effects"][0])
         return
     raise AssertionError("no successful Leech Seed in fixed seed set")
 
