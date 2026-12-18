@@ -585,15 +585,29 @@ def redirect(base, *, powder=False, bypass=False):
                     item="Covert Cloak",nature="Bold",evs={"hp":32,"def":32,"spd":2},
                     moves=["Rage Powder" if powder else "Follow Me",
                            "Growth" if powder else "Calm Mind","Protect","Substitute"])
-    move="Sludge Bomb" if bypass else "Dragon Pulse"
-    for enabled in (False,True):
-        pool,teams=make_pool(base,[(0,0,["Dragon Pulse","Heat Wave","Air Slash","Protect"],None),
-                                  (1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
-                             bring,replacements=[(1,1,redirector)])
-        state,frames,_=traced(pool,teams,bring,[[(move,0),PROTECT],
-                        [("Tailwind",),(redirector["moves"][0 if enabled else 1],)]])
-        hits=[d for d in details_for(frames,move) if d["kind"]=="hit"]
-        assert len(hits)==1 and hits[0]["target"]==("p2b" if enabled and not bypass else "p2a")
+    # Clefairy is Fairy: Dragon Pulse redirected to it is immune, not a hit.
+    # Follow Me's ordinary damage control must use a non-immune attack.
+    # Retain Dragon Pulse as a second control: redirection before immunity.
+    moves = ("Sludge Bomb",) if bypass else ("Dragon Pulse",) if powder else ("Fire Pledge","Dragon Pulse")
+    for move in moves:
+        for enabled in (False,True):
+            pool,teams=make_pool(base,[(0,0,["Dragon Pulse","Heat Wave" if powder else "Fire Pledge","Air Slash","Protect"],None),
+                                      (1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
+                                 bring,replacements=[(1,1,redirector)])
+            state,frames,_=traced(pool,teams,bring,[[(move,0),PROTECT],
+                            [("Tailwind",),(redirector["moves"][0 if enabled else 1],)]])
+            redirected=enabled and not bypass
+            immune=redirected and not powder and move=="Dragon Pulse"
+            target_slot=1 if redirected else 0
+            expected=("p2b" if redirected else "p2a", "immune" if immune else "hit")
+            outcomes=details_for(frames,move)
+            actual=[(d["target"],d["kind"]) for d in outcomes]
+            assert actual==[expected], f"{redirector['species']} {move} enabled={enabled}: expected {expected}, got {actual}"
+            recipient=active_mon(state,1,target_slot)
+            other=active_mon(state,1,1-target_slot)
+            assert other["hp"]==other["max_hp"], "unselected recipient lost HP"
+            assert (recipient["hp"]==recipient["max_hp"])==immune, (
+                f"{move}: redirected HP change inconsistent with {expected[1]}")
 
 
 def flash_fire(base):
@@ -860,7 +874,7 @@ def main():
         ("Armor Tail: priority immunity control", lambda t:fake_out_prevention(t,armor_tail=True)),
         ("Intimidate + Clear Amulet: actual boost control", intimidate),
         ("Lightning Rod: redirection and Special Attack boost", lightning_rod),
-        ("Follow Me: actual redirected hit", lambda t:redirect(t)),
+        ("Follow Me: actual redirected damage and Fairy immunity", lambda t:redirect(t)),
         ("Rage Powder: actual redirected hit", lambda t:redirect(t,powder=True)),
         ("Rage Powder: Grass attacker bypass", lambda t:redirect(t,powder=True,bypass=True)),
         ("Flash Fire: native immunity and activation marker", flash_fire),
