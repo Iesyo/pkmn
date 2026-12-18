@@ -19,7 +19,7 @@ from time import perf_counter
 
 import numpy as np
 
-from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions, observed_roster, check_observed_roster
+from openvgc_sparring_view import observe_view, check_projection, public_actions, check_public_actions, observed_roster, check_observed_roster, assert_public_active_contract
 from openvgc_sparring_log import side_timers, initial_log, resolution_log, project_details
 
 FORMAT = "gen9championsvgc2026regmd"
@@ -498,7 +498,14 @@ def smoke():
     initial = session.player_request()
     assert len(initial["opponent"]["preview"]) == 6
     assert all(m is not None for m in initial["opponent"]["active"])
-    assert all(set(m) == {"slot", "species_id", "species", "hp_fraction", "fainted", "status", "boosts", "mega", "effects"} for m in initial["opponent"]["active"])
+    assert_public_active_contract(initial["opponent"]["active"], open_sheets=True)
+    # The fixture's initial leads have known, open-sheet items and abilities.
+    # This is a positive check, not merely permission to omit the new fields.
+    by_species = {m["species"]: m for m in team}
+    for mon in initial["opponent"]["active"]:
+        expected = by_species[mon["species"]]
+        assert mon["item"] == expected["item"] and mon["ability"] == expected["ability"]
+    print("PASS: open-sheet active contract (observed item/ability; no private fields)", flush=True)
     assert initial["node"] == 0 and not initial["assisted"]
     assert len(initial["rival_seen"]) == 2
     assert "sides" not in initial and "events" not in initial and "seed" not in initial
@@ -520,6 +527,8 @@ def smoke():
         assert any(n.timeline for n in session._nodes), "trace did not produce public snapshots"
         for n in session._nodes:
             if n.timeline:
+                for frame in n.timeline:
+                    assert_public_active_contract(frame["opponent"]["active"], open_sheets=True)
                 last = n.timeline[-1]
                 assert last["own"] == own_view(n.state[0], 0, n.public)
                 assert last["opponent"] == public_position(n.state[0], 0, n.public)["opponent"]
@@ -539,6 +548,10 @@ def smoke():
     assert archive["positions"][-1]["status"] == end["status"]
     assert "seed" not in archive and "rival_bring" not in archive
     assert all("sides" not in p and "joint" not in p for p in archive["positions"])
+    for position in archive["positions"]:
+        assert_public_active_contract(position["opponent"]["active"], open_sheets=True)
+        for observed in position["rival_seen"].values():
+            assert {"hp_fraction", "fainted"} <= set(observed) <= {"hp_fraction", "fainted", "item", "ability"}
     assert any(p["human_choice"] is not None for p in archive["positions"])
     from tempfile import TemporaryDirectory
     from openvgc_sparring_history import HistoryStore, completed_record

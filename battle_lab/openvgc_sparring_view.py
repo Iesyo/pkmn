@@ -151,6 +151,32 @@ def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None,
             "preview": [m["species"] for m in sheets[1-human_side]]}
 
 
+def assert_public_active_contract(active, *, open_sheets=False):
+    """Regression contract shared by synthetic projection and real smoke.
+
+    Keep an independent, closed allowlist. Item and ability are optional
+    *only* when sheets are open; unknown names are not fabricated.
+    """
+    required = {"slot", "species_id", "species", "hp_fraction", "fainted",
+                "status", "boosts", "mega", "effects"}
+    optional = {"item", "ability"} if open_sheets else set()
+    assert len(active) == 2, "expected exactly two public active slots"
+    for slot, mon in enumerate(active):
+        if mon is None:
+            continue
+        keys = set(mon)
+        assert required <= keys <= required | optional, (
+            f"public active schema mismatch: missing={required-keys}, private/unknown={keys-required-optional}"
+        )
+        assert mon["slot"] == slot, "public slot mismatch"
+        assert 0 <= mon["hp_fraction"] <= 1, "invalid public HP"
+        assert all(isinstance(mon[key], str) for key in optional & keys), "item/ability must be observed strings"
+        for effect in mon["effects"]:
+            assert {"id", "name"} <= set(effect) <= {"id", "name", "count"}, "invalid public effect schema"
+            if "count" in effect:
+                assert effect["id"] in {"perishsong", "stockpile"} and 1 <= effect["count"] <= 3, "private/invalid effect count"
+
+
 def check_projection():
     ids = np.zeros((12, 10), np.int32)
     feats = np.zeros((12, 56), np.float32)
@@ -168,6 +194,7 @@ def check_projection():
     feats[6, 35] = 1  # Choice lock must not be exported
     feats[8, 25] = 1  # hidden bench must not be exported
     before = public_active(ids, feats, names)
+    assert_public_active_contract(before)
     assert before[0]["effects"] == [{"id":"substitute","name":"Substitute"}, {"id":"perishsong","name":"Perish Song","count":2}]
     assert before[1]["effects"] == []
     assert before[0]["species"] == "Visible A" and before[0]["hp_fraction"] == .73
@@ -185,6 +212,17 @@ def check_projection():
     public = public_active(ids, feats, names, items={12:"Sitrus Berry"}, abilities={34:"Intimidate"})
     assert public[0]["item"] == "Sitrus Berry" and public[0]["ability"] == "Intimidate"
     assert public[1]["item"] == "" and "ability" not in public[1]
+    assert_public_active_contract(public, open_sheets=True)
+    # Open sheets authorize exactly those two fields, not arbitrary raw state.
+    for leaked, opened in ((public, False),
+                           ([dict(public[0], max_hp=999), public[1]], True),
+                           ([dict(public[0], choice_lock="Hidden"), public[1]], True)):
+        try:
+            assert_public_active_contract(leaked, open_sheets=opened)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("public contract accepted a private field")
     assert "item" not in public_active(ids, feats, names)[0]
     state = {"sides":[{}, {"active":[1,0], "mons":[
         {"public_volatiles":["Aqua Ring"]}, {"public_volatiles":["Leech Seed", "hidden"]},
@@ -195,6 +233,8 @@ def check_projection():
     assert "Curse" not in str(public) and "hidden" not in str(public)
     empty = [None, None]
     assert add_native_volatiles(empty, state, 1) == [None, None]
+    assert_public_active_contract(public, open_sheets=True)
+    assert_public_active_contract(empty, open_sheets=True)
     # Illusion: the observed ID wins, not the hidden holder's row.
     ids[6, 0] = 102
     assert public_active(ids, feats, names)[0]["species"] == "Visible B"
