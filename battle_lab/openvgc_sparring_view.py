@@ -12,7 +12,7 @@ import re
 OBS_VERSION = 6
 ROSTER_SIZE = 6
 # engine-obs/src/lib.rs, v0.3.0: mon_id / mon_feature constants.
-SPECIES = 0
+SPECIES, ITEM, ABILITY = 0, 1, 2
 ACTIVE = (2, 3)
 FAINTED, HP, STATUS, BOOSTS, MEGA = 4, 5, 6, 14, 21
 STATUSES = ("none", "burn", "freeze", "paralysis", "poison", "toxic", "sleep")
@@ -36,7 +36,7 @@ def public_effects(feat):
 
 
 
-def public_active(ids, features, names, offset=ROSTER_SIZE):
+def public_active(ids, features, names, offset=ROSTER_SIZE, *, items=None, abilities=None):
     """Read only two visible active slots; unobserved/ambiguous slots fail closed.
 
     names is a species-ID dictionary, never a positional lookup into the foe
@@ -62,7 +62,7 @@ def public_active(ids, features, names, offset=ROSTER_SIZE):
             raise RuntimeError("Invalid public HP in OpenVGC observation")
         statuses = feat[STATUS:STATUS + len(STATUSES)]
         status = STATUSES[int(np.argmax(statuses))] if np.max(statuses) > 0.5 else None
-        out.append({
+        entry = {
             "slot": slot,
             "species_id": species,
             "species": names.get(species),
@@ -72,11 +72,43 @@ def public_active(ids, features, names, offset=ROSTER_SIZE):
             "boosts": [int(round(float(v) * 6)) for v in feat[BOOSTS:BOOSTS + 7]],
             "mega": bool(feat[MEGA] > 0.5),
             "effects": [] if feat[FAINTED] > .5 else public_effects(feat),
-        })
+        }
+        # Only explicitly open-sheet observations may certify an empty item.
+        # IDs from the observation select names; inspect never selects them.
+        if items is not None:
+            item_id = int(token[ITEM])
+            if item_id == 0:
+                entry["item"] = ""
+            elif item_id in items:
+                entry["item"] = items[item_id]
+        if abilities is not None and int(token[ABILITY]) in abilities:
+            entry["ability"] = abilities[int(token[ABILITY])]
+        out.append(entry)
     return out
 
 
-def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None):
+EXTRA_PUBLIC_VOLATILES = (
+    "Leech Seed", "Curse", "Aqua Ring", "Ingrain", "Torment", "Magnet Rise", "Attract",
+)
+
+
+def add_native_volatiles(active, state, side):
+    """Use only the visible active SLOT, not species/bench or Illusion identity."""
+    native = state["sides"][side]
+    for slot, mon in enumerate(active):
+        if mon is None or mon["fainted"] or slot >= len(native["active"]):
+            continue
+        index = native["active"][slot]
+        if not 0 <= index < len(native["mons"]):
+            continue
+        flags = native["mons"][index].get("public_volatiles", ())
+        # Strict allowlist: discard unknown metadata and never copy raw records.
+        mon["effects"].extend({"id": name.lower().replace(" ", ""), "name": name}
+                              for name in EXTRA_PUBLIC_VOLATILES if name in flags)
+    return active
+
+
+def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None, open_sheets=False):
     import vgc_engine as ve
     if ve.OBS_VERSION != OBS_VERSION:
         raise RuntimeError("Unsupported OpenVGC observation schema")
@@ -102,8 +134,20 @@ def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None)
                 rows = np.flatnonzero(feats[0, offset*6:(offset+1)*6, flag] > .5)
                 if len(rows) == 1 and int(rows[0]) in bring[side]:
                     actor_map[side*4 + bring[side].index(int(rows[0]))] = ("p1" if offset == 0 else "p2") + "ab"[slot]
-    return {"active": public_active(ids[0], feats[0], names),
-            "own_effects": [m["effects"] if m else [] for m in public_active(ids[0], feats[0], names, offset=0)],
+    item_names, ability_names = None, None
+    if open_sheets:
+        # Decode only observed IDs, using both sheet and current names as a
+        # vocabulary. Neither hidden reserve names nor item/ability IDs leak.
+        candidates = [m for team in sheets for m in team]
+        candidates += [m for side in state["sides"] for m in side["mons"]]
+        def vocabulary(kind):
+            return {ident: value for m in candidates
+                    if (value := m.get(kind)) and (ident := int(ve.lookup(kind, value))) > 0}
+        item_names, ability_names = vocabulary("item"), vocabulary("ability")
+    foe = add_native_volatiles(public_active(ids[0], feats[0], names, items=item_names,
+                                            abilities=ability_names), state, 1-human_side)
+    own = add_native_volatiles(public_active(ids[0], feats[0], names, offset=0), state, human_side)
+    return {"active": foe, "own_effects": [m["effects"] if m else [] for m in own],
             "preview": [m["species"] for m in sheets[1-human_side]]}
 
 
@@ -135,6 +179,22 @@ def check_projection():
     feats[8, HP] = .01
     feats[6, 39:49] = .33
     assert public_active(ids, feats, names) == before
+    # Explicitly open sheets: only visible token IDs select names. Empty is
+    # distinct from unknown; closed-sheet projection still exports no item.
+    ids[6, ITEM], ids[6, ABILITY], ids[7, ITEM] = 12, 34, 0
+    public = public_active(ids, feats, names, items={12:"Sitrus Berry"}, abilities={34:"Intimidate"})
+    assert public[0]["item"] == "Sitrus Berry" and public[0]["ability"] == "Intimidate"
+    assert public[1]["item"] == "" and "ability" not in public[1]
+    assert "item" not in public_active(ids, feats, names)[0]
+    state = {"sides":[{}, {"active":[1,0], "mons":[
+        {"public_volatiles":["Aqua Ring"]}, {"public_volatiles":["Leech Seed", "hidden"]},
+        {"public_volatiles":["Curse"]}]}]}
+    add_native_volatiles(public, state, 1)
+    assert "leechseed" in {e["id"] for e in public[0]["effects"]}
+    assert "aquaring" in {e["id"] for e in public[1]["effects"]}
+    assert "Curse" not in str(public) and "hidden" not in str(public)
+    empty = [None, None]
+    assert add_native_volatiles(empty, state, 1) == [None, None]
     # Illusion: the observed ID wins, not the hidden holder's row.
     ids[6, 0] = 102
     assert public_active(ids, feats, names)[0]["species"] == "Visible B"
@@ -229,7 +289,8 @@ def observed_roster(previous, before, after, events=()):
             return
         hp = mon["hp_fraction"]
         ko = faint or bool(mon["fainted"]) or hp == 0
-        roster[key] = {"hp_fraction": 0.0 if ko else hp, "fainted": ko}
+        roster[key] = {"hp_fraction": 0.0 if ko else hp, "fainted": ko,
+                       **{k: mon[k] for k in ("item", "ability") if k in mon}}
     for event in events:
         if event["kind"] == "faint" and event["slot"] in ("p2a", "p2b"):
             record(before["active"]["ab".index(event["slot"][-1])], True)
@@ -261,4 +322,11 @@ def check_observed_roster():
     assert seen["gardevoir"]["hp_fraction"] == 1 and "raichu" not in seen
     ambiguous = view(mon("Heatran",.1),mon("Heatran",.7))
     assert observed_roster(ko, replaced, ambiguous) == ko
+    first = view(dict(mon("Gardevoir",1),item="Sitrus Berry",ability="Trace"),mon("Heatran",1))
+    a = observed_roster({}, first, first)
+    second = view(dict(mon("Gardevoir",.75),item="",ability="Intimidate"),mon("Heatran",1))
+    b = observed_roster(a,first,second)
+    c = observed_roster(b,second,switched)
+    assert c["gardevoir"]["item"] == "" and c["gardevoir"]["ability"] == "Intimidate"
+    assert a["gardevoir"]["item"] == "Sitrus Berry" and "item" not in c["raichu"]
     print("PASS: public roster HP, Mega, bench persistence, KO, ambiguity and rewind memory", flush=True)

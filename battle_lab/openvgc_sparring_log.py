@@ -80,6 +80,7 @@ def visible_slots(view):
             slots["p2" + "ab"[i]] = {
                 "species": mon["species"], "hp": shown_hp(mon["hp_fraction"]),
                 "status": mon.get("status") or "", "boosts": mon["boosts"], "effects": mon.get("effects"),
+                "item": mon.get("item"), "ability": mon.get("ability"),
             }
     return slots
 
@@ -185,13 +186,13 @@ def delta_log(before, after, events=(), details=()):
                 add(name + ": " + STATUS[status] + ".")
             elif prev["status"] in STATUS and status in ("", "none"):
                 add(name + " se recuperó de " + STATUS[prev["status"]] + ".")
-        # Own held item/ability are native known state. For the opponent these
-        # keys are absent; do not infer from a change of HP or the open sheet.
-        if slot.startswith("p1"):
-            if prev.get("item") is not None and mon.get("item") is not None and prev["item"] != mon["item"]:
-                add(f"{name}: objeto " + (mon["item"] or "retirado") + ".")
-            if prev.get("ability") and mon.get("ability") and prev["ability"] != mon["ability"]:
-                add(f"{name}: habilidad {mon['ability']}.")
+        # Only compare two confirmed values. Old archives or closed sheets
+        # cannot be interpreted as missing/consumed items.
+        old_item, new_item = prev.get("item"), mon.get("item")
+        if old_item is not None and new_item is not None and old_item != new_item:
+            add(f"{name}: objeto " + (new_item if new_item else f"{old_item} retirado") + ".")
+        if prev.get("ability") and mon.get("ability") and prev["ability"] != mon["ability"]:
+            add(f"{name}: habilidad {mon['ability']}.")
         if prev["effects"] is not None and mon["effects"] is not None:
             old_effects = {e["id"]: e for e in prev["effects"]}
             new_effects = {e["id"]: e for e in mon["effects"]}

@@ -129,6 +129,20 @@ class PublicLogTest(unittest.TestCase):
         self.assertNotIn("Hidden",str(entries))
         self.assertNotIn("Golpe crítico",str(entries))
 
+    def test_open_item_changes_and_legacy_unknown(self):
+        before = fixture()
+        before["opponent"]["active"][0]["item"] = "Sitrus Berry"
+        before["opponent"]["active"][0]["ability"] = "Flash Fire"
+        after = deepcopy(before)
+        after["opponent"]["active"][0]["item"] = ""
+        after["opponent"]["active"][0]["ability"] = "Flame Body"
+        lines = resolution_log(before, [after], after, [])
+        self.assertTrue(any("Sitrus Berry retirado" in e["text"] for e in lines))
+        self.assertTrue(any("habilidad Flame Body" in e["text"] for e in lines))
+        unknown = fixture()
+        self.assertEqual(resolution_log(unknown, [after], after, []), ())
+        self.assertEqual(resolution_log(before, [unknown], unknown, []), ())
+
     def test_native_public_effects_and_hazard_layers(self):
         a=fixture()
         a["own"]["active_effects"]=[[]]

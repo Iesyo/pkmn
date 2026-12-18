@@ -11,9 +11,9 @@ puede interpretar: no se inventa HP, duración ni fuente.
 
 | Capa | Cobertura de esta revisión | Límite |
 | --- | --- | --- |
-| Mecánicas | OpenVGC fijado: comprobación dirigida de Tailwind, Substitute (coste real y observación en ambos lados), Taunt que impide Trick Room y control positivo Trick Room | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
+| Mecánicas | OpenVGC fijado: 11/11 casos aprobados en ROG con v5; batería ampliada a 30 escenarios para v6 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
 | Observación nativa v6 | Estados volátiles públicos de ocupantes visibles, contadores públicos de Perish Song/Stockpile; mismo campo, log y archivo | Estados que la observación no proporciona no se deducen. No se exponen reservas, elección no ejecutada, Choice lock, duración de sueño ni HP interno rival |
-| Trace v5 (v4 + bloqueos públicos) | Estado de Magic/Wonder Room, Fairy Lock, deportes, Mist, Lucky Chant, Pledge, hazards y guardias del motor; solo añade lectura a inspect, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
+| Trace v6 (v5 + volátiles públicos) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
 | Replay Showdown | Inicio, fin, transitorios, cambio de ocupante, conteos explícitos, capas, cambios de bando y boosts, objetos/habilidades revelados y eventos adicionales | Una animación genérica no equivale a implementar una nueva mecánica. No todos los comandos históricos o exclusivos de otros formatos están proyectados |
 | Renderer compartido | Indicadores por Pokémon/bando, capas, Substitute, efectos de área, estados persistentes y activación; mismo estado al avanzar/retroceder | Replays nativos antiguos no pueden recuperar información no registrada |
 
@@ -46,12 +46,39 @@ lo muestra en frames de acción y, en v5, conserva el estado si una sustitución
 pausa el turno. Lo limpia en decisiones posteriores al turno completo. Los
 replays ya archivados con versiones anteriores mantienen su información original.
 
-Los ocho casos nuevos están preparados pero necesitan ejecutarse en el binario
-v5 de ROG. La comprobación de clima/terreno solo acredita estado y duración,
+Los once casos de la segunda fase pasaron en ROG con trace v5. La comprobación de clima/terreno solo acredita estado y duración,
 no todos sus modificadores de daño. El smoke usa equipos sintéticos aislados,
 no es una validación de legalidad de sets ni un sustituto de pruebas de cada
 efecto y sus interacciones. Continúan pendientes efectos restantes, visual
 en los tres módulos y typecheck/build.
+
+## Tercera fase: 30 escenarios (19 adicionales)
+
+| Familia | Nuevos casos |
+| --- | --- |
+| Estados | Flame Orb + daño residual; comparación de daño físico con Burn; Toxic Orb + escalada; Toxic Spikes + Poison; Nuzzle + Paralysis; Ice Beam + Freeze (con semillas fijas acotadas) |
+| Volátiles | Leech Seed + daño/cambio; Encore/Disable + máscara real; Confusion + fin por cambio |
+| Items | Focus Sash + control letal; Sitrus Berry + Belly Drum; Life Orb + recoil; Leftovers + curación; Choice Scarf + orden y máscara; Covert Cloak + prevención de flinch |
+| Habilidades | Armor Tail + control de prioridad; Intimidate + Clear Amulet; Lightning Rod + redirección y boost |
+
+Trace v6 registra también el bloqueo de prioridad por Armor Tail/Dazzling/Queenly Majesty en la rama real por objetivo. Añade presencia pública de Leech Seed, Curse, Aqua Ring,
+Ingrain, Torment, Magnet Rise y Attract en ocupantes activos, sin revelar
+identidades de fuente ni duración privada. No modifica la observación del modelo
+ni OBS_VERSION. Para hojas abiertas, la proyección usa IDs de objeto/habilidad
+de la observación para el ocupante aparente, nunca la identidad o inventario
+de una reserva. El cero de objeto significa ausencia solo en hojas abiertas;
+las observaciones antiguas sin campo siguen siendo desconocidas. El log compara
+valores confirmados y no atribuye consumo o causa específica si no se registró.
+El renderer y el roster conservan último estado público al salir del campo;
+el paste rival conserva sus valores originales. La representación de Illusion
+sigue la identidad aparente de la observación y no revela la identidad real.
+
+Los 19 escenarios adicionales se prepararon a partir de la lógica fijada:
+requieren compilar/ejecutar en ROG. Las pruebas de estados aleatorios usan un
+conjunto acotado de semillas reproducibles, no alteran el RNG del motor.
+No certifican todas las interacciones, ni todos los efectos adicionales de
+volátiles, habilidades u objetos. Sigue pendiente typecheck/build y
+comprobación visual de los tres visores.
 
 ## Comprobaciones locales
 
@@ -66,7 +93,7 @@ py -3.11 scripts/check-openvgc-battle-effects.py
 ```
 
 La última orden usa el Python del runtime activo e imprime el binario que
-comprueba. La compilación v5 conserva la extensión oficial intacta y verifica
+comprueba. La compilación v6 conserva la extensión oficial intacta y verifica
 el smoke de sesión antes de instalar; no activa otro modelo ni modifica
 historial. Confirmar aparte typecheck/build y los indicadores en Sparring,
 Analyzer y matchup. El smoke dirigido no sustituye el corpus diferencial de

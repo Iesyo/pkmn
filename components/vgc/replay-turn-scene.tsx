@@ -1,6 +1,6 @@
 "use client";
 
-import { HeldItemLabel } from "@/components/vgc/held-item-label";
+import { HeldItemIcon, HeldItemLabel } from "@/components/vgc/held-item-label";
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack, SkipBack, SkipForward, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
@@ -48,6 +48,7 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, outcomes, s
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
   const volatiles=mon.volatiles??[];
+  const held=mon.item??sheet?.item;
   const volatileText=(v:(typeof volatiles)[number])=>battleEffectLabel(v.name)+(v.count==null?"":" · "+v.count);
   return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
 
@@ -61,7 +62,7 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, outcomes, s
       {mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
     </div>
     {volatiles.length>0&&<div className="pointer-events-none absolute inset-x-0 bottom-7 z-10 flex max-h-10 flex-wrap justify-center gap-0.5 overflow-hidden" aria-label={volatiles.map(volatileText).join(", ")}>{volatiles.map(v=><span key={v.id} className="rounded border border-violet-600/30 bg-white/95 px-1 text-[10px] font-semibold text-violet-900" title={volatileText(v)}>{volatileText(v)}</span>)}</div>}
-    <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>
+    <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="inline-flex max-w-full items-center justify-center gap-1 text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}{held&&<span title={(mon.item===undefined?"Objeto inicial: ":"Objeto actual: ")+held}><HeldItemIcon item={held} size={16}/></span>}</span></div>
     <div tabIndex={0} role={selectable?"button":undefined} onClick={selectable?onSelect:undefined} onKeyDown={e=>{if(selectable&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onSelect?.();}}} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")+(selectable?" · seleccionar objetivo":"")} className="absolute inset-0 outline-none">
       <div className={"pointer-events-none absolute left-1/2 z-50 hidden w-60 -translate-x-1/2 rounded-md border border-slate-300 bg-[#f6f7f0] p-3 text-left text-xs text-slate-700 shadow-xl group-hover:block group-focus-within:block "+(near?"bottom-full":"top-full")}>
         <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}{sheet?.hp!=null&&sheet.max_hp!=null?" · "+sheet.hp+"/"+sheet.max_hp:""}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{volatiles.map(v=><p key={v.id}>{volatileText(v)}</p>)}{!sheet&&mon.item!==undefined&&<p>Objeto: {mon.item?<HeldItemLabel item={mon.item}/>:"—"}</p>}{!sheet&&(mon.ability||mon.abilitySuppressed)&&<p>Habilidad: {mon.abilitySuppressed?"Anulada":mon.ability}</p>}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {mon.abilitySuppressed?"Anulada":(mon.ability??sheet.ability)||"—"}</p><p>Objeto: <HeldItemLabel item={mon.item??sheet.item} /></p>{sheet.nature&&<p>Naturaleza: {sheet.nature}</p>}<div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map((m,i)=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}{sheet.pp?.[i]!=null?" · "+sheet.pp[i]+" PP":""}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}

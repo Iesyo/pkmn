@@ -64,7 +64,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 5 }
+    fn sparring_trace_version(&self) -> u8 { 6 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -157,6 +157,7 @@ def patch(root):
     # All these branches are real target-protection outcomes, not misses.
     # Keep their existing control flow and the public "blocked" event schema.
     protection_branches = (
+        '            || crate::abilities::self_or_ally_unbroken(battle, target, engine_data::abilities_table::ability_ids::DAZZLING, breaks_molds_mon(mon_at(battle, actor))))\n    {',
         '        && (effects.wide_guard_blocks_status || move_data.category != Category::Status)\n    {',
         '    if guarded_priority && protectable && battle.sides[target.side as usize].side_conditions.quick_guard {',
         '    if move_priority > 0 && battle.field.terrain == crate::field::Terrain::Psychic && target.side != actor.side && is_grounded(mon_at(battle, target)) {',
@@ -192,6 +193,24 @@ def patch(root):
         [f'            c.set_item("{name}", sc.{name})?;\n' for name in layers] +
         [f'            c.set_item("{name}", sc.{name} as u8)?;\n' for name in booleans]) + side_anchor)
 
+    # Read public, visible volatile presence without modifying the policy's
+    # OBS_VERSION or feature vector. Never export source identities or counters.
+    mon_anchor = '                md.set_item("pp", m.pp.to_vec())?;'
+    extra = """
+                use engine_core::mon::{volatile_flags, condition_ids};
+                let public_volatiles: Vec<&str> = [
+                    (m.leech_seeder != 0, "Leech Seed"),
+                    (m.volatiles.has(volatile_flags::CURSED), "Curse"),
+                    (m.volatiles.has(volatile_flags::AQUA_RING), "Aqua Ring"),
+                    (m.volatiles.has(volatile_flags::INGRAIN), "Ingrain"),
+                    (m.volatiles.has(volatile_flags::TORMENT), "Torment"),
+                    (m.magnet_rise_turns > 0, "Magnet Rise"),
+                    (m.volatiles.conds.has(condition_ids::ATTRACT), "Attract"),
+                ].iter().filter_map(|&(active, name)| active.then_some(name)).collect();
+                md.set_item("public_volatiles", public_volatiles)?;
+"""
+    py = once(py, mon_anchor, mon_anchor + extra)
+
     turn.write_text(core, encoding="utf-8")
     binding.write_text(py, encoding="utf-8")
 
@@ -225,7 +244,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==5;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==6;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)

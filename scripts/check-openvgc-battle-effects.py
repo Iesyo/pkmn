@@ -25,8 +25,13 @@ if __name__ == "__main__" and len(sys.argv)>2:
         sys.path.insert(0, str(trace))
 
 from openvgc_sparring_session import masks, step, FORMAT, public_position, public_timeline
-from openvgc_sparring_view import observe_view, observed_roster
+from openvgc_sparring_view import observe_view as _observe_view, observed_roster
 from openvgc_sparring_log import side_timers, resolution_log
+
+def observe_view(*args, **kwargs):
+    # The native test pools always use explicit open team sheets.
+    return _observe_view(*args, **kwargs, open_sheets=True)
+
 
 def choose(pool, side, slot, move, target=None):
     # Native move/target action encoding (0..15); mask is authoritative.
@@ -284,11 +289,273 @@ def weather_terrain(base):
         assert view(pool, teams, state, side)["field"] == state["field"]
 
 
+def public_status(pool, teams, state, side, slot, expected):
+    assert observe_view(pool, 1-side, teams, state)["active"][slot]["status"] == expected
+    assert "hp" not in observe_view(pool, 1-side, teams, state)["active"][slot]
+
+
+def residual_orb(base, *, toxic):
+    bring = [[3, 1, 0, 2], [0, 1, 2, 3]]
+    item = "Toxic Orb" if toxic else "Flame Orb"
+    code, status = (5, "toxic") if toxic else (1, "burn")
+    pool, teams = make_pool(base, [(0, 3, base[3]["moves"], item)], bring)
+    result = play(pool, [PASSIVE, PASSIVE])
+    m = active_mon(result, 0, 0)
+    assert m["status"] == code and m["hp"] == m["max_hp"], f"{item}: initial status/timing"
+    public_status(pool, teams, result, 0, 0, status)
+    hp = m["hp"]
+    for stage in (1, 2):
+        result = play(pool, [PASSIVE, PASSIVE])
+        m = active_mon(result, 0, 0)
+        expected = max(1, m["max_hp"]//16) * (stage if toxic else 1)
+        assert hp-m["hp"] == expected, f"{item}: expected {expected}, actual {hp-m['hp']}"
+        hp = m["hp"]
+        public_status(pool, teams, result, 0, 0, status)
+
+
+def poison_spikes(base):
+    glimmora = dict(species="Glimmora", ability="Toxic Debris", item="Focus Sash",
+                    moves=["Toxic Spikes", "Power Gem", "Sludge Bomb", "Protect"],
+                    nature="Timid", evs={"hp":2,"spa":32,"spe":32})
+    bring = [[2,1,0,3],[0,1,3,2]]
+    pool, teams = make_pool(base, [], bring, replacements=[(0,2,glimmora)])
+    state = play(pool, [[("Toxic Spikes",),PROTECT], PASSIVE])
+    assert side_timers(state,1)["toxic_spikes"] == 1
+    state = play(pool, [PASSIVE,[("switch","Farigiraf"),PROTECT]])
+    mon = active_mon(state,1,0)
+    assert mon["species"] == "Farigiraf" and mon["status"] == 4
+    assert mon["max_hp"]-mon["hp"] == mon["max_hp"]//8, "regular poison residual"
+    public_status(pool,teams,state,1,0,"poison")
+
+
+def paralysis(base):
+    raichu = dict(species="Raichu", ability="Lightning Rod", item="Covert Cloak",
+                  moves=["Nuzzle","Thunderbolt","Fake Out","Protect"],
+                  nature="Timid", evs={"hp":2,"spa":32,"spe":32})
+    bring = [[0,1,2,3],[0,1,2,3]]
+    edits=[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)]
+    pool, teams = make_pool(base, edits, bring, replacements=[(0,0,raichu)])
+    state = play(pool, [[("Nuzzle",0),PROTECT],[("Tailwind",),PROTECT]])
+    assert active_mon(state,1,0)["status"] == 3
+    public_status(pool,teams,state,1,0,"paralysis")
+
+
+def leech_seed(base):
+    bring = [[2,1,0,3],[1,0,2,3]]
+    edits = [(0,2,["Leech Seed","Giga Drain","Sludge Bomb","Protect"],None),
+             (1,1,["Bulk Up","Flare Blitz","Fake Out","Protect"],"Clear Amulet")]
+    # Accuracy is not forced; use fixed seeds and require a real successful application.
+    for seed in (4242,4243,4244,4245):
+        pool, teams = make_pool(base,edits,bring,seed=seed)
+        initial=pool.inspect(0)
+        state=play(pool,[[("Leech Seed",0),PROTECT],[("Bulk Up",),PROTECT]])
+        target=active_mon(state,1,0)
+        old=active_mon(initial,1,0)
+        if old["hp"]==target["hp"]:
+            continue
+        assert old["hp"]-target["hp"]==old["max_hp"]//8
+        assert "leechseed" in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+        assert "leechseed" in ids(observe_view(pool,1,teams,state)["own_effects"][0])
+        state=play(pool,[PASSIVE,[("switch","Charizard"),PROTECT]])
+        assert "leechseed" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+        assert active_mon(state,1,0)["hp"]==active_mon(state,1,0)["max_hp"]
+        return
+    raise AssertionError("no successful Leech Seed in fixed seed set")
+
+
+def move_restriction(base, *, encore):
+    bring=[[0,1,2,3],[3,0,1,2]]
+    move="Encore" if encore else "Disable"
+    pool,teams=make_pool(base,[(0,0,[move,"Heat Wave","Air Slash","Protect"],None),
+                                 (1,3,base[3]["moves"],"Leftovers")],bring)
+    play(pool,[PASSIVE,[("Hyper Voice",),PROTECT]])
+    state=play(pool,[[(move,0),PROTECT],[("Trick Room",) if encore else ("Hyper Voice",),PROTECT]])
+    assert move.lower() in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+    allowed=masks(pool)[0][1][0]
+    moves=list(active_mon(state,1,0)["moves"])
+    def legal(m):
+        return bool(allowed & (15 << (4*moves.index(m))))
+    assert legal("Hyper Voice")==encore
+    if encore:
+        assert not legal("Protect") and state["field"]["trick_room"]==0
+    else:
+        assert legal("Protect")
+
+
+def confusion(base):
+    bring=[[3,1,0,2],[0,1,2,3]]
+    pool,teams=make_pool(base,[(0,3,["Confuse Ray","Hyper Voice","Trick Room","Protect"],None),
+                                 (1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],bring)
+    state=play(pool,[[("Confuse Ray",0),PROTECT],[("Tailwind",),PROTECT]])
+    assert "confusion" in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+    state=play(pool,[PASSIVE,[("switch","Venusaur"),PROTECT]])
+    assert "confusion" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+
+
+def focus_sash(base):
+    bring=[[0,1,2,3],[2,1,0,3]]
+    edits=[(0,0,["Sunny Day","Fire Pledge","Air Slash","Protect"],None),
+           (1,2,["Growth","Giga Drain","Sludge Bomb","Protect"],None)]
+    for item in ("Clear Amulet","Focus Sash"):
+        pool,teams=make_pool(base,edits+[(1,2,edits[1][2],item)],bring)
+        play(pool,[[("Sunny Day",),PROTECT],PASSIVE])
+        state,frames,log=traced(pool,teams,bring,[[("Fire Pledge",0),PROTECT],[("Growth",),PROTECT]])
+        m=active_mon(state,1,0)
+        if item=="Focus Sash":
+            assert m["hp"]==1 and not m["item"]
+            assert observe_view(pool,0,teams,state)["active"][0]["item"]==""
+            assert any("Focus Sash retirado" in e["text"] for e in log)
+        else:
+            assert m["hp"]==0, "without Focus Sash the hit must KO"
+
+
+def sitrus_berry(base):
+    bring=[[0,1,2,3],[0,1,2,3]]
+    mon=dict(species="Azumarill",ability="Huge Power",item="Sitrus Berry",
+             moves=["Belly Drum","Aqua Jet","Play Rough","Protect"],nature="Adamant",
+             evs={"hp":0,"atk":32,"def":2})
+    # Sitrus triggers at <= half; explicitly choose an even native HP fixture.
+    for points in range(4):
+        mon["evs"]["hp"]=points
+        pool,teams=make_pool(base,[],bring,replacements=[(0,0,mon)])
+        hp=active_mon(pool.inspect(0),0,0)["max_hp"]
+        if hp%2==0:
+            break
+    else:
+        raise AssertionError("no even HP fixture for Sitrus")
+    state,frames,log=traced(pool,teams,bring,[[("Belly Drum",),PROTECT],PASSIVE],perspective=1)
+    m=active_mon(state,0,0)
+    assert m["hp"]==hp//2+hp//4 and m["boosts"][0]==6 and m["item"]==""
+    assert observe_view(pool,1,teams,state)["active"][0]["item"]==""
+    assert any("Sitrus Berry retirado" in e["text"] for e in log)
+
+
+def passive_items(base, *, life_orb):
+    bring=[[0,1,2,3],[1,0,2,3]]
+    moves=["Dragon Pulse","Substitute","Air Slash","Protect"]
+    edits=[(0,0,moves,None),(1,1,["Bulk Up","Flare Blitz","Fake Out","Protect"],None)]
+    for active in (False,True):
+        item=("Life Orb" if life_orb else "Leftovers") if active else "Clear Amulet"
+        # The default Garchomp may already hold Clear Amulet; it isn't brought.
+        pool,teams=make_pool(base,edits+[(0,0,moves,item)],bring)
+        hp=active_mon(pool.inspect(0),0,0)["max_hp"]
+        state=play(pool,[[("Dragon Pulse",0) if life_orb else ("Substitute",),PROTECT],[("Bulk Up",),PROTECT]])
+        expected=hp-(hp//10 if active else 0) if life_orb else hp-hp//4+(hp//16 if active else 0)
+        assert active_mon(state,0,0)["hp"]==expected, f"{item}: expected HP {expected}"
+        if life_orb:
+            assert active_mon(state,1,0)["hp"]<active_mon(state,1,0)["max_hp"]
+
+
+def fake_out_prevention(base, *, armor_tail):
+    bring=[[1,0,2,3],[0,3,1,2]]
+    for enabled in (False,True):
+        farigiraf=deepcopy(base[3])
+        farigiraf["ability"]="Armor Tail" if armor_tail and enabled else "Cud Chew"
+        item="Covert Cloak" if not armor_tail and enabled else "Charizardite Y"
+        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],item)],bring,
+                             replacements=[(1,3,farigiraf)])
+        state,frames,_=traced(pool,teams,bring,[[("Fake Out",0),PROTECT],[("Tailwind",),PROTECT]])
+        assert bool(side_timers(state,1)["tailwind"])==enabled
+        flinch=any(d["kind"]=="flinch" and d["target"]=="p2a" for f in frames for d in f["details"])
+        assert flinch != enabled
+        if armor_tail and enabled:
+            assert active_mon(state,1,0)["hp"]==active_mon(state,1,0)["max_hp"]
+            assert any(d["kind"]=="blocked" and d["target"]=="p2a" and d["move"]=="Fake Out"
+                       for f in frames for d in f["details"]), "missing confirmed priority block"
+        else:
+            assert active_mon(state,1,0)["hp"]<active_mon(state,1,0)["max_hp"]
+
+
+def intimidate(base):
+    bring=[[5,0,1,2],[1,0,2,3]]
+    for protected in (False,True):
+        pool,teams=make_pool(base,[(0,5,base[5]["moves"],"Clear Amulet" if protected else "Life Orb")],bring)
+        state=pool.inspect(0)
+        expected=0 if protected else -1
+        assert active_mon(state,0,0)["boosts"][0]==expected
+        assert observe_view(pool,1,teams,state)["active"][0]["boosts"][0]==expected
+
+
+def freeze(base):
+    vaporeon=dict(species="Vaporeon",ability="Water Absorb",item="Covert Cloak",
+                  moves=["Ice Beam","Surf","Protect","Helping Hand"],nature="Modest",
+                  evs={"hp":32,"spa":32,"def":2})
+    bring=[[0,1,2,3],[0,1,2,3]]
+    # Freeze is a random secondary: bounded fixed seeds, never inject status.
+    for seed in range(4242,4290):
+        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
+                             bring,seed=seed,replacements=[(0,0,vaporeon)])
+        state=play(pool,[[("Ice Beam",0),PROTECT],[("Tailwind",),PROTECT]])
+        if active_mon(state,1,0)["status"]==2:
+            public_status(pool,teams,state,1,0,"freeze")
+            return
+    raise AssertionError("no native freeze in bounded seeds")
+
+
+def choice_scarf(base):
+    bring=[[0,1,2,3],[0,1,2,3]]
+    moves=["Dragon Pulse","Heat Wave","Air Slash","Protect"]
+    fast=deepcopy(base[0]);fast["nature"]="Timid";fast["moves"]=moves
+    for scarf in (False,True):
+        pool,teams=make_pool(base,[(0,0,moves,"Choice Scarf" if scarf else "Charizardite Y")],
+                             bring,replacements=[(1,0,fast)])
+        state,frames,_=traced(pool,teams,bring,[[("Dragon Pulse",0),PROTECT],[("Dragon Pulse",0),PROTECT]])
+        order=[e["slot"] for f in frames for e in f["events"]
+               if e["kind"]=="move" and e["move"]=="Dragon Pulse"]
+        assert order==(["p1a","p2a"] if scarf else ["p2a","p1a"]), f"Choice Scarf: actual order {order}"
+        legal=masks(pool)[0][0][0]
+        assert bool(legal & (15<<12))!=scarf, "Choice Scarf lock mask"
+        # Do not disclose private choice lock counters or future selected move.
+        visible=observe_view(pool,1,teams,state)["active"][0]
+        assert "choicelocked" not in ids(visible["effects"])
+
+
+def lightning_rod(base):
+    raichu=dict(species="Raichu",ability="Static",item="Covert Cloak",
+                moves=["Thunderbolt","Fake Out","Nuzzle","Protect"],nature="Timid",
+                evs={"hp":2,"spa":32,"spe":32})
+    bring=[[0,1,2,3],[0,1,2,3]]
+    for enabled in (False,True):
+        redirect=deepcopy(raichu)
+        redirect["ability"]="Lightning Rod" if enabled else "Static"
+        redirect["moves"]=["Agility","Thunderbolt","Nuzzle","Protect"]
+        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
+                             bring,replacements=[(0,0,raichu),(1,1,redirect)])
+        state=play(pool,[[("Thunderbolt",0),PROTECT],[("Tailwind",),("Agility",)]])
+        target=active_mon(state,1,0);redirector=active_mon(state,1,1)
+        assert (target["hp"]==target["max_hp"])==enabled
+        assert redirector["boosts"][2]==int(enabled)
+        assert observe_view(pool,0,teams,state)["active"][1]["boosts"][2]==int(enabled)
+
+
+def burn_damage(base):
+    bring=[[5,0,1,2],[3,0,1,2]]
+    compared=0
+    for seed in (4242,4243,4244,4245):
+        damages=[]
+        for burned in (False,True):
+            pool,teams=make_pool(base,[(0,5,base[5]["moves"],"Flame Orb" if burned else "Clear Amulet"),
+                                         (1,3,base[3]["moves"],"Leftovers")],bring,seed=seed)
+            state=play(pool,[PASSIVE,PASSIVE])
+            assert active_mon(state,0,0)["status"]==int(burned)
+            state,frames,_=traced(pool,teams,bring,[[("Dragon Claw",0),PROTECT],[("Trick Room",),PROTECT]])
+            hit=[d for f in frames for d in f["details"]
+                 if d["kind"]=="hit" and d["move"]=="Dragon Claw" and d["target"]=="p2a"]
+            assert len(hit)==1
+            damages.append((hit[0]["percent"],hit[0]["critical"]))
+        if any(critical for _,critical in damages):
+            continue
+        plain,burned=(value for value,_ in damages)
+        assert plain>0 and .38<=burned/plain<=.64, f"burned damage {burned}, control {plain}"
+        compared+=1
+    assert compared>=2,"insufficient noncritical burn comparisons"
+
+
 def main():
     import vgc_engine as engine
     assert engine.OBS_VERSION == 6, "Unsupported observation version"
     print("Engine:", engine.__file__, flush=True)
-    assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 5, "Rebuild the isolated trace v5 first"
+    assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 6, "Rebuild the isolated trace v6 first"
     base = runpy.run_path(str(Path(__file__).with_name("openvgc-rewind-smoke.py")))["TEAM"]
     cases = [
         ("native Tailwind + Substitute, HP cost, both public perspectives", tailwind_substitute),
@@ -302,6 +569,25 @@ def main():
         ("Yawn: delayed sleep and public volatile cleanup", yawn),
         ("Perish Song: native countdown, switch clears, KO", perish_song),
         ("weather replacement preserves independent terrain", weather_terrain),
+        ("Flame Orb: burn and real repeated residual", lambda t:residual_orb(t,toxic=False)),
+        ("Burn: reduced physical damage against matching control", burn_damage),
+        ("Toxic Orb: escalating toxic residual", lambda t:residual_orb(t,toxic=True)),
+        ("Toxic Spikes: regular poison on entry and residual", poison_spikes),
+        ("Nuzzle: native paralysis and public status", paralysis),
+        ("Ice Beam: bounded native freeze and public status", freeze),
+        ("Leech Seed: real HP drain, public marker, switch clears", leech_seed),
+        ("Encore: real move mask and Trick Room prevention", lambda t:move_restriction(t,encore=True)),
+        ("Disable: real move mask", lambda t:move_restriction(t,encore=False)),
+        ("Confusion: confirmed marker and switch cleanup", confusion),
+        ("Focus Sash: lethal hit control, survival and item removal", focus_sash),
+        ("Sitrus Berry: Belly Drum recovery and public removal", sitrus_berry),
+        ("Life Orb: actual recoil only with item", lambda t:passive_items(t,life_orb=True)),
+        ("Leftovers: actual recovery after Substitute", lambda t:passive_items(t,life_orb=False)),
+        ("Choice Scarf: actual speed order and lock mask", choice_scarf),
+        ("Covert Cloak: Fake Out damage but no flinch", lambda t:fake_out_prevention(t,armor_tail=False)),
+        ("Armor Tail: priority immunity control", lambda t:fake_out_prevention(t,armor_tail=True)),
+        ("Intimidate + Clear Amulet: actual boost control", intimidate),
+        ("Lightning Rod: redirection and Special Attack boost", lightning_rod),
     ]
     failures = 0
     for i, (label, case) in enumerate(cases, 1):

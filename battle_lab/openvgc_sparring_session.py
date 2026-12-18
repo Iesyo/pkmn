@@ -162,7 +162,7 @@ def public_timeline(trace, pool, current, side, teams, bring, initial_public, in
         raw_details = raw_frame[2] if len(raw_frame) == 3 else ()
         state = snap.inspect(0)
         next_map = {}
-        public = observe_view(snap, side, teams, state, bring=bring, actor_map=next_map)
+        public = observe_view(snap, side, teams, state, bring=bring, actor_map=next_map, open_sheets=True)
         # A native guard is active in action frames of the current turn only.
         # In a forced step after end-of-turn it is stale, even if inspect has it.
         during_turn = phase != "end" and (current["pending"] == "turn"
@@ -208,7 +208,7 @@ class Session:
         self._lock = RLock()
         pool = self._fresh()
         initial = capture(pool)
-        public = observe_view(pool, self._side, self._teams, initial[0])
+        public = observe_view(pool, self._side, self._teams, initial[0], open_sheets=True)
         seen = observed_roster({}, public, public)
         self._nodes = [_Node(None, None, initial, public, log_entries=initial_log(public_position(initial[0], self._side, public)), rival_seen=seen)]
         self._head = 0
@@ -235,7 +235,7 @@ class Session:
         require_same(capture(pool), self._nodes[0].state, "initial state differs during restore")
         for i in path[1:]:
             require_same(step(pool, self._nodes[i].joint), self._nodes[i].state, f"history divergence at decision {i}")
-        if observe_view(pool, self._side, self._teams, self._nodes[node].state[0]) != self._nodes[node].public:
+        if observe_view(pool, self._side, self._teams, self._nodes[node].state[0], open_sheets=True) != self._nodes[node].public:
             raise RuntimeError("public observation differs during restore")
         return pool
 
@@ -398,14 +398,14 @@ class Session:
             joint = tuple(joint)
             # The native engine checks joint legality, including double switches/mega.
             actor_map = {}
-            observe_view(pool, self._side, self._teams, current[0], bring=self._bring, actor_map=actor_map)
+            observe_view(pool, self._side, self._teams, current[0], bring=self._bring, actor_map=actor_map, open_sheets=True)
             trace = ()
             if hasattr(pool, "step_traced"):
                 trace = pool.step_traced(0, [[list(a) for a in pair] for pair in joint])
                 after = capture(pool)
             else:
                 after = step(pool, joint)
-            public = observe_view(pool, self._side, self._teams, after[0])
+            public = observe_view(pool, self._side, self._teams, after[0], open_sheets=True)
             events = public_actions(current[0], after[0], actor_map, self._side)
             parent = self._nodes[self._head]
             timeline = public_timeline(trace, pool, current[0], self._side, self._teams, self._bring,

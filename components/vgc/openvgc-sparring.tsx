@@ -19,7 +19,7 @@ const API = "/api/battle-lab/openvgc-sparring";
 const ROTATION_KEY="pkmn:openvgc:champions-m-d:rival-rotation:v1";
 type SetSheet = {species:string;item?:string;ability?:string;moves?:string[];nature?:string};
 type OwnMon = {species:string;item:string;ability:string;hp:number;max_hp:number;status:number;boosts:number[];moves:string[];pp:number[]};
-type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean;effects?:PlaybackVolatile[]};
+type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean;item?:string;ability?:string;effects?:PlaybackVolatile[]};
 type Battle = {
   revision:number;node:number;turn:number;pending:string;winner:number|null;status:number;
   human_to_move:boolean;actions:number[];gimmick:number[];forced_mask:number[];min_switches:number;
@@ -27,7 +27,7 @@ type Battle = {
   opponent:{active:(RivalMon|null)[];preview:string[]};
   field:{weather:string;weather_turns?:number;terrain:string;terrain_turns?:number;trick_room:number;gravity?:number};
   opponent_conds?:Record<string,number>;
-  rival_seen?:Record<string,{hp_fraction:number;fainted:boolean}>;
+  rival_seen?:Record<string,{hp_fraction:number;fainted:boolean;item?:string;ability?:string}>;
   battle_log?:LogGroup[];
   history:{node:number;turn:number;pending:string}[];assisted:boolean;
   visible_sheets?:{p1:SetSheet[];p2:SetSheet[]};last_actions?:PublicEvent[];parent_node?:number|null;
@@ -54,7 +54,8 @@ const statusNames = ["","brn","frz","par","psn","tox","slp"];
 function boosts(values:number[]) {return Object.fromEntries(values.map((v,i)=>[stats[i]??String(i),v]));}
 const rosterKey=(v:string)=>v.toLowerCase().replace(/-mega(?:-[xyz])?$/i,"").replace(/[^a-z0-9]/g,"");
 const hpPercent=(fraction:number)=>fraction>0?Math.max(1,Math.min(100,Math.round(fraction*100))):0;
-type SparringBoard=LiveBattleBoard&{ownHp:Record<string,number>;rivalHp:Record<string,number>};
+type CombatSetState={item?:string;ability?:string};
+type SparringBoard=LiveBattleBoard&{ownHp:Record<string,number>;rivalHp:Record<string,number>;ownKnown:Record<string,CombatSetState>;rivalKnown:Record<string,CombatSetState>};
 function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"|"revision">):SparringBoard {
   const active:PlaybackBoard={};
   b.own.active.slice(0,2).forEach((idx,i)=>{
@@ -63,13 +64,15 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
   });
   b.opponent.active.forEach((m,i)=>{
     if(!m?.species)return;
-    active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp_fraction>0?Math.max(1,Math.round(m.hp_fraction*100)):0,status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts),volatiles:m.effects};
+    active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp_fraction>0?Math.max(1,Math.round(m.hp_fraction*100)):0,status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts),item:m.item,ability:m.ability,volatiles:m.effects};
   });
   const effects=projectLiveBattleEffects(b.field,b.own.conds,b.opponent_conds);
   const conditions=effects.map(e=>e.name);
   const ownHp=Object.fromEntries(b.own.mons.map(m=>[rosterKey(m.species),hpPercent(m.hp/Math.max(1,m.max_hp))]));
   const rivalHp=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,m.fainted?0:hpPercent(m.hp_fraction)]));
-  return {active,conditions,effects,revision:b.revision,ownHp,rivalHp};
+  const ownKnown=Object.fromEntries(b.own.mons.map(m=>[rosterKey(m.species),{item:m.item,ability:m.ability}]));
+  const rivalKnown=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,{item:m.item,ability:m.ability}]));
+  return {active,conditions,effects,revision:b.revision,ownHp,rivalHp,ownKnown,rivalKnown};
 }
 function outcomeText(d:PublicDetail){
   const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":"0%"):d.kind==="miss"?"MISS":d.kind==="flinch"?"FLINCH":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?"Sin efecto":"Sustituto";
@@ -94,7 +97,7 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
           if(!p||p.species!==m.species)motions[slot]="switch";
           else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
           else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
-          else if(p.status!==m.status||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts)||JSON.stringify(p.volatiles)!==JSON.stringify(m.volatiles))motions[slot]="status";
+          else if(p.status!==m.status||p.item!==m.item||p.ability!==m.ability||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts)||JSON.stringify(p.volatiles)!==JSON.stringify(m.volatiles))motions[slot]="status";
         }
         const events=point.events??[],moves=events.filter(e=>e.kind==="move");
         const labels:Record<string,string>={};
@@ -139,7 +142,7 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
       // Unmodified upstream has no action HP snapshots. Show the actual result
       // atomically instead of pretending that final HP belongs to earlier moves.
       if(!next.length)next.push({...live,revision:live.revision*1000+999,caption:(battle.last_actions??[]).map(e=>{const name=old.active[e.slot]?.species??"Pokémon";return e.kind==="faint"?name+" se debilitó":name+" usó "+e.move;}).join(" · ")||"Resolución del combate"});
-      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.effects)!==JSON.stringify(live.effects)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
+      else if(JSON.stringify(prior.active)!==JSON.stringify(live.active)||JSON.stringify(prior.conditions)!==JSON.stringify(live.conditions)||JSON.stringify(prior.effects)!==JSON.stringify(live.effects)||JSON.stringify(prior.ownHp)!==JSON.stringify(live.ownHp)||JSON.stringify(prior.rivalHp)!==JSON.stringify(live.rivalHp)||JSON.stringify(prior.ownKnown)!==JSON.stringify(live.ownKnown)||JSON.stringify(prior.rivalKnown)!==JSON.stringify(live.rivalKnown))next.push({...live,revision:live.revision*1000+999,caption:"Efectos finales"});
 
   return next;
 }
@@ -166,15 +169,15 @@ async function loadRivalPaste(candidate:WarRoomCorpusTeam):Promise<string>{
   if(typeof paste!=="string"||!inspectBattleReadyPaste(paste).ready)throw new Error("Paste incompleto");
   return paste;
 }
-function TeamRail({label,sheets,active,seen,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>;own?:boolean}){
+function TeamRail({label,sheets,active,seen,known,own=false}:{label:string;sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>;known:Record<string,CombatSetState>;own?:boolean}){
   const cards=sheets.map(m=>{
     const found=Object.entries(active).find(([slot,v])=>slot.startsWith(own?"p1":"p2")&&rosterKey(v.species)===rosterKey(m.species))?.[1];
     const hp=found?.hp??seen[rosterKey(m.species)]??null;
-    return {species:found?.species??m.species,hp,status:found?.status??"",active:!!found&&hp!==0};
+    return {species:found?.species??m.species,hp,status:found?.status??"",active:!!found&&hp!==0,item:found?.item??known[rosterKey(m.species)]?.item??m.item,ability:found?.ability??known[rosterKey(m.species)]?.ability??m.ability};
   });
   return <ReplayTeamRail label={label} cards={cards} own={own} details={i=>{
     const m=sheets[i],card=cards[i],hp=card.hp;
-    return <><strong>{card.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{card.active?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: <HeldItemLabel item={m.item} /></p><p>Habilidad: {m.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</>;
+    return <><strong>{card.species}</strong><p>PS: {hp==null?"No observados":hp===0?"KO":hp+"%"}{card.active?" · Activo":!own&&hp!=null?" · Última observación":""}</p><p>Objeto: <HeldItemLabel item={card.item} /></p><p>Habilidad: {card.ability||"—"}</p><p>Naturaleza: {m.nature||"—"}</p>{m.moves.map(move=><p key={move}>{move}</p>)}</>;
   }}/>;
 }
 function OpponentSheet({sheets,active,seen}:{sheets:VisibleSet[];active:PlaybackBoard;seen:Record<string,number>}){
@@ -272,7 +275,7 @@ export function NativeSparringAnalyzer({record}:{record:NativeArchive|MatchupDem
     <div className="grid gap-3 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)]">
       <div className="space-y-2">
         <ReplayTurnScene evaluation={demo?undefined:{score:shown,label:"Índice Fast registrado"}} log="" turn={turn} side="p1" players={{p1:ownLabel,p2:record.rival_label}} allowPlayback={false} visibleSets={sheets} live={{...view,animationMs:(view.animationMs??850)/speed}} nativePlayback={nativePlayback} turnControls={turnControls}
-          liveTeams={{own:<TeamRail label={ownLabel} sheets={sheets.p1} active={view.active} seen={view.ownHp} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp}/>}}/>
+          liveTeams={{own:<TeamRail label={ownLabel} sheets={sheets.p1} active={view.active} seen={view.ownHp} known={view.ownKnown} own/>,rival:<TeamRail label={record.rival_label} sheets={sheets.p2} active={view.active} seen={view.rivalHp} known={view.rivalKnown}/>}}/>
       </div>
       <div className="flex h-[clamp(430px,72vh,760px)] min-h-0 flex-col gap-2 rounded-lg border border-white/10 bg-slate-950/50 p-3">
         <div className="shrink-0 space-y-1 text-sm"><h3 className="font-bold">Análisis nativo · Turno {turn}</h3>{!demo&&<p className="text-xs text-slate-300">Evaluación registrada: {score(prevScore)} → {score(postScore)}{prevScore!=null&&postScore!=null?" · Δ "+Math.round(100*(postScore-prevScore))+" pts":""}</p>}{chosen.map((x,i)=><p key={i} className="break-words text-xs text-emerald-100">{x}</p>)}{!demo&&<p className="text-[10px] text-slate-400">El cambio de valoración describe el resultado observado; no califica la decisión ni el azar.</p>}</div>
@@ -528,7 +531,7 @@ export function OpenVgcSparring({team,group,snapshot,corpusTeams,preparedRival}:
     {battle&&display&&<div className="grid items-stretch gap-3 lg:grid-cols-[minmax(0,63fr)_minmax(0,37fr)]">
       <div className="min-w-0 rounded-md border border-white/10 bg-[#151b19]">
         <ReplayTurnScene evaluation={{score:evaluation?.score,label:evaluation?.source==="result"?"Resultado final":animating?"Resolviendo turno":"Evaluación Fast (índice del modelo, no probabilidad calibrada)"}} log="" turn={shownTurn} side="p1" players={{p1:"Tú",p2:rivalLabel||"OpenVGC"}} allowPlayback={false} visibleSets={visibleSets}
-          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} seen={display.ownHp} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active} seen={display.rivalHp}/>}}
+          liveTeams={{own:<TeamRail label="Tú" sheets={(battle.visible_sheets?.p1??battle.own.mons).map(m=>{const actual=!animating?battle.own.mons.find(x=>x.species.replace(/-Mega(?:-[XYZ])?$/i,"")===m.species):undefined;return {...m,ability:m.ability??"",item:m.item??"",moves:m.moves??[],source:"paste" as const,hp:actual?.hp,max_hp:actual?.max_hp};})} active={display.active} seen={display.ownHp} known={display.ownKnown} own/>,rival:<TeamRail label={rivalLabel||"Rival"} sheets={visibleSets.p2} active={display.active} seen={display.rivalHp} known={display.rivalKnown}/>}}
           live={{...display,caption:display.caption??(battle.pending==="over"?"Combate terminado":battle.human_to_move?"Elige tus acciones":"El rival debe cambiar"),animationMs:(display.animationMs??850)/speed,selectableSlots:blocked?[]:fieldTargets,onSelectSlot:pickFieldTarget}}/>
         {!battle.trace_available&&<p className="px-2 py-1 text-xs text-amber-300">Motor sin traza de impactos: la resolución se muestra completa.</p>}
         <div className="min-h-[190px] space-y-2 p-2">
