@@ -13,17 +13,17 @@ import type { WarRoomCorpusTeam } from "@/lib/war-room";
 import { inspectBattleReadyPaste, shuffledSparringCandidates, sparringCorpusCandidates } from "@/lib/war-room-sparring";
 import type { TeamVersion, TeamGroup } from "@/lib/types";
 import {getMoveData as getMoveDetails, type ShowdownSnapshot} from "@/lib/showdown-data";
-import { projectLiveBattleEffects, groupNativeReplayTurns, type PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { projectLiveBattleEffects, groupNativeReplayTurns, type PlaybackVolatile, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 const API = "/api/battle-lab/openvgc-sparring";
 const ROTATION_KEY="pkmn:openvgc:champions-m-d:rival-rotation:v1";
 type SetSheet = {species:string;item?:string;ability?:string;moves?:string[];nature?:string};
 type OwnMon = {species:string;item:string;ability:string;hp:number;max_hp:number;status:number;boosts:number[];moves:string[];pp:number[]};
-type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean};
+type RivalMon = {species:string|null;hp_fraction:number;status:string|null;boosts:number[];fainted:boolean;mega:boolean;effects?:PlaybackVolatile[]};
 type Battle = {
   revision:number;node:number;turn:number;pending:string;winner:number|null;status:number;
   human_to_move:boolean;actions:number[];gimmick:number[];forced_mask:number[];min_switches:number;
-  own:{mons:OwnMon[];active:number[];mega_used:boolean;conds:Record<string,number>};
+  own:{mons:OwnMon[];active:number[];mega_used:boolean;conds:Record<string,number>;active_effects?:PlaybackVolatile[][]};
   opponent:{active:(RivalMon|null)[];preview:string[]};
   field:{weather:string;weather_turns?:number;terrain:string;terrain_turns?:number;trick_room:number;gravity?:number};
   opponent_conds?:Record<string,number>;
@@ -59,11 +59,11 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
   const active:PlaybackBoard={};
   b.own.active.slice(0,2).forEach((idx,i)=>{
     const m=b.own.mons[idx]; if(!m)return;
-    active["p1"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp>0?Math.max(1,Math.round(100*m.hp/Math.max(1,m.max_hp))):0,status:statusNames[m.status]??"",boosts:boosts(m.boosts)};
+    active["p1"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp>0?Math.max(1,Math.round(100*m.hp/Math.max(1,m.max_hp))):0,status:statusNames[m.status]??"",boosts:boosts(m.boosts),item:m.item,ability:m.ability,volatiles:b.own.active_effects?.[i]};
   });
   b.opponent.active.forEach((m,i)=>{
     if(!m?.species)return;
-    active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp_fraction>0?Math.max(1,Math.round(m.hp_fraction*100)):0,status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts)};
+    active["p2"+"ab"[i]]={species:m.species,name:m.species,hp:m.hp_fraction>0?Math.max(1,Math.round(m.hp_fraction*100)):0,status:m.status==="none"?"":m.status??"",boosts:boosts(m.boosts),volatiles:m.effects};
   });
   const effects=projectLiveBattleEffects(b.field,b.own.conds,b.opponent_conds);
   const conditions=effects.map(e=>e.name);
@@ -94,7 +94,7 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
           if(!p||p.species!==m.species)motions[slot]="switch";
           else if(p.hp!=null&&m.hp!=null&&m.hp<p.hp)motions[slot]=m.hp===0?"faint":"damage";
           else if(p.hp!=null&&m.hp!=null&&m.hp>p.hp)motions[slot]="heal";
-          else if(p.status!==m.status||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts))motions[slot]="status";
+          else if(p.status!==m.status||JSON.stringify(p.boosts)!==JSON.stringify(m.boosts)||JSON.stringify(p.volatiles)!==JSON.stringify(m.volatiles))motions[slot]="status";
         }
         const events=point.events??[],moves=events.filter(e=>e.kind==="move");
         const labels:Record<string,string>={};

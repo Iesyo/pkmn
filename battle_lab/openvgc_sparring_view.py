@@ -17,8 +17,26 @@ ACTIVE = (2, 3)
 FAINTED, HP, STATUS, BOOSTS, MEGA = 4, 5, 6, 14, 21
 STATUSES = ("none", "burn", "freeze", "paralysis", "poison", "toxic", "sleep")
 
+# Public active-only features in pinned engine-obs v6. No raw mon, hidden bench,
+# selected moves, Choice lock, exact sleep duration or protect counter.
+PUBLIC_VOLATILES = (
+    (24, "Confusion"), (25, "Taunt"), (26, "Encore"), (27, "Disable"),
+    (28, "Substitute"), (31, "Yawn"), (32, "Partially Trapped"),
+    (33, "Charging"), (34, "Recharge"), (36, "Throat Chop"), (37, "Heal Block"),
+)
 
-def public_active(ids, features, names):
+def public_effects(feat):
+    result = [{"id": name.lower().replace(" ", ""), "name": name}
+              for index, name in PUBLIC_VOLATILES if feat[index] > .5]
+    for index, name, scale, maximum in ((30, "Perish Song", 4, 3), (49, "Stockpile", 3, 3)):
+        value = float(feat[index]) * scale
+        if np.isfinite(value) and 0 < value <= maximum + 1e-6 and abs(value-round(value)) < 1e-5:
+            result.append({"id": name.lower().replace(" ", ""), "name": name, "count": int(round(value))})
+    return result
+
+
+
+def public_active(ids, features, names, offset=ROSTER_SIZE):
     """Read only two visible active slots; unobserved/ambiguous slots fail closed.
 
     names is a species-ID dictionary, never a positional lookup into the foe
@@ -26,8 +44,8 @@ def public_active(ids, features, names):
     species ID actually observed by the human can select a name.
     """
     out = []
-    foe_ids = ids[ROSTER_SIZE:2 * ROSTER_SIZE]
-    foe_features = features[ROSTER_SIZE:2 * ROSTER_SIZE]
+    foe_ids = ids[offset:offset + ROSTER_SIZE]
+    foe_features = features[offset:offset + ROSTER_SIZE]
     for slot, flag in enumerate(ACTIVE):
         visible = np.flatnonzero(foe_features[:, flag] > 0.5)
         if len(visible) != 1:
@@ -53,6 +71,7 @@ def public_active(ids, features, names):
             "status": status,
             "boosts": [int(round(float(v) * 6)) for v in feat[BOOSTS:BOOSTS + 7]],
             "mega": bool(feat[MEGA] > 0.5),
+            "effects": [] if feat[FAINTED] > .5 else public_effects(feat),
         })
     return out
 
@@ -84,6 +103,7 @@ def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None)
                 if len(rows) == 1 and int(rows[0]) in bring[side]:
                     actor_map[side*4 + bring[side].index(int(rows[0]))] = ("p1" if offset == 0 else "p2") + "ab"[slot]
     return {"active": public_active(ids[0], feats[0], names),
+            "own_effects": [m["effects"] if m else [] for m in public_active(ids[0], feats[0], names, offset=0)],
             "preview": [m["species"] for m in sheets[1-human_side]]}
 
 
@@ -99,7 +119,13 @@ def check_projection():
     feats[6, STATUS + 1] = 1
     feats[6, BOOSTS] = -2/6
     feats[7, MEGA] = 1
+    feats[6, 28] = 1
+    feats[6, 30] = .5
+    feats[6, 35] = 1  # Choice lock must not be exported
+    feats[8, 25] = 1  # hidden bench must not be exported
     before = public_active(ids, feats, names)
+    assert before[0]["effects"] == [{"id":"substitute","name":"Substitute"}, {"id":"perishsong","name":"Perish Song","count":2}]
+    assert before[1]["effects"] == []
     assert before[0]["species"] == "Visible A" and before[0]["hp_fraction"] == .73
     assert before[0]["status"] == "burn" and before[0]["boosts"][0] == -2
     assert before[1]["mega"] and before[1]["hp_fraction"] == .25

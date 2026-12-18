@@ -1,0 +1,46 @@
+# Cobertura de efectos de combate (M-D)
+
+El motor autoritativo continúa siendo OpenVGC. La representación compartida
+(Sparring, Replay Analyzer y partidas de Preparar un matchup) consume estados
+públicos y eventos confirmados; **no vuelve a simular las mecánicas** ni deduce
+un resultado por el nombre de un movimiento. Un efecto nuevo del protocolo
+con actor conocido conserva un evento visible incluso si su estado no se
+puede interpretar: no se inventa HP, duración ni fuente.
+
+## Capas
+
+| Capa | Cobertura de esta revisión | Límite |
+| --- | --- | --- |
+| Mecánicas | OpenVGC fijado: comprobación dirigida de Tailwind, Substitute (coste real y observación en ambos lados), Taunt que impide Trick Room y control positivo Trick Room | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
+| Observación nativa v6 | Estados volátiles públicos de ocupantes visibles, contadores públicos de Perish Song/Stockpile; mismo campo, log y archivo | Estados que la observación no proporciona no se deducen. No se exponen reservas, elección no ejecutada, Choice lock, duración de sueño ni HP interno rival |
+| Trace v4 | Estado de Magic/Wonder Room, Fairy Lock, deportes, Mist, Lucky Chant, Pledge, hazards y guardias del motor; solo añade lectura a inspect, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
+| Replay Showdown | Inicio, fin, transitorios, cambio de ocupante, conteos explícitos, capas, cambios de bando y boosts, objetos/habilidades revelados y eventos adicionales | Una animación genérica no equivale a implementar una nueva mecánica. No todos los comandos históricos o exclusivos de otros formatos están proyectados |
+| Renderer compartido | Indicadores por Pokémon/bando, capas, Substitute, efectos de área, estados persistentes y activación; mismo estado al avanzar/retroceder | Replays nativos antiguos no pueden recuperar información no registrada |
+
+El corpus upstream dispone de pruebas diferenciales de Showdown y fixtures de
+múltiples generaciones. La existencia de una fixture o un campo Rust no prueba
+que pasó en el binario instalado. Si un escenario falla, distinguir un fallo en
+mecánicas, una omisión de observación/traza o un fallo de render antes de editar.
+Fuentes: [OpenVGC 0.3.2 fijado](https://github.com/HibikiDev/openVGCengine/tree/63b7cf5851888f550e06d5fb63c4f15185357b14),
+[protocolo de simulación](https://github.com/smogon/pokemon-showdown/blob/master/sim/SIM-PROTOCOL.md).
+
+## Comprobaciones locales
+
+Desde la raíz de pkmn, con Battle Lab detenido en ROG:
+
+```powershell
+git pull --ff-only origin desarrollo
+node --test tests/replay-playback.test.mjs
+py -3.11 -m unittest battle_lab.test_openvgc_sparring_log
+py -3.11 scripts/build-openvgc-sparring-trace.py
+py -3.11 scripts/check-openvgc-battle-effects.py
+```
+
+La última orden usa el Python del runtime activo e imprime el binario que
+comprueba. La compilación v4 conserva la extensión oficial intacta y verifica
+el smoke de sesión antes de instalar; no activa otro modelo ni modifica
+historial. Confirmar aparte typecheck/build y los indicadores en Sparring,
+Analyzer y matchup. El smoke dirigido no sustituye el corpus diferencial de
+upstream ni un caso reproducible de cada efecto. Ante una divergencia real,
+registrar versión, equipos/acciones, observación pública y diferencia esperada,
+y corregir el motor autoritativo antes de marcarla resuelta.

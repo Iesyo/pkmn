@@ -64,7 +64,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 3 }
+    fn sparring_trace_version(&self) -> u8 { 4 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -161,6 +161,22 @@ def patch(root):
     core = once(core, "pub fn step(battle: &mut Battle, actions: [JointAction; 2]) {", CORE + "pub fn step(battle: &mut Battle, actions: [JointAction; 2]) {")
     py = binding.read_text(encoding="utf-8")
     py = once(py, "    fn errors(&self) -> Vec<String> {", BINDING + "    fn errors(&self) -> Vec<String> {")
+    # Native mechanics are untouched. Export only publicly visible field/side
+    # conditions from the pinned inspect schema; never expose counters/HP of
+    # hidden monsters or the identity of a Wish/Future Sight source.
+    field_anchor = '        out.set_item("field", f)?;'
+    fields = ("magic_room", "wonder_room", "fairy_lock", "mud_sport", "water_sport")
+    py = once(py, field_anchor, "".join(
+        f'        f.set_item("{name}", b.field.{name}_turns)?;\n' for name in fields) + field_anchor)
+    side_anchor = '            sd.set_item("conds", c)?;'
+    timers = ("mist", "lucky_chant", "sea_of_fire", "swamp", "rainbow")
+    layers = ("spikes", "toxic_spikes")
+    booleans = ("stealth_rock", "sticky_web", "steelsurge", "wide_guard", "quick_guard", "crafty_shield", "mat_block")
+    py = once(py, side_anchor, "".join(
+        [f'            c.set_item("{name}", sc.{name}_turns)?;\n' for name in timers] +
+        [f'            c.set_item("{name}", sc.{name})?;\n' for name in layers] +
+        [f'            c.set_item("{name}", sc.{name} as u8)?;\n' for name in booleans]) + side_anchor)
+
     turn.write_text(core, encoding="utf-8")
     binding.write_text(py, encoding="utf-8")
 
@@ -194,7 +210,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==3;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==4;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)

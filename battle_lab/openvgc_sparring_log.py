@@ -11,15 +11,23 @@ OWN_STATUS = ("", "burn", "freeze", "paralysis", "poison", "toxic", "sleep")
 STATUS = {"burn":"quemadura", "freeze":"congelación", "paralysis":"parálisis",
           "poison":"envenenamiento", "toxic":"envenenamiento grave", "sleep":"sueño"}
 SIDE_EFFECTS = {"tailwind":"Tailwind", "reflect":"Reflect", "light_screen":"Light Screen",
-                "aurora_veil":"Aurora Veil", "safeguard":"Safeguard"}
+                "aurora_veil":"Aurora Veil", "safeguard":"Safeguard",
+                "mist":"Mist", "lucky_chant":"Lucky Chant", "sea_of_fire":"Sea of Fire",
+                "swamp":"Swamp", "rainbow":"Rainbow",
+                "wide_guard":"Wide Guard", "quick_guard":"Quick Guard", "crafty_shield":"Crafty Shield",
+                "mat_block":"Mat Block"}
+HAZARDS = {"spikes":"Spikes", "toxic_spikes":"Toxic Spikes", "stealth_rock":"Stealth Rock",
+           "sticky_web":"Sticky Web", "steelsurge":"Steelsurge"}
+FIELD_EFFECTS = {"trick_room":"Trick Room", "gravity":"Gravity", "magic_room":"Magic Room",
+                 "wonder_room":"Wonder Room", "fairy_lock":"Fairy Lock", "mud_sport":"Mud Sport", "water_sport":"Water Sport"}
 WEATHER = {"Sun":"Sol", "Rain":"Lluvia", "Sand":"Tormenta de arena", "Snow":"Nieve",
            "Hail":"Granizo", "DesolateLand":"Desolate Land", "PrimordialSea":"Primordial Sea",
            "DeltaStream":"Delta Stream"}
 
 
 def side_timers(state, side):
-    """Only the known public, timed side conditions exposed by inspect v0.3.0."""
-    return {k: state["sides"][side]["conds"][k] for k in SIDE_EFFECTS
+    """Only the public side timers, guard flags and hazard layers exposed by inspect."""
+    return {k: state["sides"][side]["conds"][k] for k in (*SIDE_EFFECTS, *HAZARDS)
             if k in state["sides"][side]["conds"]}
 
 
@@ -30,11 +38,11 @@ def effects(view):
         name = field.get(key)
         if name and name not in ("None", "Clear"):
             out[key] = (WEATHER.get(name, name) + label if key == "weather" else name + label, field.get(count))
-    for key, name in (("trick_room", "Trick Room"), ("gravity", "Gravity")):
+    for key, name in FIELD_EFFECTS.items():
         if field.get(key, 0):
             out[key] = (name, field[key])
     for side, timers in (("propio", view["own"].get("conds", {})), ("rival", view.get("opponent_conds", {}))):
-        for k, label in SIDE_EFFECTS.items():
+        for k, label in {**SIDE_EFFECTS, **HAZARDS}.items():
             if timers.get(k, 0):
                 out[side + ":" + k] = (label + " " + side, timers[k])
     return out
@@ -55,13 +63,14 @@ def visible_slots(view):
         slots["p1" + "ab"[i]] = {
             "species": mon["species"], "hp": shown_hp(mon["hp"] / max(1, mon["max_hp"])),
             "status": OWN_STATUS[status] if 0 <= status < len(OWN_STATUS) else "",
-            "boosts": mon["boosts"],
+            "boosts": mon["boosts"], "item":mon.get("item"), "ability":mon.get("ability"),
+            "effects": own.get("active_effects", [])[i] if i < len(own.get("active_effects", [])) else None,
         }
     for i, mon in enumerate(view["opponent"]["active"][:2]):
         if mon and mon.get("species"):
             slots["p2" + "ab"[i]] = {
                 "species": mon["species"], "hp": shown_hp(mon["hp_fraction"]),
-                "status": mon.get("status") or "", "boosts": mon["boosts"],
+                "status": mon.get("status") or "", "boosts": mon["boosts"], "effects": mon.get("effects"),
             }
     return slots
 
@@ -167,6 +176,25 @@ def delta_log(before, after, events=(), details=()):
                 add(name + ": " + STATUS[status] + ".")
             elif prev["status"] in STATUS and status in ("", "none"):
                 add(name + " se recuperó de " + STATUS[prev["status"]] + ".")
+        # Own held item/ability are native known state. For the opponent these
+        # keys are absent; do not infer from a change of HP or the open sheet.
+        if slot.startswith("p1"):
+            if prev.get("item") is not None and mon.get("item") is not None and prev["item"] != mon["item"]:
+                add(f"{name}: objeto " + (mon["item"] or "retirado") + ".")
+            if prev.get("ability") and mon.get("ability") and prev["ability"] != mon["ability"]:
+                add(f"{name}: habilidad {mon['ability']}.")
+        if prev["effects"] is not None and mon["effects"] is not None:
+            old_effects = {e["id"]: e for e in prev["effects"]}
+            new_effects = {e["id"]: e for e in mon["effects"]}
+            for key, e in old_effects.items():
+                if key not in new_effects:
+                    add(f"{name}: {e['name']} terminó.")
+            for key, e in new_effects.items():
+                value = e.get("count")
+                if key not in old_effects:
+                    add(f"{name}: {e['name']} comenzó." + (f" ({value})" if value is not None else ""))
+                elif old_effects[key].get("count") != value and value is not None:
+                    add(f"{name}: {e['name']} · {value}.")
         for stat,x,y in zip(STAT_NAMES, prev["boosts"], mon["boosts"]):
             if x != y:
                 add(f"{name}: {stat} {x:+d} → {y:+d}.")
@@ -176,7 +204,10 @@ def delta_log(before, after, events=(), details=()):
             add(name + " terminó.")
     for k,(name,count) in current.items():
         if k not in previous or previous[k][0] != name:
-            add(name + " comenzó." + (f" ({count} turnos)" if count else ""))
+            hazard = k.split(":")[-1] in HAZARDS
+            add(name + " comenzó." + (f" ({int(count)} capa"+("s" if count!=1 else "")+")" if hazard else f" ({count} turnos)" if count else ""))
+        elif k.split(":")[-1] in HAZARDS and previous[k][1] != count:
+            add(name + f": {int(count)} capas.")
     return entries
 
 

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ArrowLeftRight, ShieldCheck, Play, Pause, StepForward, StepBack, SkipBack, SkipForward, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSpriteCandidates } from "@/lib/pokemon-data";
-import { buildReplayPlayback, projectReplayRoster, replayEffectId, type ReplayRosterCard, type PlaybackEffect, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
+import { buildReplayPlayback, projectReplayRoster, replayEffectId, battleEffectLabel, type ReplayRosterCard, type PlaybackEffect, type PlaybackMon, type PlaybackBoard } from "@/lib/replay-playback.mjs";
 
 type Side = "p1" | "p2";
 export type VisibleSet={species:string;ability:string;item:string;moves:string[];source:"paste"|"sheet";nature?:string;hp?:number;max_hp?:number;pp?:number[]};
@@ -47,20 +47,24 @@ function ActiveSprite({ mon, motion, step, near, sets, slot, action, outcomes, s
   const matches=exact.length?exact:base!==mon.species?(sets?.filter(x=>speciesKey(x.species)===speciesKey(base))??[]):[];
   const sheet=matches.length===1?matches[0]:undefined;
   const boosts=Object.entries(mon.boosts??{}).filter(([,v])=>v!==0);
+  const volatiles=mon.volatiles??[];
+  const volatileText=(v:(typeof volatiles)[number])=>battleEffectLabel(v.name)+(v.count==null?"":" · "+v.count);
   return <div className={"group relative min-w-0 text-center hover:z-30 focus-within:z-30 "+(selectable?"rounded-xl ring-2 ring-cyan-600 ring-offset-2 cursor-pointer":"")}>
 
     <div data-replay-slot={slot} className="relative mx-auto flex h-[clamp(100px,19vh,190px)] w-full items-center justify-center">
-      <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><ReplaySprite key={mon.species} species={mon.species} width={168} height={168} className="h-[clamp(96px,18vh,176px)] w-auto object-contain [image-rendering:pixelated]"/></div>
+      <div ref={sprite} className={"relative "+(hp===0?"opacity-25 grayscale":"")}><ReplaySprite key={mon.transformedSpecies??mon.species} species={mon.transformedSpecies??mon.species} width={168} height={168} className="h-[clamp(96px,18vh,176px)] w-auto object-contain [image-rendering:pixelated]"/></div>
+      {volatiles.some(v=>v.id==="substitute")&&<div className="pointer-events-none absolute inset-x-[18%] bottom-[10%] top-[12%] rounded-[45%] border-2 border-dashed border-emerald-700 bg-emerald-400/10" title="Substitute activo" aria-label="Substitute activo"/>}
       {action&&<div className="pointer-events-none absolute left-1/2 top-0 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-1 rounded-md border border-slate-500/25 bg-white/95 px-2 py-1 text-center text-xs font-bold leading-tight text-slate-800 shadow-sm" aria-label={mon.species+" · "+action}>{motion==="switch"&&<ArrowLeftRight className="size-3 shrink-0"/>}{action}</div>}
       {!!outcomes?.length&&<div className="pointer-events-none absolute inset-x-0 bottom-1 z-20 flex flex-wrap justify-center gap-0.5" aria-label={outcomes.map(o=>o.text).join(", ")}>{outcomes.map((o,i)=><span key={i} className={"rounded border border-white/80 px-1.5 py-0.5 text-xs font-black leading-tight shadow-md "+(o.tone==="critical"?"bg-orange-600 text-white":o.tone==="damage"?"bg-red-700 text-white":o.tone==="heal"?"bg-emerald-700 text-white":"bg-slate-800 text-white")}>{o.text}</span>)}</div>}
       {shield&&<div className="pointer-events-none absolute left-1 bottom-4 z-10 rounded-full border border-teal-500/40 bg-white/95 p-1.5 text-teal-700 shadow-sm" title="Protección confirmada" aria-label="Protección activa"><ShieldCheck className="size-6"/></div>}
       {boosts.length>0&&<div className="absolute right-1 top-3 flex max-w-[40%] flex-wrap justify-end gap-1">{boosts.map(([stat,value])=><span key={stat} className={"rounded border border-current/20 bg-white/90 px-1 text-[10px] font-bold "+(value<0?"text-orange-700":"text-green-700")}>{value>0?"+":""}{value} {stat}</span>)}</div>}
       {mon.status&&<span className="absolute bottom-1 right-2 rounded bg-slate-700 px-1 text-[10px] uppercase text-white">{mon.status}</span>}
     </div>
+    {volatiles.length>0&&<div className="pointer-events-none absolute inset-x-0 bottom-7 z-10 flex max-h-10 flex-wrap justify-center gap-0.5 overflow-hidden" aria-label={volatiles.map(volatileText).join(", ")}>{volatiles.map(v=><span key={v.id} className="rounded border border-violet-600/30 bg-white/95 px-1 text-[10px] font-semibold text-violet-900" title={volatileText(v)}>{volatileText(v)}</span>)}</div>}
     <div className="mx-auto max-w-32"><div className="h-2 overflow-hidden rounded-full bg-slate-400/25">{hp!=null&&<div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none "+(hp>50?"bg-[#69a75d]":hp>20?"bg-[#d7a533]":"bg-[#d56a65]")} style={{width:hp+"%"}}/>}</div><span className="block text-xs font-bold text-slate-700">{mon.species} · {hp==null?"—":hp+"%"}</span></div>
     <div tabIndex={0} role={selectable?"button":undefined} onClick={selectable?onSelect:undefined} onKeyDown={e=>{if(selectable&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onSelect?.();}}} aria-label={mon.species+" · "+(hp==null?"PS desconocidos":hp+"% PS")+(selectable?" · seleccionar objetivo":"")} className="absolute inset-0 outline-none">
       <div className={"pointer-events-none absolute left-1/2 z-50 hidden w-60 -translate-x-1/2 rounded-md border border-slate-300 bg-[#f6f7f0] p-3 text-left text-xs text-slate-700 shadow-xl group-hover:block group-focus-within:block "+(near?"bottom-full":"top-full")}>
-        <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}{sheet?.hp!=null&&sheet.max_hp!=null?" · "+sheet.hp+"/"+sheet.max_hp:""}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {sheet.ability||"—"}</p><p>Objeto: <HeldItemLabel item={sheet.item} /></p>{sheet.nature&&<p>Naturaleza: {sheet.nature}</p>}<div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map((m,i)=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}{sheet.pp?.[i]!=null?" · "+sheet.pp[i]+" PP":""}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}
+        <strong>{mon.species}</strong><p>PS: {hp==null?"—":hp+"%"}{sheet?.hp!=null&&sheet.max_hp!=null?" · "+sheet.hp+"/"+sheet.max_hp:""}</p>{mon.status&&<p>Estado: {mon.status}</p>}{boosts.map(([k,v])=><p key={k}>{k}: {v>0?"+":""}{v}</p>)}{volatiles.map(v=><p key={v.id}>{volatileText(v)}</p>)}{!sheet&&mon.item!==undefined&&<p>Objeto: {mon.item?<HeldItemLabel item={mon.item}/>:"—"}</p>}{!sheet&&(mon.ability||mon.abilitySuppressed)&&<p>Habilidad: {mon.abilitySuppressed?"Anulada":mon.ability}</p>}{sheet&&<div className="mt-2 border-t border-slate-300 pt-1"><p>Habilidad: {mon.abilitySuppressed?"Anulada":(mon.ability??sheet.ability)||"—"}</p><p>Objeto: <HeldItemLabel item={mon.item??sheet.item} /></p>{sheet.nature&&<p>Naturaleza: {sheet.nature}</p>}<div className="mt-1 grid grid-cols-2 gap-1">{sheet.moves.map((m,i)=><span key={m} className="rounded border border-slate-300 px-1 text-[10px]">{m}{sheet.pp?.[i]!=null?" · "+sheet.pp[i]+" PP":""}</span>)}</div><p className="mt-1 text-[10px] text-slate-500">{sheet.source==="paste"?"Paste aportado":"Hoja abierta"}</p></div>}
       </div>
     </div>
   </div>;
@@ -110,7 +114,11 @@ const fieldVisuals:Record<string,FieldVisual>={
   auroraveil:{background:"linear-gradient(110deg,#77dbe54d,#c6a5f64d,#9be6c24d)"},
   tailwind:{background:"linear-gradient(90deg,transparent,#def8f033,transparent)",pattern:"repeating-linear-gradient(165deg,transparent 0 24px,#effffb85 25px 27px,transparent 28px 54px)",size:"108px 108px",motion:["0px 0px","108px 0px"],duration:1600},
   safeguard:{background:"radial-gradient(ellipse at center,#8ddfbc40,transparent 70%)"},
-  mist:{background:"radial-gradient(ellipse at center,#ffffff80,transparent 75%)"}
+  mist:{background:"radial-gradient(ellipse at center,#ffffff80,transparent 75%)"},
+  stealthrock:{background:"radial-gradient(ellipse at center,transparent 45%,#8c70584d 90%)",pattern:"radial-gradient(circle,#7c604b80 2px,transparent 3px)",size:"42px 25px"},
+  spikes:{background:"linear-gradient(0deg,#9b77772b,transparent 60%)",pattern:"repeating-linear-gradient(135deg,transparent 0 32px,#7f555550 33px 35px,transparent 36px 55px)"},
+  toxicspikes:{background:"radial-gradient(ellipse at center,#aa64b226,transparent 80%)",pattern:"radial-gradient(circle,#8b54a26b 2px,transparent 3px)",size:"34px 22px"},
+  stickyweb:{background:"transparent",pattern:"repeating-linear-gradient(60deg,transparent 0 30px,#eae0c970 31px 32px,transparent 33px 60px),repeating-linear-gradient(120deg,transparent 0 30px,#eae0c970 31px 32px,transparent 33px 60px)"}
 };
 function FieldEffectLayer({visual,region,activated,eventIndex,ground}:{visual:FieldVisual;region:"all"|"own"|"rival";activated:boolean;eventIndex:number;ground:boolean}){
   const layer=useRef<HTMLDivElement>(null),pattern=useRef<HTMLDivElement>(null);
@@ -128,9 +136,9 @@ function FieldEffectLayer({visual,region,activated,eventIndex,ground}:{visual:Fi
     {visual.pattern&&<div ref={pattern} className="absolute inset-0" style={{backgroundImage:visual.pattern,backgroundSize:visual.size??"auto",maskImage:ground?"linear-gradient(180deg,transparent 8%,#000 30%,transparent 48%,transparent 53%,#000 77%,#000 90%,transparent)":undefined}}/>}
   </div>;
 }
-const screenColors:Record<string,string>={reflect:"#318ac8",lightscreen:"#c58b22",auroraveil:"#9274d0"};
+const screenColors:Record<string,string>={reflect:"#318ac8",lightscreen:"#c58b22",auroraveil:"#9274d0",wideguard:"#238c80",quickguard:"#a8448d",craftyshield:"#8671ab",matblock:"#835530"};
 function ReplaySideScreens({effects,side}:{effects:PlaybackEffect[];side:Side}){
-  const screens=["reflect","lightscreen","auroraveil"].filter(id=>effects.some(e=>e.scope===side&&replayEffectKey(e.name)===id));
+  const screens=Object.keys(screenColors).filter(id=>effects.some(e=>e.scope===side&&replayEffectKey(e.name)===id));
   if(!screens.length)return null;
   return <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-6 top-4">
     {screens.map((id,i)=><div key={id} className="absolute rounded-[50%] border-2" style={{inset:(i*9)+"px "+(i*12)+"px",borderColor:screenColors[id],background:"linear-gradient(0deg,transparent 72%,"+screenColors[id]+"18)",boxShadow:"0 0 8px "+screenColors[id]+"65,inset 0 0 7px "+screenColors[id]+"30"}}/>)}
@@ -152,11 +160,11 @@ function ReplayEffectBar({effects,conditions,side,live=false,inHeader=false}:{ef
   return <div className={(inHeader?"relative flex-1":"absolute inset-x-2 top-2 z-10")+" flex h-7 min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap text-xs [scrollbar-width:thin]"} aria-label="Efectos activos del campo">
     {effects.map(e=>{
       const scoped=e.scope==="p1"||e.scope==="p2",own=e.scope===side;
-      const name=effectLabels[key(e.name)]??e.name;
+      const name=effectLabels[key(e.name)]??battleEffectLabel(e.name);
       const remaining=e.remainingMax==null?null:e.remainingMin===e.remainingMax?String(e.remainingMax):e.remainingMin+"–"+e.remainingMax;
-      return <span key={e.scope+":"+e.name} title={remaining==null?"Duración no confirmada; efecto activo":live?"Turnos restantes informados por el motor":"Turnos restantes estimados, incluido el turno actual; rango si puede haber extensión"} className={"inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-semibold "+(scoped?(own?"border-emerald-600/40 bg-emerald-50 text-emerald-900":"border-rose-600/40 bg-rose-50 text-rose-900"):"border-[#a5b49a] bg-[#f4f6ef] text-slate-800")}>{scoped&&(own?"Tú · ":"Rival · ")}{name}{remaining!=null&&<b className="rounded bg-slate-800/10 px-1 font-mono tabular-nums">{remaining}t</b>}</span>;
+      return <span key={e.scope+":"+e.name} title={e.layers!=null?"Capas observadas":remaining==null?"Duración no confirmada; efecto activo":live?"Turnos restantes informados por el motor":"Turnos restantes estimados, incluido el turno actual; rango si puede haber extensión"} className={"inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-semibold "+(scoped?(own?"border-emerald-600/40 bg-emerald-50 text-emerald-900":"border-rose-600/40 bg-rose-50 text-rose-900"):"border-[#a5b49a] bg-[#f4f6ef] text-slate-800")}>{scoped&&(own?"Tú · ":"Rival · ")}{name}{e.layers!=null&&<b className="rounded bg-slate-800/10 px-1 font-mono">×{e.layers}</b>}{remaining!=null&&<b className="rounded bg-slate-800/10 px-1 font-mono tabular-nums">{remaining}t</b>}</span>;
     })}
-    {fallback.map(name=><span key={name} className="shrink-0 rounded border border-[#a5b49a] bg-[#f4f6ef] px-1.5 py-0.5 font-semibold">{effectLabels[key(name)]??name}</span>)}
+    {fallback.map(name=><span key={name} className="shrink-0 rounded border border-[#a5b49a] bg-[#f4f6ef] px-1.5 py-0.5 font-semibold">{effectLabels[key(name)]??battleEffectLabel(name)}</span>)}
   </div>;
 }
 export function ReplayTeamRail({label,cards,details,own=false}:{label:string;cards:ReplayRosterCard[];details?:(index:number)=>ReactNode;own?:boolean}){
@@ -167,7 +175,7 @@ export function ReplayTeamRail({label,cards,details,own=false}:{label:string;car
       const hp=mon.hp;
       const description=mon.species+" · "+(hp===null?"PS no observados":hp===0?"0% · KO":hp+"% PS")+(mon.active?" · Activo":"");
       const tile=<>
-        <ReplaySprite key={mon.species} species={mon.species} width={48} height={48} className={"mx-auto aspect-square w-full max-w-12 object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
+        <ReplaySprite key={mon.transformedSpecies??mon.species} species={mon.transformedSpecies??mon.species} width={48} height={48} className={"mx-auto aspect-square w-full max-w-12 object-contain [image-rendering:pixelated] "+(hp===0?"grayscale opacity-35":"")}/>
         <span className="block text-center text-[10px] font-bold leading-4 tabular-nums">{hp===null?"—":hp===0?"KO":hp+"%"}</span>
         <div className="h-1 overflow-hidden rounded-full bg-slate-600/20">{hp!==null&&<div className={"h-full rounded-full "+(hp>50?"bg-green-600":hp>20?"bg-yellow-500":"bg-red-600")} style={{width:hp+"%"}}/>}</div>
       </>;

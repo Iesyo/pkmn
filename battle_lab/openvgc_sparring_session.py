@@ -134,17 +134,17 @@ def require_same(actual, expected, context):
         raise RuntimeError(context + ": " + ", ".join(differences))
 
 
-def own_view(state, side):
+def own_view(state, side, public=None):
     own = state["sides"][side]
     return {"mons": [{k: list(m[k]) if k in ("boosts","moves","pp") else m[k]
                       for k in ("species","item","ability","hp","max_hp","status","boosts","moves","pp")}
                      for m in own["mons"]],
             "active": list(own["active"][:2]), "mega_used": own["mega_used"],
-            "conds": deepcopy(own["conds"])}
+            "conds": side_timers(state, side), "active_effects": deepcopy((public or {}).get("own_effects", []))}
 
 
 def public_position(state, side, opponent):
-    return {"own": own_view(state, side), "opponent": opponent,
+    return {"own": own_view(state, side, opponent), "opponent": {k: v for k,v in opponent.items() if k != "own_effects"},
             "field": deepcopy(state["field"]), "opponent_conds": side_timers(state, 1-side)}
 
 
@@ -244,14 +244,6 @@ class Session:
         with self._lock:
             state, _, ms, status = self._nodes[self._head].state
             side = self._side
-            own = state["sides"][side]
-            own_mons = []
-            for mon in own["mons"]:
-                own_mons.append({
-                    "species": mon["species"], "item": mon["item"], "ability": mon["ability"],
-                    "hp": mon["hp"], "max_hp": mon["max_hp"], "status": mon["status"],
-                    "boosts": list(mon["boosts"]), "moves": list(mon["moves"]), "pp": list(mon["pp"]),
-                })
             return {
                 "revision": self._revision, "node": self._head,
                 "turn": state["turn"], "pending": state["pending"],
@@ -260,11 +252,7 @@ class Session:
                 "actions": deepcopy(ms[0][side]), "mega": deepcopy(ms[1][side]),
                 "min_switches": ms[3][side], "gimmick": deepcopy(ms[4][side]),
                 "forced_mask": deepcopy(ms[5][side]), "kind": deepcopy(ms[6][side]),
-                "own": {"mons": own_mons, "active": list(own["active"][:2]),
-                        "mega_used": own["mega_used"], "conds": deepcopy(own["conds"])},
-                "field": deepcopy(state["field"]),
-                "opponent_conds": side_timers(state, 1-side),
-                "opponent": deepcopy(self._nodes[self._head].public),
+                **deepcopy(public_position(state, side, self._nodes[self._head].public)),
                 "rival_seen": deepcopy(self._nodes[self._head].rival_seen),
                 "visible_sheets": {"p1": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves","nature")} for m in self._teams[side]],
                                    "p2": [{k: deepcopy(m.get(k, "" if k != "moves" else [])) for k in ("species","item","ability","moves","nature")} for m in self._teams[1-side]]},
@@ -506,7 +494,7 @@ def smoke():
     initial = session.player_request()
     assert len(initial["opponent"]["preview"]) == 6
     assert all(m is not None for m in initial["opponent"]["active"])
-    assert all(set(m) == {"slot", "species_id", "species", "hp_fraction", "fainted", "status", "boosts", "mega"} for m in initial["opponent"]["active"])
+    assert all(set(m) == {"slot", "species_id", "species", "hp_fraction", "fainted", "status", "boosts", "mega", "effects"} for m in initial["opponent"]["active"])
     assert initial["node"] == 0 and not initial["assisted"]
     assert len(initial["rival_seen"]) == 2
     assert "sides" not in initial and "events" not in initial and "seed" not in initial
@@ -529,8 +517,8 @@ def smoke():
         for n in session._nodes:
             if n.timeline:
                 last = n.timeline[-1]
-                assert last["own"] == own_view(n.state[0], 0)
-                assert last["opponent"] == n.public
+                assert last["own"] == own_view(n.state[0], 0, n.public)
+                assert last["opponent"] == public_position(n.state[0], 0, n.public)["opponent"]
                 assert last["field"] == n.state[0]["field"]
                 assert last["rival_seen"] == n.rival_seen
         print("PASS: native action-boundary snapshots match final state", flush=True)
@@ -564,7 +552,7 @@ def smoke():
     assert any(session._nodes[i].state[0]["pending"] == "forced" for i in path)
     rewound = session.undo_turn(revision=end["revision"])
     assert rewound["assisted"] and rewound["node"] != end["node"]
-    assert rewound["opponent"] == session._nodes[rewound["node"]].public
+    assert rewound["opponent"] == public_position(session._nodes[rewound["node"]].state[0], 0, session._nodes[rewound["node"]].public)["opponent"]
     assert rewound["rival_seen"] == session._nodes[rewound["node"]].rival_seen
     assert [g["node"] for g in rewound["battle_log"]] == session._path(rewound["node"])
     assert end["node"] not in [g["node"] for g in rewound["battle_log"]]

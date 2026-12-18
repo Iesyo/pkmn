@@ -108,5 +108,29 @@ class PublicLogTest(unittest.TestCase):
         self.assertNotIn("Hidden",str(entries))
         self.assertNotIn("Golpe crítico",str(entries))
 
+    def test_native_public_effects_and_hazard_layers(self):
+        a=fixture()
+        a["own"]["active_effects"]=[[]]
+        a["opponent"]["active"][0]["effects"]=[]
+        b=deepcopy(a)
+        b["own"]["active_effects"][0]=[{"id":"substitute","name":"Substitute"}]
+        b["opponent"]["active"][0]["effects"]=[{"id":"perishsong","name":"Perish Song","count":3}]
+        b["opponent_conds"]["spikes"]=1
+        b["field"]["magic_room"]=4
+        entries=resolution_log(a,[b],b,[])
+        self.assertTrue(any("Substitute comenzó" in e["text"] for e in entries))
+        self.assertTrue(any("Perish Song comenzó. (3)" in e["text"] for e in entries))
+        self.assertTrue(any("Spikes rival comenzó. (1 capa)" in e["text"] for e in entries))
+        self.assertTrue(any("Magic Room comenzó" in e["text"] for e in entries))
+        c=deepcopy(b)
+        c["opponent_conds"]["spikes"]=2
+        c["own"]["active_effects"][0]=[]
+        c["opponent"]["active"][0]["effects"][0]["count"]=2
+        c["field"]["magic_room"]=3
+        entries=resolution_log(b,[c],c,[])
+        self.assertTrue(any("Substitute terminó" in e["text"] for e in entries))
+        self.assertTrue(any("Perish Song · 2" in e["text"] for e in entries))
+        self.assertTrue(any("Spikes rival: 2 capas" in e["text"] for e in entries))
+        self.assertFalse(any("Magic Room" in e["text"] for e in entries))
 if __name__=="__main__":
     unittest.main()

@@ -191,3 +191,47 @@ test('confirmed flinch is shown on the prevented actor without attack or HP loss
  assert.equal(f[2].targets,undefined);
  assert.equal(f[3].slotOutcomes,undefined);
 });
+
+test('volatile lifecycle preserves simultaneous effects, updates counts, rewinds and clears on switch/KO',()=>{
+ const t=buildReplayPlayback('|switch|p2a: A|Garchomp|100/100\n|switch|p2b: B|Indeedee-F|100/100\n|turn|1\n|-start|p2a: A|Substitute\n|-start|p2a: A|move: Taunt\n|-start|p2a: A|perish3\n|-singleturn|p2a: A|Helping Hand\n|-start|p2b: B|confusion\n|turn|2\n|-start|p2a: A|perish2\n|-end|p2a: A|Substitute\n|swap|p2a: A|1\n|switch|p2b: C|Regieleki|100/100\n|faint|p2a: B\n|turn|3');
+ const ids=m=>(m.volatiles??[]).map(v=>[v.id,v.count??null]);
+ assert.deepEqual(ids(t[1].frames[3].active.p2a),[['substitute',null],['taunt',null],['perishsong',3],['helpinghand',null]]);
+ assert.deepEqual(ids(t[2].start.p2a),[['substitute',null],['taunt',null],['perishsong',3]]);
+ assert.deepEqual(ids(t[2].frames[1].active.p2a),[['taunt',null],['perishsong',2]]);
+ assert.deepEqual(ids(t[2].frames[2].active.p2b),[['taunt',null],['perishsong',2]]);
+ assert.deepEqual(ids(t[3].start.p2a),[]);assert.deepEqual(ids(t[3].start.p2b),[]);
+ assert.equal(t[1].frames[2].active.p2a.volatiles[2].count,3);
+});
+test('side hazards track layers without timers, swap scopes, and expire guards',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Garchomp|100/100\n|turn|1\n|-sidestart|p1: player|Spikes\n|-sidestart|p1: player|move: Spikes\n|-sidestart|p2: player|Stealth Rock\n|-singleturn|p1a: A|Wide Guard\n|turn|2\n|-swapsideconditions\n|-sideend|p2: player|Spikes\n|turn|3');
+ const stats=s=>s.effects.map(e=>[e.scope,e.name,e.layers??null,e.remainingMax]);
+ assert.deepEqual(stats(t[2]),[['p1','Spikes',2,null],['p2','Stealth Rock',1,null]]);
+ assert.deepEqual(stats(t[2].frames[0]),[['p2','Spikes',2,null],['p1','Stealth Rock',1,null]]);
+ assert.deepEqual(stats(t[3]),[['p1','Stealth Rock',1,null]]);
+ assert.equal(t[1].frames[3].effects.find(e=>e.name==='Wide Guard').remainingMax,1);
+});
+test('additional confirmed battle events preserve identities and never fabricate HP',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Garchomp|100/100\n|switch|p2a: B|Incineroar|100/100\n|turn|1\n|-setboost|p1a: A|atk|-3\n|-boost|p2a: B|def|2\n|-swapboost|p1a: A|p2a: B|atk, def\n|-invertboost|p2a: B\n|-activate|p2a: B|ability: Intimidate\n|-enditem|p2a: B|Sitrus Berry|[eat]\n|-block|p1a: A|ability: Armor Tail\n|-start|p1a: Wrong|Taunt\n|-fieldactivate|move: Perish Song\n|-singleturn|p1a: A|Spiky Shield\n|turn|2');
+ const f=t[1].frames;
+ assert.deepEqual(f[2].active.p1a.boosts,{def:2});assert.deepEqual(f[2].active.p2a.boosts,{atk:-3});
+ assert.deepEqual(f[3].active.p2a.boosts,{atk:3});
+ assert.equal(f[4].label,'Intimidate');assert.equal(f[5].label,'Consumió · Sitrus Berry');
+ assert.equal(f[6].label,'Bloqueado · Armor Tail');assert.equal(f[7].label,'Perish Song');
+ assert.deepEqual(f[8].protectedSlots,['p1a']);assert.equal(f[8].active.p2a.hp,100);
+ assert.equal(f.length,9);
+});
+test('native public hazards, guard and additional rooms distinguish layers from timers',()=>{
+ const effects=projectLiveBattleEffects({weather:'None',terrain:'None',magic_room:3,wonder_room:2},{spikes:2,stealth_rock:1,wide_guard:1,unknown_private_key:4},{toxic_spikes:3,mist:2});
+ assert.deepEqual(effects.map(e=>[e.scope,e.name,e.layers??null,e.remainingMax]),[
+ ['field','magicroom',null,3],['field','wonderroom',null,2],['p1','spikes',2,null],['p1','stealthrock',1,null],['p1','wideguard',null,1],['p2','toxicspikes',2,null],['p2','mist',null,2]]);
+});
+
+test('unknown public actor effect is retained without inventing state; item reveals survive explicit changes',()=>{
+ const t=buildReplayPlayback('|switch|p1a: A|Garchomp|100/100\n|turn|1\n|-item|p1a: A|Sitrus Berry\n|-enditem|p1a: A|Sitrus Berry|[eat]\n|-futureeffect|p1a: A|New Effect\n|-futureeffect|p1a: Wrong|Fake\n\n');
+ assert.equal(t[1].frames[0].active.p1a.item,'Sitrus Berry');
+ assert.equal(t[1].frames[1].active.p1a.item,'');
+ assert.equal(t[1].frames[2].label,'New Effect');
+ assert.equal(t[1].frames[2].active.p1a.hp,100);
+ assert.equal(t[1].frames[2].active.p1a.volatiles,undefined);
+ assert.equal(t[1].frames.length,3);
+});
