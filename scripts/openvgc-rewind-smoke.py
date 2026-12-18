@@ -5,6 +5,7 @@ import argparse
 import difflib
 import hashlib
 import json
+from pathlib import Path
 import re
 import time
 
@@ -14,18 +15,8 @@ from vgc_engine import BattlePool
 FORMAT = "gen9championsvgc2026regmd"
 BRING = [[0, 1, 2, 3], [0, 1, 2, 3]]
 
-def mon(species, ability, item, moves, nature, points):
-    return dict(species=species, ability=ability, item=item, moves=moves,
-                nature=nature, evs=points)
-
-TEAM = [
-    mon("Charizard", "Blaze", "Charizardite Y", ["Heat Wave", "Solar Beam", "Air Slash", "Protect"], "Modest", {"hp": 2, "spa": 32, "spe": 32}),
-    mon("Incineroar", "Intimidate", "Sitrus Berry", ["Flare Blitz", "Fake Out", "Parting Shot", "Protect"], "Adamant", {"hp": 32, "atk": 32, "spe": 2}),
-    mon("Venusaur", "Chlorophyll", "Focus Sash", ["Giga Drain", "Sludge Bomb", "Sleep Powder", "Protect"], "Timid", {"hp": 2, "spa": 32, "spe": 32}),
-    mon("Farigiraf", "Armor Tail", "Mental Herb", ["Twin Beam", "Hyper Voice", "Trick Room", "Protect"], "Quiet", {"hp": 32, "spa": 32, "def": 2}),
-    mon("Sylveon", "Pixilate", "Fairy Feather", ["Hyper Voice", "Moonblast", "Quick Attack", "Protect"], "Modest", {"hp": 32, "spa": 32, "def": 2}),
-    mon("Garchomp", "Rough Skin", "Clear Amulet", ["Earthquake", "Dragon Claw", "Rock Slide", "Protect"], "Jolly", {"hp": 2, "atk": 32, "spe": 32}),
-]
+# Canonical synthetic fixture shared with the HTTP smoke (pure JSON data).
+TEAM = json.loads(Path(__file__).resolve().with_name("openvgc-smoke-team.json").read_text(encoding="utf-8"))
 
 def fresh(seed):
     p = BattlePool(1)
@@ -238,3 +229,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

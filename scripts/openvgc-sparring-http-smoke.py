@@ -3,7 +3,6 @@ Uses a regulation-legal adaptation of the mechanical fixture, not real user team
 """
 import json
 from pathlib import Path
-import runpy
 import time
 import uuid
 from urllib.request import Request, urlopen
@@ -39,7 +38,7 @@ def wait(path, condition, timeout=90):
 
 
 def paste_fixture():
-    team = runpy.run_path(str(Path(__file__).resolve().with_name("openvgc-rewind-smoke.py")))["TEAM"]
+    team = json.loads(Path(__file__).resolve().with_name("openvgc-smoke-team.json").read_text(encoding="utf-8"))
     labels = dict(hp="HP", atk="Atk", def_="Def", spa="SpA", spd="SpD", spe="Spe")
     labels["def"] = "Def"
     blocks = []
@@ -130,3 +129,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

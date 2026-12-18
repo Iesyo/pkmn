@@ -7,7 +7,7 @@ Synthetic sets isolate mechanics; this is not a format-legality audit.
 """
 from copy import deepcopy
 from pathlib import Path
-import runpy
+import json
 import sys
 import subprocess
 import traceback
@@ -1333,7 +1333,7 @@ def main():
     assert engine.OBS_VERSION == 6, "Unsupported observation version"
     print("Engine:", engine.__file__, flush=True)
     assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 9, "Rebuild the isolated trace v9 first"
-    base = runpy.run_path(str(Path(__file__).with_name("openvgc-rewind-smoke.py")))["TEAM"]
+    base = json.loads(Path(__file__).resolve().with_name("openvgc-smoke-team.json").read_text(encoding="utf-8"))
     cases = [
         ("native Tailwind + Substitute, HP cost, both public perspectives", tailwind_substitute),
         ("native Taunt prevents Trick Room", taunt),
@@ -1434,3 +1434,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

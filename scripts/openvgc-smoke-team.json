@@ -1,0 +1,104 @@
+[
+  {
+    "species": "Charizard",
+    "ability": "Blaze",
+    "item": "Charizardite Y",
+    "moves": [
+      "Heat Wave",
+      "Solar Beam",
+      "Air Slash",
+      "Protect"
+    ],
+    "nature": "Modest",
+    "evs": {
+      "hp": 2,
+      "spa": 32,
+      "spe": 32
+    }
+  },
+  {
+    "species": "Incineroar",
+    "ability": "Intimidate",
+    "item": "Sitrus Berry",
+    "moves": [
+      "Flare Blitz",
+      "Fake Out",
+      "Parting Shot",
+      "Protect"
+    ],
+    "nature": "Adamant",
+    "evs": {
+      "hp": 32,
+      "atk": 32,
+      "spe": 2
+    }
+  },
+  {
+    "species": "Venusaur",
+    "ability": "Chlorophyll",
+    "item": "Focus Sash",
+    "moves": [
+      "Giga Drain",
+      "Sludge Bomb",
+      "Sleep Powder",
+      "Protect"
+    ],
+    "nature": "Timid",
+    "evs": {
+      "hp": 2,
+      "spa": 32,
+      "spe": 32
+    }
+  },
+  {
+    "species": "Farigiraf",
+    "ability": "Armor Tail",
+    "item": "Mental Herb",
+    "moves": [
+      "Twin Beam",
+      "Hyper Voice",
+      "Trick Room",
+      "Protect"
+    ],
+    "nature": "Quiet",
+    "evs": {
+      "hp": 32,
+      "spa": 32,
+      "def": 2
+    }
+  },
+  {
+    "species": "Sylveon",
+    "ability": "Pixilate",
+    "item": "Fairy Feather",
+    "moves": [
+      "Hyper Voice",
+      "Moonblast",
+      "Quick Attack",
+      "Protect"
+    ],
+    "nature": "Modest",
+    "evs": {
+      "hp": 32,
+      "spa": 32,
+      "def": 2
+    }
+  },
+  {
+    "species": "Garchomp",
+    "ability": "Rough Skin",
+    "item": "Clear Amulet",
+    "moves": [
+      "Earthquake",
+      "Dragon Claw",
+      "Rock Slide",
+      "Protect"
+    ],
+    "nature": "Jolly",
+    "evs": {
+      "hp": 2,
+      "atk": 32,
+      "spe": 32
+    }
+  }
+]
