@@ -134,18 +134,18 @@ def require_same(actual, expected, context):
         raise RuntimeError(context + ": " + ", ".join(differences))
 
 
-def own_view(state, side, public=None):
+def own_view(state, side, public=None, *, during_turn=False):
     own = state["sides"][side]
     return {"mons": [{k: list(m[k]) if k in ("boosts","moves","pp") else m[k]
                       for k in ("species","item","ability","hp","max_hp","status","boosts","moves","pp")}
                      for m in own["mons"]],
             "active": list(own["active"][:2]), "mega_used": own["mega_used"],
-            "conds": side_timers(state, side), "active_effects": deepcopy((public or {}).get("own_effects", []))}
+            "conds": side_timers(state, side, during_turn=during_turn), "active_effects": deepcopy((public or {}).get("own_effects", []))}
 
 
-def public_position(state, side, opponent):
-    return {"own": own_view(state, side, opponent), "opponent": {k: v for k,v in opponent.items() if k != "own_effects"},
-            "field": deepcopy(state["field"]), "opponent_conds": side_timers(state, 1-side)}
+def public_position(state, side, opponent, *, during_turn=False):
+    return {"own": own_view(state, side, opponent, during_turn=during_turn), "opponent": {k: v for k,v in opponent.items() if k != "own_effects"},
+            "field": deepcopy(state["field"]), "opponent_conds": side_timers(state, 1-side, during_turn=during_turn)}
 
 
 def public_timeline(trace, pool, current, side, teams, bring, initial_public, initial_map, initial_seen):
@@ -163,7 +163,11 @@ def public_timeline(trace, pool, current, side, teams, bring, initial_public, in
         state = snap.inspect(0)
         next_map = {}
         public = observe_view(snap, side, teams, state, bring=bring, actor_map=next_map)
-        view = public_position(state, side, public)
+        # A native guard is active in action frames of the current turn only.
+        # In a forced step after end-of-turn it is stale, even if inspect has it.
+        during_turn = phase != "end" and (current["pending"] == "turn"
+                        or current.get("turn_paused", current["pending"] == "forced"))
+        view = public_position(state, side, public, during_turn=during_turn)
         events = public_actions(previous, state, slots, side)
         next_seen = observed_roster(seen, previous_view["opponent"], public, events)
         details = project_details(raw_details, slots, previous_view)

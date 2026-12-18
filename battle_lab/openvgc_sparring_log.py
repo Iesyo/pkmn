@@ -16,6 +16,7 @@ SIDE_EFFECTS = {"tailwind":"Tailwind", "reflect":"Reflect", "light_screen":"Ligh
                 "swamp":"Swamp", "rainbow":"Rainbow",
                 "wide_guard":"Wide Guard", "quick_guard":"Quick Guard", "crafty_shield":"Crafty Shield",
                 "mat_block":"Mat Block"}
+GUARDS = {"wide_guard", "quick_guard", "crafty_shield", "mat_block"}
 HAZARDS = {"spikes":"Spikes", "toxic_spikes":"Toxic Spikes", "stealth_rock":"Stealth Rock",
            "sticky_web":"Sticky Web", "steelsurge":"Steelsurge"}
 FIELD_EFFECTS = {"trick_room":"Trick Room", "gravity":"Gravity", "magic_room":"Magic Room",
@@ -25,10 +26,18 @@ WEATHER = {"Sun":"Sol", "Rain":"Lluvia", "Sand":"Tormenta de arena", "Snow":"Nie
            "DeltaStream":"Delta Stream"}
 
 
-def side_timers(state, side):
-    """Only the public side timers, guard flags and hazard layers exposed by inspect."""
-    return {k: state["sides"][side]["conds"][k] for k in (*SIDE_EFFECTS, *HAZARDS)
-            if k in state["sides"][side]["conds"]}
+def side_timers(state, side, *, during_turn=False):
+    """Public timers/layers; guards are turn-scoped, not next-turn timers.
+
+    Native flags remain set until the next resolve_turn. Keep them in action
+    frames or during an actual interrupted turn, not at the next decision.
+    Older traces cannot distinguish forced replacements; retain their flags
+    conservatively until the engine resolves the replacement.
+    """
+    pending = state.get("pending")
+    active_guards = during_turn or (pending == "forced" and state.get("turn_paused", True))
+    return {k: (0 if k in GUARDS and not active_guards else state["sides"][side]["conds"][k])
+            for k in (*SIDE_EFFECTS, *HAZARDS) if k in state["sides"][side]["conds"]}
 
 
 def effects(view):
@@ -204,8 +213,11 @@ def delta_log(before, after, events=(), details=()):
             add(name + " terminó.")
     for k,(name,count) in current.items():
         if k not in previous or previous[k][0] != name:
-            hazard = k.split(":")[-1] in HAZARDS
-            add(name + " comenzó." + (f" ({int(count)} capa"+("s" if count!=1 else "")+")" if hazard else f" ({count} turnos)" if count else ""))
+            key = k.split(":")[-1]
+            hazard = key in HAZARDS
+            suffix = (f" ({int(count)} capa"+("s" if count!=1 else "")+")" if hazard
+                      else " (este turno)" if key in GUARDS else f" ({count} turnos)" if count else "")
+            add(name + " comenzó." + suffix)
         elif k.split(":")[-1] in HAZARDS and previous[k][1] != count:
             add(name + f": {int(count)} capas.")
     return entries

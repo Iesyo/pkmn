@@ -64,7 +64,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 4 }
+    fn sparring_trace_version(&self) -> u8 { 5 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -154,6 +154,17 @@ def patch(root):
                 "        sparring_trace_detail(battle, actor, target, move_id, if into_sub { \"substitute\" } else { \"hit\" }, realized_dealt, inputs.is_crit && fixed_damage.is_none());\n        record = Some(HitRecord { attacker: actor, target, move_id, damage_dealt: realized_dealt, contact_punish_damage, inputs, fixed_damage, hp_before_hit, move_type, into_substitute: into_sub });")
     core = once(core, "    if move_data.blocked_by_protect && !bypasses_protect && !status_through_shield && mon_at(battle, target).volatiles.has(volatile_flags::PROTECTED) {\n        apply_shield_punish(battle, actor, target, move_data, rng);",
                 "    if move_data.blocked_by_protect && !bypasses_protect && !status_through_shield && mon_at(battle, target).volatiles.has(volatile_flags::PROTECTED) {\n        sparring_trace_detail(battle, actor, target, move_id, \"blocked\", 0, false);\n        apply_shield_punish(battle, actor, target, move_data, rng);")
+    # All these branches are real target-protection outcomes, not misses.
+    # Keep their existing control flow and the public "blocked" event schema.
+    protection_branches = (
+        '        && (effects.wide_guard_blocks_status || move_data.category != Category::Status)\n    {',
+        '    if guarded_priority && protectable && battle.sides[target.side as usize].side_conditions.quick_guard {',
+        '    if move_priority > 0 && battle.field.terrain == crate::field::Terrain::Psychic && target.side != actor.side && is_grounded(mon_at(battle, target)) {',
+        '    if target != actor && mon_at(battle, target).volatiles.conds.has(crate::mon::condition_ids::MAXGUARD) && !bypasses_max_guard(move_id) {',
+        '            && move_data.blocked_by_protect\n            && !bypasses_protect)\n    {',
+    )
+    for branch in protection_branches:
+        core = once(core, branch, branch + '\n        sparring_trace_detail(battle, actor, target, move_id, "blocked", 0, false);')
     core = once(core, "    if battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {",
                 "    if battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {\n        sparring_trace_detail(battle, actor, target, move_id, \"immune\", 0, false);")
     core = once(core, "    !(!battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data))",
@@ -168,6 +179,10 @@ def patch(root):
     fields = ("magic_room", "wonder_room", "fairy_lock", "mud_sport", "water_sport")
     py = once(py, field_anchor, "".join(
         f'        f.set_item("{name}", b.field.{name}_turns)?;\n' for name in fields) + field_anchor)
+    # A forced replacement can pause an unfinished turn. Guards must remain
+    # visible then, but stale native guard flags after a completed turn must not.
+    pause_anchor = '        out.set_item("pending", pending)?;'
+    py = once(py, pause_anchor, pause_anchor + '\n        out.set_item("turn_paused", b.resume.is_some())?;')
     side_anchor = '            sd.set_item("conds", c)?;'
     timers = ("mist", "lucky_chant", "sea_of_fire", "swamp", "rainbow")
     layers = ("spikes", "toxic_spikes")
@@ -210,7 +225,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==4;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==5;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)

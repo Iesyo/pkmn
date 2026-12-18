@@ -2,7 +2,7 @@
 import unittest
 from copy import deepcopy
 
-from battle_lab.openvgc_sparring_log import effects, initial_log, resolution_log, shown_hp, project_details
+from battle_lab.openvgc_sparring_log import effects, initial_log, resolution_log, shown_hp, project_details, side_timers
 
 
 def fixture():
@@ -21,6 +21,27 @@ class PublicLogTest(unittest.TestCase):
         self.assertEqual(effects(a)["trick_room"],("Trick Room",2))
         self.assertEqual(effects(a)["rival:reflect"],("Reflect rival",5))
         self.assertNotIn("Secret",str(initial_log(a)))
+
+    def test_guards_do_not_leak_to_next_decision(self):
+        native = {"pending":"turn", "turn_paused":False, "sides":[{"conds":{
+            "wide_guard":1, "quick_guard":1, "spikes":2, "reflect":4}}]}
+        self.assertEqual(side_timers(native, 0), {"wide_guard":0,"quick_guard":0,"spikes":2,"reflect":4})
+        self.assertEqual(side_timers(native, 0, during_turn=True)["wide_guard"], 1)
+        native["pending"] = "forced"
+        self.assertEqual(side_timers(native, 0)["quick_guard"], 0)
+        native["turn_paused"] = True
+        self.assertEqual(side_timers(native, 0)["quick_guard"], 1)
+        native.pop("turn_paused")
+        self.assertEqual(side_timers(native, 0)["quick_guard"], 1)  # v4 compatibility
+        a = fixture()
+        b = deepcopy(a)
+        b["own"]["conds"]["wide_guard"] = 1
+        b["details"] = project_details([(4,0,"Hyper Voice","blocked",0.,0,False)],
+                                       {0:"p1a",4:"p2a"}, a)
+        entries = resolution_log(a,[b,a],a,[])
+        self.assertTrue(any("Bloqueado por protección" in e["text"] for e in entries))
+        self.assertTrue(any("Wide Guard propio comenzó. (este turno)" in e["text"] for e in entries))
+        self.assertTrue(any("Wide Guard propio terminó." in e["text"] for e in entries))
 
     def test_attack_then_damage_and_ko_at_native_frame(self):
         a=fixture()
