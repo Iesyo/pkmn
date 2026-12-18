@@ -16,6 +16,10 @@ SIDE_EFFECTS = {"tailwind":"Tailwind", "reflect":"Reflect", "light_screen":"Ligh
                 "swamp":"Swamp", "rainbow":"Rainbow",
                 "wide_guard":"Wide Guard", "quick_guard":"Quick Guard", "crafty_shield":"Crafty Shield",
                 "mat_block":"Mat Block"}
+POSITION_EFFECTS = {f"{key}_{slot}": f"{label} · posición {slot.upper()}"
+                    for key, label in (("wish","Wish"),("healing_wish","Healing Wish"),
+                                       ("future_sight","Future Sight"),("doom_desire","Doom Desire"))
+                    for slot in ("a","b")}
 GUARDS = {"wide_guard", "quick_guard", "crafty_shield", "mat_block"}
 HAZARDS = {"spikes":"Spikes", "toxic_spikes":"Toxic Spikes", "stealth_rock":"Stealth Rock",
            "sticky_web":"Sticky Web", "steelsurge":"Steelsurge"}
@@ -37,7 +41,7 @@ def side_timers(state, side, *, during_turn=False):
     pending = state.get("pending")
     active_guards = during_turn or (pending == "forced" and state.get("turn_paused", True))
     return {k: (0 if k in GUARDS and not active_guards else state["sides"][side]["conds"][k])
-            for k in (*SIDE_EFFECTS, *HAZARDS) if k in state["sides"][side]["conds"]}
+            for k in (*SIDE_EFFECTS, *HAZARDS, *POSITION_EFFECTS) if k in state["sides"][side]["conds"]}
 
 
 def effects(view):
@@ -51,7 +55,7 @@ def effects(view):
         if field.get(key, 0):
             out[key] = (name, field[key])
     for side, timers in (("propio", view["own"].get("conds", {})), ("rival", view.get("opponent_conds", {}))):
-        for k, label in {**SIDE_EFFECTS, **HAZARDS}.items():
+        for k, label in {**SIDE_EFFECTS, **HAZARDS, **POSITION_EFFECTS}.items():
             if timers.get(k, 0):
                 out[side + ":" + k] = (label + " " + side, timers[k])
     return out
@@ -98,7 +102,10 @@ def project_details(raw, actor_map, before):
     result = []
     for actor, target, move, kind, percent, amount, crit in raw:
         source, dest = actor_map.get(actor), actor_map.get(target)
-        if source not in slots or dest not in slots:
+        # The Rust trace uses a dedicated source sentinel for a delayed attack
+        # resolving from a bench caster. Never resolve a hidden party index.
+        delayed = actor == 255 and move in ("Future Sight", "Doom Desire") and kind != "flinch"
+        if (actor == 255 and not delayed) or dest not in slots or (not delayed and source not in slots):
             continue
         cause = None
         if kind.startswith("immune:"):
@@ -117,7 +124,9 @@ def project_details(raw, actor_map, before):
         if not math.isfinite(percent) or not 0 <= percent <= 100 or amount < 0:
             continue
         result.append({
-            "slot":source,"target":dest,"actor_species":slots[source]["species"],
+            "slot":"" if delayed else source,"target":dest,
+            "actor_species":"" if delayed else slots[source]["species"],
+            **({"delayed":True} if delayed else {}),
             "target_species":slots[dest]["species"],"move":move,"kind":kind,
             "percent":round(percent,1) if kind == "hit" else None,
             "amount":int(amount) if kind == "hit" and dest.startswith("p1") else None,
@@ -167,7 +176,8 @@ def delta_log(before, after, events=(), details=()):
         if kind == "flinch":
             add(actor + " retrocedió (FLINCH) y no pudo actuar.", "flinch")
             continue
-        add(f"{actor} · {detail['move']} → {target}: {detail_label(detail)}."
+        prefix = detail["move"] + " (diferido)" if detail.get("delayed") else f"{actor} · {detail['move']}"
+        add(f"{prefix} → {target}: {detail_label(detail)}."
             + (" ¡Golpe crítico!" if detail["critical"] else ""),
             "critical" if detail["critical"] else "damage" if kind=="hit" else kind)
         if kind == "hit":
@@ -233,7 +243,7 @@ def delta_log(before, after, events=(), details=()):
             key = k.split(":")[-1]
             hazard = key in HAZARDS
             suffix = (f" ({int(count)} capa"+("s" if count!=1 else "")+")" if hazard
-                      else " (este turno)" if key in GUARDS else f" ({count} turnos)" if count else "")
+                      else " (este turno)" if key in GUARDS else " (pendiente)" if key.startswith("healing_wish_") else f" ({count} turnos)" if count else "")
             add(name + " comenzó." + suffix)
         elif k.split(":")[-1] in HAZARDS and previous[k][1] != count:
             add(name + f": {int(count)} capas.")

@@ -35,8 +35,11 @@ fn sparring_trace_detail(battle: &Battle, actor: Actor, target: Actor, move_id: 
     let percent = if kind == "hit" {
         100.0 * damage.max(0) as f64 / mon_at(battle, target).max_hp.max(1) as f64
     } else { 0.0 };
+    // A delayed attack may resolve with a phantom (bench) caster in slot 2.
+    // Do not expose its identity or associate it with a different active mon.
+    let source = if actor.slot == 2 && is_future_hit(move_id) { u8::MAX } else { packed_seen(battle, actor) };
     SPARRING_DETAILS.with(|d| d.borrow_mut().push(
-        (packed_seen(battle, actor), packed_seen(battle, target), move_id, kind, percent, damage, crit)));
+        (source, packed_seen(battle, target), move_id, kind, percent, damage, crit)));
 }
 
 pub fn sparring_trace_begin(battle: &Battle) {
@@ -64,7 +67,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 7 }
+    fn sparring_trace_version(&self) -> u8 { 8 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -209,15 +212,36 @@ def patch(root):
         [f'            c.set_item("{name}", sc.{name}_turns)?;\n' for name in timers] +
         [f'            c.set_item("{name}", sc.{name})?;\n' for name in layers] +
         [f'            c.set_item("{name}", sc.{name} as u8)?;\n' for name in booleans]) + side_anchor)
+    # Delayed effects are position-scoped, even when the occupant changes.
+    # Expose bounded public timers only: never wish_hp or future_source.
+    delayed = """
+            for (slot, suffix) in ["a", "b"].iter().enumerate() {
+                c.set_item(format!("wish_{}", suffix), sc.wish_turns[slot])?;
+                c.set_item(format!("healing_wish_{}", suffix), sc.healing_wish[slot] as u8)?;
+                let turns = sc.future_turns[slot];
+                let public_turns = if turns <= 3 { turns } else { 0 };
+                for (name, id) in [
+                    ("future_sight", engine_data::moves_table::move_ids::FUTURESIGHT),
+                    ("doom_desire", engine_data::moves_table::move_ids::DOOMDESIRE),
+                ] {
+                    c.set_item(format!("{}_{}", name, suffix),
+                        if sc.future_move[slot] == id { public_turns } else { 0 })?;
+                }
+            }
+"""
+    py = once(py, side_anchor, delayed + side_anchor)
 
     # Read public, visible volatile presence without modifying the policy's
     # OBS_VERSION or feature vector. Never export source identities or counters.
     mon_anchor = '                md.set_item("pp", m.pp.to_vec())?;'
     extra = """
-                use engine_core::mon::{volatile_flags, condition_ids};
+                use engine_core::mon::{volatile_flags, condition_ids, mon_flags};
                 let public_volatiles: Vec<&str> = [
                     (m.leech_seeder != 0, "Leech Seed"),
                     (m.volatiles.has(volatile_flags::FLASHFIRE), "Flash Fire"),
+                    (m.volatiles.has(volatile_flags::GASTRO_ACID), "Gastro Acid"),
+                    (m.flags.has(mon_flags::NGAS_LIVE), "Neutralizing Gas"),
+                    (m.flags.has(mon_flags::NGAS_SUPPRESSED), "Ability suppressed"),
                     (m.volatiles.has(volatile_flags::CURSED), "Curse"),
                     (m.volatiles.has(volatile_flags::AQUA_RING), "Aqua Ring"),
                     (m.volatiles.has(volatile_flags::INGRAIN), "Ingrain"),
@@ -262,7 +286,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==7;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==8;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)

@@ -837,11 +837,266 @@ def unburden(base):
         assert order==(["p1a","p2a"] if enabled else ["p2a","p1a"]), f"Unburden speed order: {order}"
 
 
+
+def rotom_fixture(item="Covert Cloak"):
+    return dict(species="Rotom-Wash",ability="Levitate",item=item,nature="Bold",
+                evs={"hp":32,"def":32,"spd":2},
+                moves=["Nasty Plot","Hydro Pump","Thunderbolt","Protect"])
+
+
+def confirmed_effect(pool, teams, state, side, slot, name):
+    assert name in ids(observe_view(pool,side,teams,state)["own_effects"][slot])
+    assert name in ids(observe_view(pool,1-side,teams,state)["active"][slot]["effects"])
+
+
+def suppression(base, *, shield=False):
+    bring=[[2,5,0,1],[0,2,1,3]]
+    pool,teams=make_pool(base,[(0,2,["Gastro Acid","Giga Drain","Sludge Bomb","Protect"],None)],
+                         bring,replacements=[(1,0,rotom_fixture("Ability Shield" if shield else "Covert Cloak"))])
+    state=play(pool,[[("Gastro Acid",0),PROTECT],[("Nasty Plot",),PROTECT]])
+    target=active_mon(state,1,0)
+    assert target["ability"]==("Levitate" if shield else "")
+    if not shield:
+        confirmed_effect(pool,teams,state,1,0,"gastroacid")
+    else:
+        assert "gastroacid" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+    hp=target["hp"]
+    state,frames,_=traced(pool,teams,bring,[[PROTECT,("Earthquake",)],[("Nasty Plot",),PROTECT]])
+    d=[d for d in details_for(frames,"Earthquake") if d["target"]=="p2a"]
+    assert len(d)==1 and d[0]["kind"]==("immune" if shield else "hit")
+    assert (active_mon(state,1,0)["hp"]==hp)==shield
+    if not shield:
+        state=play(pool,[PASSIVE,[("switch","Farigiraf"),PROTECT]])
+        state=play(pool,[PASSIVE,[("switch","Rotom-Wash"),PROTECT]])
+        assert active_mon(state,1,0)["ability"]=="Levitate"
+        assert "gastroacid" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+
+
+def worry_seed(base):
+    bring=[[2,5,0,1],[0,2,1,3]]
+    pool,teams=make_pool(base,[(0,2,["Worry Seed","Giga Drain","Sludge Bomb","Protect"],None)],
+                         bring,replacements=[(1,0,rotom_fixture())])
+    state=play(pool,[[("Worry Seed",0),PROTECT],[("Nasty Plot",),PROTECT]])
+    assert active_mon(state,1,0)["ability"]=="Insomnia"
+    assert observe_view(pool,0,teams,state)["active"][0]["ability"]=="Insomnia"
+    state,frames,_=traced(pool,teams,bring,[[PROTECT,("Earthquake",)],[("Nasty Plot",),PROTECT]])
+    assert any(d["kind"]=="hit" and d["target"]=="p2a" for d in details_for(frames,"Earthquake"))
+    state=play(pool,[PASSIVE,[("switch","Farigiraf"),PROTECT]])
+    state=play(pool,[PASSIVE,[("switch","Rotom-Wash"),PROTECT]])
+    assert active_mon(state,1,0)["ability"]=="Levitate"
+
+
+def skill_swap(base):
+    bring=[[3,2,1,0],[0,2,1,3]]
+    pool,teams=make_pool(base,[(0,3,["Skill Swap","Trick Room","Twin Beam","Protect"],None)],bring,
+                         replacements=[(1,0,rotom_fixture())])
+    state,frames,log=traced(pool,teams,bring,[[("Skill Swap",0),PROTECT],[("Nasty Plot",),PROTECT]])
+    assert active_mon(state,0,0)["ability"]=="Levitate"
+    assert active_mon(state,1,0)["ability"]=="Armor Tail"
+    assert observe_view(pool,0,teams,state)["active"][0]["ability"]=="Armor Tail"
+    assert observe_view(pool,1,teams,state)["active"][0]["ability"]=="Levitate"
+    assert any("habilidad Levitate" in e["text"] for e in log)
+    assert any("habilidad Armor Tail" in e["text"] for e in log)
+
+
+def neutralizing_gas(base):
+    bring=[[5,0,1,2],[0,2,1,3]]
+    weezing=dict(species="Weezing",ability="Neutralizing Gas",item="Covert Cloak",
+                 nature="Bold",evs={"hp":32,"def":32,"spd":2},moves=["Sludge Bomb","Will-O-Wisp","Haze","Protect"])
+    pool,teams=make_pool(base,[],bring,replacements=[(0,0,weezing),(1,0,rotom_fixture())])
+    initial=pool.inspect(0)
+    assert active_mon(initial,1,0)["ability"]==""
+    confirmed_effect(pool,teams,initial,0,1,"neutralizinggas")
+    confirmed_effect(pool,teams,initial,1,0,"abilitysuppressed")
+    state,frames,_=traced(pool,teams,bring,[[("Earthquake",),PROTECT],[("Nasty Plot",),PROTECT]])
+    assert any(d["kind"]=="hit" and d["target"]=="p2a" for d in details_for(frames,"Earthquake"))
+    state,frames,_=traced(pool,teams,bring,[[("Earthquake",),("switch","Venusaur")],[("Nasty Plot",),PROTECT]])
+    assert active_mon(state,1,0)["ability"]=="Levitate"
+    assert "abilitysuppressed" not in ids(observe_view(pool,0,teams,state)["active"][0]["effects"])
+    assert any(d["kind"]=="immune" and d["target"]=="p2a" for d in details_for(frames,"Earthquake"))
+
+
+def gravity(base):
+    bring=[[5,3,0,2],[0,2,1,3]]
+    pool,teams=make_pool(base,[(0,3,["Gravity","Trick Room","Twin Beam","Protect"],None)],bring,
+                         replacements=[(1,0,rotom_fixture())])
+    state,frames,_=traced(pool,teams,bring,[[("Earthquake",),PROTECT],[("Nasty Plot",),PROTECT]])
+    assert any(d["kind"]=="immune" and d["target"]=="p2a" for d in details_for(frames,"Earthquake"))
+    state=play(pool,[[PROTECT,("Gravity",)],PASSIVE])
+    assert state["field"]["gravity"]>0
+    assert view(pool,teams,state,1)["field"]["gravity"]>0
+    state,frames,_=traced(pool,teams,bring,[[("Earthquake",),PROTECT],[("Nasty Plot",),PROTECT]])
+    assert any(d["kind"]=="hit" and d["target"]=="p2a" for d in details_for(frames,"Earthquake"))
+
+
+def magic_room(base):
+    bring=[[0,3,1,2],[0,2,1,3]]
+    for enabled in (False,True):
+        pool,teams=make_pool(base,[(0,0,["Substitute","Heat Wave","Air Slash","Protect"],"Leftovers"),
+                                    (0,3,["Magic Room","Reflect","Twin Beam","Protect"],None)],bring)
+        state=play(pool,[[PROTECT,("Magic Room" if enabled else "Reflect",)],PASSIVE])
+        assert bool(state["field"]["magic_room"])==enabled
+        initial=active_mon(state,0,0)
+        state=play(pool,[[("Substitute",),PROTECT],PASSIVE])
+        m=active_mon(state,0,0)
+        assert m["item"]=="Leftovers"
+        assert m["hp"]==initial["max_hp"]-initial["max_hp"]//4+(0 if enabled else initial["max_hp"]//16)
+
+
+def psychic_terrain(base):
+    indeedee=dict(species="Indeedee",ability="Psychic Surge",item="Covert Cloak",
+                  nature="Calm",evs={"hp":32,"spd":32,"def":2},moves=["Psychic","Helping Hand","Calm Mind","Protect"])
+    for grounded in (False,True):
+        bring=[[1,0,2,3],[2,0,1,3]] if grounded else [[1,0,2,3],[0,2,1,3]]
+        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None),
+                                  (1,2,["Growth","Giga Drain","Sludge Bomb","Protect"],None)],bring,
+                             replacements=[(0,0,indeedee)])
+        assert pool.inspect(0)["field"]["terrain"]=="Psychic"
+        state,frames,_=traced(pool,teams,bring,[[("Fake Out",0),PROTECT],[("Growth" if grounded else "Tailwind",),PROTECT]])
+        d=details_for(frames,"Fake Out")
+        assert len(d)==1 and d[0]["kind"]==("blocked" if grounded else "hit")
+        target=active_mon(state,1,0)
+        assert (target["hp"]==target["max_hp"])==grounded
+
+
+def terrain_status(base, *, misty):
+    user=dict(species="Raichu" if misty else "Amoonguss",ability="Static" if misty else "Regenerator",
+              item="Covert Cloak",nature="Jolly" if misty else "Bold",evs={"hp":32,"spe":32,"spd":2},
+              moves=["Nuzzle" if misty else "Spore","Protect","Substitute","Thunderbolt" if misty else "Giga Drain"])
+    for grounded in (False,True):
+        bring=[[0,3,1,2],[3,2,0,1]] if grounded else [[0,3,1,2],[0,2,1,3]]
+        terrain="Misty Terrain" if misty else "Electric Terrain"
+        pool,teams=make_pool(base,[(0,3,[terrain,"Twin Beam","Trick Room","Protect"],None),
+                                    (1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],bring,
+                             replacements=[(0,0,user)])
+        state=play(pool,[[PROTECT,(terrain,)],PASSIVE])
+        assert state["field"]["terrain"]==("Misty" if misty else "Electric")
+        state=play(pool,[[("Nuzzle" if misty else "Spore",0),PROTECT],
+                         [("Trick Room" if grounded else "Tailwind",),PROTECT]])
+        assert active_mon(state,1,0)["status"]==(0 if grounded else 3 if misty else 6)
+        if not grounded: public_status(pool,teams,state,1,0,"paralysis" if misty else "sleep")
+
+
+def safeguard(base):
+    raichu=dict(species="Raichu",ability="Static",item="Covert Cloak",nature="Timid",
+                evs={"hp":2,"spa":32,"spe":32},moves=["Nuzzle","Thunderbolt","Protect","Fake Out"])
+    bring=[[0,2,1,3],[3,2,0,1]]
+    for enabled in (False,True):
+        pool,teams=make_pool(base,[(1,3,["Safeguard","Reflect","Trick Room","Protect"],None)],bring,
+                             replacements=[(0,0,raichu)])
+        state=play(pool,[PASSIVE,[("Safeguard" if enabled else "Reflect",),PROTECT]])
+        assert bool(side_timers(state,1)["safeguard"])==enabled
+        state=play(pool,[[("Nuzzle",0),PROTECT],[("Trick Room",),PROTECT]])
+        assert active_mon(state,1,0)["status"]==(0 if enabled else 3)
+
+
+def sticky_web(base):
+    bring=[[0,2,1,3],[0,2,1,3]]
+    galvantula=dict(species="Galvantula",ability="Compound Eyes",item="Covert Cloak",nature="Timid",
+                    evs={"hp":2,"spa":32,"spe":32},moves=["Sticky Web","Thunderbolt","Bug Buzz","Protect"])
+    pool,teams=make_pool(base,[],bring,replacements=[(0,0,galvantula)])
+    state=play(pool,[[("Sticky Web",),PROTECT],PASSIVE])
+    assert side_timers(state,1)["sticky_web"]==1
+    assert view(pool,teams,state,0)["opponent_conds"]["sticky_web"]==1
+    state=play(pool,[PASSIVE,[("switch","Farigiraf"),PROTECT]])
+    assert active_mon(state,1,0)["boosts"][4]==-1
+    state=play(pool,[PASSIVE,[("switch","Charizard"),PROTECT]])
+    assert active_mon(state,1,0)["boosts"][4]==0
+
+
+def rapid_spin(base):
+    bring=[[5,2,1,0],[0,2,1,3]]
+    spinner=dict(species="Excadrill",ability="Mold Breaker",item="Covert Cloak",nature="Jolly",
+                 evs={"hp":32,"atk":2,"spe":32},moves=["Rapid Spin","Swords Dance","Earthquake","Protect"])
+    pool,teams=make_pool(base,[(0,5,["Stealth Rock","Swords Dance","Dragon Claw","Protect"],None)],bring,
+                         replacements=[(1,0,spinner)])
+    state=play(pool,[[("Stealth Rock",),PROTECT],PASSIVE])
+    assert side_timers(state,1)["stealth_rock"]
+    state,frames,_=traced(pool,teams,bring,[[("Swords Dance",),PROTECT],[("Rapid Spin",0),PROTECT]])
+    assert not side_timers(state,1)["stealth_rock"] and active_mon(state,1,0)["boosts"][4]==1
+    assert any(d["kind"]=="hit" for d in details_for(frames,"Rapid Spin"))
+    assert view(pool,teams,state,0)["opponent_conds"]["stealth_rock"]==0
+
+
+def court_change(base):
+    bring=[[5,2,0,1],[0,3,1,2]]
+    cinderace=dict(species="Cinderace",ability="Blaze",item="Covert Cloak",nature="Jolly",
+                   evs={"hp":32,"atk":2,"spe":32},moves=["Court Change","Pyro Ball","Swords Dance","Protect"])
+    pool,teams=make_pool(base,[(0,5,["Stealth Rock","Swords Dance","Dragon Claw","Protect"],None),
+                                (1,3,["Reflect","Trick Room","Twin Beam","Protect"],None)],bring,
+                         replacements=[(1,0,cinderace)])
+    state=play(pool,[[("Stealth Rock",),PROTECT],[PROTECT,("Reflect",)]])
+    assert side_timers(state,1)["reflect"]>0 and side_timers(state,1)["stealth_rock"]==1
+    state=play(pool,[PASSIVE,[("Court Change",),PROTECT]])
+    assert side_timers(state,0)["reflect"]>0 and side_timers(state,0)["stealth_rock"]==1
+    assert side_timers(state,1)["reflect"]==side_timers(state,1)["stealth_rock"]==0
+
+
+def wish(base):
+    bring=[[1,2,4,3],[0,2,1,3]]
+    pool,teams=make_pool(base,[(0,1,["Bulk Up","Flare Blitz","Fake Out","Protect"],"Covert Cloak"),
+                                (0,4,["Wish","Moonblast","Hyper Voice","Protect"],"Covert Cloak"),
+                                (1,0,["Dragon Pulse","Heat Wave","Air Slash","Protect"],None)],bring)
+    state=play(pool,[[("Bulk Up",),PROTECT],[("Dragon Pulse",0),PROTECT]])
+    injured=active_mon(state,0,0)
+    assert 0<injured["hp"]<injured["max_hp"]
+    state=play(pool,[[("switch","Sylveon"),PROTECT],PASSIVE])
+    wish_hp=active_mon(state,0,0)["max_hp"]//2
+    state,frames,log=traced(pool,teams,bring,[[("Wish",),PROTECT],PASSIVE])
+    assert side_timers(state,0)["wish_a"]==1
+    assert view(pool,teams,state,1)["opponent_conds"]["wish_a"]==1
+    assert any("Wish" in e["text"] for e in log)
+    state=play(pool,[[("switch","Incineroar"),PROTECT],PASSIVE])
+    assert side_timers(state,0)["wish_a"]==0
+    assert active_mon(state,0,0)["hp"]==min(injured["hp"]+wish_hp,injured["max_hp"])
+
+
+def future_sight(base):
+    bring=[[3,2,1,0],[0,2,3,1]]
+    pool,teams=make_pool(base,[(0,3,["Future Sight","Twin Beam","Trick Room","Protect"],None)],bring)
+    state,frames,_=traced(pool,teams,bring,[[("Future Sight",0),PROTECT],PASSIVE])
+    assert side_timers(state,1)["future_sight_a"]==2
+    assert not details_for(frames,"Future Sight")
+    state=play(pool,[[("switch","Incineroar"),PROTECT],[("switch","Farigiraf"),PROTECT]])
+    assert side_timers(state,1)["future_sight_a"]==1
+    assert view(pool,teams,state,0)["opponent_conds"]["future_sight_a"]==1
+    hp=active_mon(state,1,0)["hp"]
+    state,frames,log=traced(pool,teams,bring,[PASSIVE,PASSIVE])
+    assert side_timers(state,1)["future_sight_a"]==0
+    assert active_mon(state,1,0)["hp"]<hp
+    d=details_for(frames,"Future Sight")
+    assert len(d)==1 and d[0]["kind"]=="hit" and d[0]["target"]=="p2a"
+    assert d[0]["delayed"] and d[0]["slot"]==d[0]["actor_species"]=="" and d[0]["amount"] is None
+    assert any("Future Sight (diferido)" in e["text"] for e in log)
+
+
+def eject_button(base):
+    bring=[[0,2,1,3],[0,2,1,3]]
+    pool,teams=make_pool(base,[(0,0,["Dragon Pulse","Heat Wave","Air Slash","Protect"],None),
+                                (1,0,["Tailwind","Heat Wave","Air Slash","Protect"],"Eject Button")],bring)
+    state,frames,log=traced(pool,teams,bring,[[("Dragon Pulse",0),PROTECT],[("Tailwind",),PROTECT]])
+    assert state["pending"]=="forced" and active_mon(state,1,0)["hp"]>0
+    assert active_mon(state,1,0)["item"]==""
+    assert any("Eject Button retirado" in e["text"] for e in log)
+    legal=masks(pool)[0]
+    assert any(legal[1][0] & (1<<i) for i in range(16,20))
+    # The pending replacement uses the actual native mask, not an assumed index.
+    pick=choose(pool,1,0,"switch","Farigiraf")
+    def passive_slot(side,slot):
+        allowed=legal[side][slot]
+        candidates=[i for i in range(21) if allowed & (1<<i)]
+        return (candidates[0],0) if candidates else (20,0)
+    joint=[[passive_slot(side,slot) for slot in range(2)] for side in range(2)]
+    joint[1][0]=pick
+    result=step(pool,joint)[0]
+    assert active_mon(result,1,0)["species"]=="Farigiraf"
+
+
 def main():
     import vgc_engine as engine
     assert engine.OBS_VERSION == 6, "Unsupported observation version"
     print("Engine:", engine.__file__, flush=True)
-    assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 7, "Rebuild the isolated trace v7 first"
+    assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 8, "Rebuild the isolated trace v8 first"
     base = runpy.run_path(str(Path(__file__).with_name("openvgc-rewind-smoke.py")))["TEAM"]
     cases = [
         ("native Tailwind + Substitute, HP cost, both public perspectives", tailwind_substitute),
@@ -893,6 +1148,23 @@ def main():
         ("Storm Drain: actual redirection and named cause", storm_drain),
         ("Rough Skin + Rocky Helmet: real additional contact damage", contact_punishment),
         ("Unburden + White Herb: confirmed post-consumption speed order", unburden),
+        ("Gastro Acid: suppress Levitate, actual hit, switch restores", suppression),
+        ("Ability Shield: blocks Gastro Acid and preserves Levitate", lambda t:suppression(t,shield=True)),
+        ("Worry Seed: actual Insomnia and switch restoration", worry_seed),
+        ("Skill Swap: real ability exchange and both public sides", skill_swap),
+        ("Neutralizing Gas: suppression, actual hit, exit restores immunity", neutralizing_gas),
+        ("Gravity: confirmed grounded hit versus Levitate", gravity),
+        ("Magic Room: actual suppression of Leftovers recovery", magic_room),
+        ("Psychic Terrain: grounded priority block, airborne control", psychic_terrain),
+        ("Misty Terrain: actual grounded status prevention", lambda t:terrain_status(t,misty=True)),
+        ("Electric Terrain: actual grounded sleep prevention", lambda t:terrain_status(t,misty=False)),
+        ("Safeguard: blocks actual paralysis", safeguard),
+        ("Sticky Web: grounded switch speed drop, Flying control", sticky_web),
+        ("Rapid Spin: removes hazards and raises Speed", rapid_spin),
+        ("Court Change: actual side-condition transfer", court_change),
+        ("Wish: public position countdown and switched recipient heals", wish),
+        ("Future Sight: delayed actual hit after both occupants switch", future_sight),
+        ("Eject Button: real non-KO forced replacement and removal", eject_button),
     ]
     failures = 0
     for i, (label, case) in enumerate(cases, 1):

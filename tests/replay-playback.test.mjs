@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildReplayPlayback,projectReplayRoster,projectLiveBattleEffects,groupNativeReplayTurns} from '../lib/replay-playback.mjs';
+import {buildReplayPlayback,projectReplayRoster,projectLiveBattleEffects,groupNativeReplayTurns,battleEffectLabel} from '../lib/replay-playback.mjs';
 test('snapshots preserve observed slots, health, switches and KO',()=>{
  const t=buildReplayPlayback('|switch|p1a: A|Garchomp, L50|100/100\n|switch|p2a: B|Rillaboom, L50|100/100\n|turn|1\n|move|p1a: A|Earthquake|p2a: B\n|-damage|p2a: B|0 fnt\n|faint|p2a: B\n|switch|p2a: C|Incineroar, L50|80/100\n|turn|2\n|-heal|p2a: C|90/100');
  assert.equal(t[1].start.p2a.hp,100);assert.equal(t[1].frames[0].target,'p2a');assert.equal(t[1].frames[2].active.p2a.hp,0);assert.equal(t[2].start.p2a.species,'Incineroar');assert.equal(t[2].frames[0].active.p2a.hp,90);
@@ -234,4 +234,22 @@ test('unknown public actor effect is retained without inventing state; item reve
  assert.equal(t[1].frames[2].active.p1a.hp,100);
  assert.equal(t[1].frames[2].active.p1a.volatiles,undefined);
  assert.equal(t[1].frames.length,3);
+});
+
+test('native delayed effects are position-scoped, and never expose private source or HP',()=>{
+ const effects=projectLiveBattleEffects({weather:'None',terrain:'None'},{wish_a:1,healing_wish_b:1,wish_hp:100},{future_sight_a:2,doom_desire_b:1,future_source:2});
+ assert.deepEqual(effects.map(e=>[e.scope,battleEffectLabel(e.name),e.remainingMax]),[
+  ['p1','Wish · posición A',1],['p1','Healing Wish · posición B',null],
+  ['p2','Future Sight · posición A',2],['p2','Doom Desire · posición B',1]
+ ]);
+ assert.deepEqual(projectLiveBattleEffects({},{wish_a:0},{future_sight_a:0}),[]);
+});
+
+test('explicit replay delayed effects survive occupant changes until a confirmed end or impact',()=>{
+ const t=buildReplayPlayback('|switch|p2a: A|Charizard|100/100\n|turn|1\n|-start|p2a: A|move: Future Sight\n|switch|p2a: B|Farigiraf|100/100\n|turn|2\n|-damage|p2a: B|80/100|[from] move: Future Sight\n|turn|3');
+ assert.equal(t[1].frames[0].effects[0].name,'futuresighta');
+ assert.equal(t[2].effects[0].name,'futuresighta');
+ assert.equal(t[2].start.p2a.species,'Farigiraf');
+ assert.deepEqual(t[2].frames[0].effects,[]);
+ assert.deepEqual(t[3].effects,[]);
 });

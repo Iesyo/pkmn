@@ -11,9 +11,9 @@ puede interpretar: no se inventa HP, duración ni fuente.
 
 | Capa | Cobertura de esta revisión | Límite |
 | --- | --- | --- |
-| Mecánicas | OpenVGC fijado: 30/30 casos aprobados en ROG con v6; 49 escenarios preparados para v7 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
+| Mecánicas | OpenVGC fijado: 49/49 casos aprobados en ROG con v7; 66 escenarios preparados para v8 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
 | Observación nativa v6 | Estados volátiles públicos de ocupantes visibles, contadores públicos de Perish Song/Stockpile; mismo campo, log y archivo | Estados que la observación no proporciona no se deducen. No se exponen reservas, elección no ejecutada, Choice lock, duración de sueño ni HP interno rival |
-| Trace v7 (v6 + inmunidad por habilidad) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, con causa de inmunidad/absorción, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
+| Trace v8 (v7 + efectos diferidos por posición y supresión) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, con causa de inmunidad/absorción, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
 | Replay Showdown | Inicio, fin, transitorios, cambio de ocupante, conteos explícitos, capas, cambios de bando y boosts, objetos/habilidades revelados y eventos adicionales | Una animación genérica no equivale a implementar una nueva mecánica. No todos los comandos históricos o exclusivos de otros formatos están proyectados |
 | Renderer compartido | Indicadores por Pokémon/bando, capas, Substitute, efectos de área, estados persistentes y activación; mismo estado al avanzar/retroceder | Replays nativos antiguos no pueden recuperar información no registrada |
 
@@ -101,17 +101,45 @@ causas desconocidas. El campo muestra Flash Fire únicamente si el native
 volatile está activo. No modifica reglas, OBS_VERSION ni pesos del bot.
 No todas las ramas instrumentadas tienen un caso independiente aún.
 
-**Estado**: 30/30 confirmados con v6. Los 19 escenarios de v7 se prepararon
-contra el código fijado, pero requieren compilación y ejecución real en ROG.
-Los archivos de fuente fijados y todos los anclajes de transformación se
-verificaron; eso no equivale a una compilación Rust ni a 49 PASS.
+**Estado**: 49/49 confirmados en ROG con v7 (salida compartida por Ies el
+17/12/2026). Follow Me comprueba daño redirigido y la inmunidad Fairy ante
+Dragon Pulse por separado; el caso inicial exigía incorrectamente daño en
+ambos. No acredita typecheck/build ni validación visual integral.
+
+## Quinta fase: efectos especiales (66 escenarios preparados)
+
+| Familia | Casos nuevos |
+| --- | --- |
+| Habilidades | Gastro Acid, Ability Shield, Worry Seed, Skill Swap, Neutralizing Gas y recuperación de habilidades |
+| Campo e interacción | Gravity frente a Levitate; Magic Room frente a Leftovers; Psychic Terrain y prioridad; Misty/Electric Terrain y estados; Safeguard |
+| Hazards | Sticky Web frente a ocupante terrestre/volador, Rapid Spin y Court Change |
+| Resolución diferida / cambios | Wish cura al ocupante sustituto de la posición; Future Sight impacta después de cambiar ambos ocupantes; Eject Button consume el objeto y obliga a reemplazar sin KO |
+
+Trace v8 exporta Wish, Healing Wish, Future Sight y Doom Desire por posición A/B
+del bando, sin fuente privada ni cantidad de curación no observada. Wish y los
+ataques diferidos usan los turnos restantes confirmados; Healing Wish solo
+indica presencia. El sentinel interno de futuro indefinido (255) no se muestra
+como 255 turnos. El impacto real de Future Sight/Doom Desire con lanzador en
+reserva conserva objetivo visible, porcentaje, crítico y resultado, sin
+asociarlo a otro ocupante activo ni revelar identidad/HP de la reserva.
+Los indicadores se proyectan en el renderer tanto en la vista viva como el
+archivo nativo. En logs externos se conservan efectos por posición solo cuando
+hay una señal de inicio explícita y terminan por fin/impacto confirmado: no se
+deducen estados de un movimiento seleccionado. Gastro Acid y Neutralizing Gas
+se muestran por presencia nativa; la supresión individual por Neutralizing Gas
+solo se proyecta al rival con hojas abiertas. No se altera OBS_VERSION, cálculo
+mecánico ni modelo. No todos los efectos añadidos tienen escenarios aislados
+(por ejemplo, Healing Wish y Doom Desire).
+
+**Estado**: 49/49 confirmados con v7; 17 casos nuevos preparados, pendientes de
+reconstrucción aislada y 66/66 en ROG. Local: 14 pruebas Python del log, 30 de
+playback, proyección/acciones/roster, sintaxis y anclajes fuentes Rust fijadas
+PASS; no compilación Rust ni ejecución nativa v8 ni verificación visual
+integral.
 
 ## Cierre de la ampliación dirigida
 
-1. Fase 5: auditar supresión y cambio de habilidades, interacciones entre
-   prioridad/terreno/tipos/objetos, efectos de fin de turno y casos especiales
-   de cambio/KO, volátiles y mecánicas restantes del formato M-D; añadir
-   controles negativos contra efectos incorrectos y casos positivos nativos.
+1. Validar fase 5: trace v8, smoke de sesión y 66 casos en la ROG.
 2. Fase 6: cotejar catálogo de efectos de la regulación con las entradas del
    motor fijado (incluidas sus pruebas y fixtures diferenciales); separar
    soportados con evidencia, pendientes, fuera de formato y discrepancias;
@@ -136,7 +164,7 @@ py -3.11 scripts/check-openvgc-battle-effects.py
 ```
 
 La última orden usa el Python del runtime activo e imprime el binario que
-comprueba. La compilación v7 conserva la extensión oficial intacta y verifica
+comprueba. La compilación v8 conserva la extensión oficial intacta y verifica
 el smoke de sesión antes de instalar; no activa otro modelo ni modifica
 historial. Confirmar aparte typecheck/build y los indicadores en Sparring,
 Analyzer y matchup. El smoke dirigido no sustituye el corpus diferencial de

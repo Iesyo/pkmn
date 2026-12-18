@@ -141,6 +141,40 @@ class PublicLogTest(unittest.TestCase):
         entries = resolution_log(before,[dict(before,details=details)],before,[])
         self.assertTrue(any("Sin efecto · Flash Fire" in e["text"] for e in entries))
 
+    def test_delayed_off_field_attack_is_target_only(self):
+        a=fixture()
+        b=deepcopy(a)
+        b["opponent"]["active"][0]["hp_fraction"]=.65
+        raw=[(255,4,"Future Sight","hit",35.,70,False),
+             (255,4,"Unknown move","hit",40.,80,True),
+             (7,4,"Future Sight","hit",40.,80,True)]
+        d=project_details(raw,{0:"p1a",4:"p2a"},a)
+        self.assertEqual(len(d),1)
+        self.assertTrue(d[0]["delayed"])
+        self.assertEqual((d[0]["slot"],d[0]["actor_species"]),("",""))
+        self.assertEqual(d[0]["target"],"p2a")
+        self.assertIsNone(d[0]["amount"])
+        entries=resolution_log(a,[dict(b,details=d)],b,[])
+        self.assertEqual(len(entries),1)
+        self.assertIn("Future Sight (diferido) → Heatran (rival): −35%",entries[0]["text"])
+        self.assertNotIn("Secret",str(d))
+
+    def test_position_timers_and_private_sources(self):
+        state={"pending":"turn","sides":[{"conds":{"wish_a":1,"future_sight_b":2,
+                    "healing_wish_b":1,"wish_hp":[100,0],"future_source":[2,3]}}]}
+        timers=side_timers(state,0)
+        self.assertEqual(timers,{"wish_a":1,"future_sight_b":2,"healing_wish_b":1})
+        a=fixture()
+        b=deepcopy(a)
+        b["own"]["conds"].update(timers)
+        lines=resolution_log(a,[b],b,[])
+        self.assertTrue(any("Wish · posición A propio comenzó" in e["text"] for e in lines))
+        self.assertTrue(any("Future Sight · posición B propio comenzó" in e["text"] for e in lines))
+        self.assertTrue(any("Healing Wish · posición B propio comenzó. (pendiente)" in e["text"] for e in lines))
+        c=deepcopy(b)
+        c["own"]["conds"]["wish_a"]=0
+        self.assertTrue(any("Wish · posición A propio terminó" in e["text"] for e in resolution_log(b,[c],c,[])))
+
     def test_open_item_changes_and_legacy_unknown(self):
         before = fixture()
         before["opponent"]["active"][0]["item"] = "Sitrus Berry"

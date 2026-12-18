@@ -36,7 +36,7 @@ type Battle = {
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
-type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute"|"flinch";percent:number|null;amount:number|null;critical:boolean;cause?:string};
+type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute"|"flinch";percent:number|null;amount:number|null;critical:boolean;cause?:string;delayed?:boolean};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[];details?:PublicDetail[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
@@ -112,7 +112,7 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
         const addOutcome=(slot:string,text:string,tone:"damage"|"critical"|"heal"|"neutral")=>{(outcomes[slot]??=[]).push({text,tone});};
         const details=point.details??[];
         const same=(slot:string,species:string)=>prior.active[slot]?.species===species&&view.active[slot]?.species===species;
-        const valid=details.filter(d=>same(d.slot,d.actor_species)&&same(d.target,d.target_species));
+        const valid=details.filter(d=>(d.delayed||same(d.slot,d.actor_species))&&same(d.target,d.target_species));
         for(const d of valid){
           if(d.kind==="flinch"){
             labels[d.slot]="No puede actuar";
@@ -120,9 +120,8 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
             addOutcome(d.slot,outcomeText(d),"neutral");
             continue;
           }
-          labels[d.slot]??=d.move;
-          if(!motions[d.slot])motions[d.slot]="move";
-          addOutcome(d.target,outcomeText(d),d.critical?"critical":d.kind==="hit"?"damage":"neutral");
+          if(!d.delayed){labels[d.slot]??=d.move;if(!motions[d.slot])motions[d.slot]="move";}
+          addOutcome(d.target,(d.delayed?d.move+" · ":"")+outcomeText(d),d.critical?"critical":d.kind==="hit"?"damage":"neutral");
           if(d.kind==="hit"&&!motions[d.target])motions[d.target]="damage";
           if(d.kind==="blocked"&&!shields.includes(d.target))shields.push(d.target);
         }
@@ -133,10 +132,10 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
           addOutcome(slot,(change>0?"+":"")+change+"% PS netos",change>0?"heal":"damage");
         }
         const move=moves.length===1?moves[0]:null;
-        const impacts=valid.filter(d=>d.kind!=="flinch");
+        const impacts=valid.filter(d=>d.kind!=="flinch"&&!d.delayed);
         const first=impacts[0],oneAttack=first&&impacts.every(d=>d.slot===first.slot&&d.move===first.move);
         const attack=oneAttack?{actor:first.slot,targets:[...new Set(impacts.map(d=>d.target).filter(t=>t!==first.slot))],label:first.move}:move&&move.target&&!valid.some(d=>d.kind==="flinch"&&d.slot===move.slot)&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
-        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,outcomes,shields,animationMs:850,caption:[...messages,...valid.map(d=>d.target_species+" · "+outcomeText(d))].join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
+        next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,outcomes,shields,animationMs:850,caption:[...messages,...valid.map(d=>d.target_species+" · "+(d.delayed?d.move+" · ":"")+outcomeText(d))].join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
         prior=view;
       }
       // Unmodified upstream has no action HP snapshots. Show the actual result

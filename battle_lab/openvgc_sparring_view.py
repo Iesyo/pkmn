@@ -88,11 +88,11 @@ def public_active(ids, features, names, offset=ROSTER_SIZE, *, items=None, abili
 
 
 EXTRA_PUBLIC_VOLATILES = (
-    "Leech Seed", "Curse", "Aqua Ring", "Ingrain", "Torment", "Magnet Rise", "Attract", "Flash Fire",
+    "Leech Seed", "Curse", "Aqua Ring", "Ingrain", "Torment", "Magnet Rise", "Attract", "Flash Fire", "Gastro Acid", "Neutralizing Gas",
 )
 
 
-def add_native_volatiles(active, state, side):
+def add_native_volatiles(active, state, side, *, known_abilities=False):
     """Use only the visible active SLOT, not species/bench or Illusion identity."""
     native = state["sides"][side]
     for slot, mon in enumerate(active):
@@ -103,8 +103,9 @@ def add_native_volatiles(active, state, side):
             continue
         flags = native["mons"][index].get("public_volatiles", ())
         # Strict allowlist: discard unknown metadata and never copy raw records.
+        names = EXTRA_PUBLIC_VOLATILES + (("Ability suppressed",) if known_abilities else ())
         mon["effects"].extend({"id": name.lower().replace(" ", ""), "name": name}
-                              for name in EXTRA_PUBLIC_VOLATILES if name in flags)
+                              for name in names if name in flags)
     return active
 
 
@@ -145,8 +146,8 @@ def observe_view(pool, human_side, sheets, state, *, bring=None, actor_map=None,
                     if (value := m.get(kind)) and (ident := int(ve.lookup(kind, value))) > 0}
         item_names, ability_names = vocabulary("item"), vocabulary("ability")
     foe = add_native_volatiles(public_active(ids[0], feats[0], names, items=item_names,
-                                            abilities=ability_names), state, 1-human_side)
-    own = add_native_volatiles(public_active(ids[0], feats[0], names, offset=0), state, human_side)
+                                            abilities=ability_names), state, 1-human_side, known_abilities=open_sheets)
+    own = add_native_volatiles(public_active(ids[0], feats[0], names, offset=0), state, human_side, known_abilities=True)
     return {"active": foe, "own_effects": [m["effects"] if m else [] for m in own],
             "preview": [m["species"] for m in sheets[1-human_side]]}
 
@@ -225,12 +226,16 @@ def check_projection():
             raise AssertionError("public contract accepted a private field")
     assert "item" not in public_active(ids, feats, names)[0]
     state = {"sides":[{}, {"active":[1,0], "mons":[
-        {"public_volatiles":["Aqua Ring"]}, {"public_volatiles":["Leech Seed", "hidden"]},
+        {"public_volatiles":["Aqua Ring"]}, {"public_volatiles":["Leech Seed", "Ability suppressed", "hidden"]},
         {"public_volatiles":["Curse"]}]}]}
     add_native_volatiles(public, state, 1)
     assert "leechseed" in {e["id"] for e in public[0]["effects"]}
     assert "aquaring" in {e["id"] for e in public[1]["effects"]}
     assert "Curse" not in str(public) and "hidden" not in str(public)
+    assert "abilitysuppressed" not in {e["id"] for e in public[0]["effects"]}
+    open_projection=public_active(ids, feats, names)
+    add_native_volatiles(open_projection, state, 1, known_abilities=True)
+    assert "abilitysuppressed" in {e["id"] for e in open_projection[0]["effects"]}
     empty = [None, None]
     assert add_native_volatiles(empty, state, 1) == [None, None]
     assert_public_active_contract(public, open_sheets=True)
