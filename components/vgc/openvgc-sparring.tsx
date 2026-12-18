@@ -36,7 +36,7 @@ type Battle = {
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
-type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute"|"flinch";percent:number|null;amount:number|null;critical:boolean};
+type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute"|"flinch";percent:number|null;amount:number|null;critical:boolean;cause?:string};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[];details?:PublicDetail[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
@@ -75,7 +75,7 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
   return {active,conditions,effects,revision:b.revision,ownHp,rivalHp,ownKnown,rivalKnown};
 }
 function outcomeText(d:PublicDetail){
-  const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":"0%"):d.kind==="miss"?"MISS":d.kind==="flinch"?"FLINCH":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?"Sin efecto":"Sustituto";
+  const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":"0%"):d.kind==="miss"?"MISS":d.kind==="flinch"?"FLINCH":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?(d.cause?d.cause+" · Sin efecto":"Sin efecto"):"Sustituto";
   return (d.critical?"CRIT · ":"")+amount;
 }
 function logText(entry:LogEntry){

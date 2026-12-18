@@ -11,9 +11,9 @@ puede interpretar: no se inventa HP, duración ni fuente.
 
 | Capa | Cobertura de esta revisión | Límite |
 | --- | --- | --- |
-| Mecánicas | OpenVGC fijado: 11/11 casos aprobados en ROG con v5; batería ampliada a 30 escenarios para v6 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
+| Mecánicas | OpenVGC fijado: 30/30 casos aprobados en ROG con v6; 49 escenarios preparados para v7 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
 | Observación nativa v6 | Estados volátiles públicos de ocupantes visibles, contadores públicos de Perish Song/Stockpile; mismo campo, log y archivo | Estados que la observación no proporciona no se deducen. No se exponen reservas, elección no ejecutada, Choice lock, duración de sueño ni HP interno rival |
-| Trace v6 (v5 + volátiles públicos) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
+| Trace v7 (v6 + inmunidad por habilidad) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, con causa de inmunidad/absorción, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
 | Replay Showdown | Inicio, fin, transitorios, cambio de ocupante, conteos explícitos, capas, cambios de bando y boosts, objetos/habilidades revelados y eventos adicionales | Una animación genérica no equivale a implementar una nueva mecánica. No todos los comandos históricos o exclusivos de otros formatos están proyectados |
 | Renderer compartido | Indicadores por Pokémon/bando, capas, Substitute, efectos de área, estados persistentes y activación; mismo estado al avanzar/retroceder | Replays nativos antiguos no pueden recuperar información no registrada |
 
@@ -73,12 +73,55 @@ El renderer y el roster conservan último estado público al salir del campo;
 el paste rival conserva sus valores originales. La representación de Illusion
 sigue la identidad aparente de la observación y no revela la identidad real.
 
-Los 19 escenarios adicionales se prepararon a partir de la lógica fijada:
-requieren compilar/ejecutar en ROG. Las pruebas de estados aleatorios usan un
+Los 19 escenarios adicionales de v6 pasaron en ROG (30/30),
+según la ejecución compartida el 17 de diciembre de 2026. Las pruebas de estados aleatorios usan un
 conjunto acotado de semillas reproducibles, no alteran el RNG del motor.
 No certifican todas las interacciones, ni todos los efectos adicionales de
 volátiles, habilidades u objetos. Sigue pendiente typecheck/build y
 comprobación visual de los tres visores.
+
+## Cuarta fase: interacciones complejas (49 escenarios preparados)
+
+| Familia | Casos adicionales |
+| --- | --- |
+| Redirección | Follow Me, Rage Powder, excepción Grass, Storm Drain; Lightning Rod ahora comprueba también causa y objetivo reales |
+| Inmunidades | Flash Fire (incluido marcador mientras está activo), Water Absorb (curación), Sap Sipper (boost), Levitate frente a Mold Breaker |
+| Cambios de estado | Haze, Clear Smog, Brick Break |
+| Objetos / habilidades | Knock Off, Trick, Switcheroo, Unburden + White Herb |
+| Golpes / contacto | Skill Link, Loaded Dice, Rough Skin + Rocky Helmet |
+| Clima | Comparación de daño Fire bajo lluvia y sol |
+
+Trace v7 instrumenta las ramas confirmadas de inmunidad por habilidad de
+OpenVGC: Flash Fire, Soundproof, Telepathy, Volt Absorb, Water Absorb, Dry Skin,
+Sap Sipper, Well-Baked Body, Wind Rider, Motor Drive, Earth Eater, Bulletproof,
+Lightning Rod y Storm Drain. El destinatario se obtiene del motor tras la
+redirección. La proyección conserva `kind: immune` y añade una causa pública
+opcional, con lista permitida; no revela HP absoluto de rivales ni interpreta
+causas desconocidas. El campo muestra Flash Fire únicamente si el native
+volatile está activo. No modifica reglas, OBS_VERSION ni pesos del bot.
+No todas las ramas instrumentadas tienen un caso independiente aún.
+
+**Estado**: 30/30 confirmados con v6. Los 19 escenarios de v7 se prepararon
+contra el código fijado, pero requieren compilación y ejecución real en ROG.
+Los archivos de fuente fijados y todos los anclajes de transformación se
+verificaron; eso no equivale a una compilación Rust ni a 49 PASS.
+
+## Cierre de la ampliación dirigida
+
+1. Fase 5: auditar supresión y cambio de habilidades, interacciones entre
+   prioridad/terreno/tipos/objetos, efectos de fin de turno y casos especiales
+   de cambio/KO, volátiles y mecánicas restantes del formato M-D; añadir
+   controles negativos contra efectos incorrectos y casos positivos nativos.
+2. Fase 6: cotejar catálogo de efectos de la regulación con las entradas del
+   motor fijado (incluidas sus pruebas y fixtures diferenciales); separar
+   soportados con evidencia, pendientes, fuera de formato y discrepancias;
+   ejecutar suite, smoke de archivo/rewind/ramas, typecheck/build y revisar
+   visualmente Sparring, Analyzer y partidas de matchup.
+
+La meta es cerrar la cobertura dirigida del formato y documentar brechas
+reales; no declarar el 100% de combinaciones posibles. Las nuevas familias
+descubiertas en la auditoría se convierten en casos reproducibles, no en
+mecánicas inferidas por la UI.
 
 ## Comprobaciones locales
 
@@ -93,7 +136,7 @@ py -3.11 scripts/check-openvgc-battle-effects.py
 ```
 
 La última orden usa el Python del runtime activo e imprime el binario que
-comprueba. La compilación v6 conserva la extensión oficial intacta y verifica
+comprueba. La compilación v7 conserva la extensión oficial intacta y verifica
 el smoke de sesión antes de instalar; no activa otro modelo ni modifica
 historial. Confirmar aparte typecheck/build y los indicadores en Sparring,
 Analyzer y matchup. El smoke dirigido no sustituye el corpus diferencial de

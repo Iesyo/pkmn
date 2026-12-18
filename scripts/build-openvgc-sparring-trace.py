@@ -64,7 +64,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 6 }
+    fn sparring_trace_version(&self) -> u8 { 7 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -166,6 +166,23 @@ def patch(root):
     )
     for branch in protection_branches:
         core = once(core, branch, branch + '\n        sparring_trace_detail(battle, actor, target, move_id, "blocked", 0, false);')
+    # Ability immunity/redirection must name the actual confirmed recipient and cause.
+    ability_branches = (
+        ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::FLASHFIRE\n    {', '"immune:Flash Fire"'),
+        ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::SOUNDPROOF\n    {', '"immune:Soundproof"'),
+        ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::TELEPATHY\n    {', '"immune:Telepathy"'),
+        ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::VOLTABSORB\n    {', '"immune:Volt Absorb"'),
+        ('        if move_type == engine_data::type_chart::Type::Grass && ability == engine_data::abilities_table::ability_ids::SAPSIPPER {', '"immune:Sap Sipper"'),
+        ('        if move_type == engine_data::type_chart::Type::Fire && ability == engine_data::abilities_table::ability_ids::WELLBAKEDBODY {', '"immune:Well-Baked Body"'),
+        ('        if is_wind_move(move_id) && ability == engine_data::abilities_table::ability_ids::WINDRIDER {', '"immune:Wind Rider"'),
+        ('        if move_type == engine_data::type_chart::Type::Electric && ability == engine_data::abilities_table::ability_ids::MOTORDRIVE {', '"immune:Motor Drive"'),
+        ('        if move_type == engine_data::type_chart::Type::Ground && ability == engine_data::abilities_table::ability_ids::EARTHEATER {', '"immune:Earth Eater"'),
+        ('    if move_data.bullet && target != actor && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::BULLETPROOF {', '"immune:Bulletproof"'),
+        ('        && matches!(target_ability(battle, actor, target), engine_data::abilities_table::ability_ids::WATERABSORB | engine_data::abilities_table::ability_ids::DRYSKIN)\n    {', 'if target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::WATERABSORB { "immune:Water Absorb" } else { "immune:Dry Skin" }'),
+        ('                | (engine_data::type_chart::Type::Water, engine_data::abilities_table::ability_ids::STORMDRAIN)\n        )\n    {', 'if target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::LIGHTNINGROD { "immune:Lightning Rod" } else { "immune:Storm Drain" }'),
+    )
+    for branch, cause in ability_branches:
+        core = once(core, branch, branch + "\n        sparring_trace_detail(battle, actor, target, move_id, " + cause + ", 0, false);")
     core = once(core, "    if battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {",
                 "    if battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data) {\n        sparring_trace_detail(battle, actor, target, move_id, \"immune\", 0, false);")
     core = once(core, "    !(!battle.rules().type_immunity_before_try_hit && type_immune(battle, actor, target, move_id, move_data))",
@@ -200,6 +217,7 @@ def patch(root):
                 use engine_core::mon::{volatile_flags, condition_ids};
                 let public_volatiles: Vec<&str> = [
                     (m.leech_seeder != 0, "Leech Seed"),
+                    (m.volatiles.has(volatile_flags::FLASHFIRE), "Flash Fire"),
                     (m.volatiles.has(volatile_flags::CURSED), "Curse"),
                     (m.volatiles.has(volatile_flags::AQUA_RING), "Aqua Ring"),
                     (m.volatiles.has(volatile_flags::INGRAIN), "Ingrain"),
@@ -244,7 +262,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==6;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==7;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)

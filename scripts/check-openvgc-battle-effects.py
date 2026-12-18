@@ -538,7 +538,10 @@ def lightning_rod(base):
         redirect["moves"]=["Agility","Thunderbolt","Nuzzle","Protect"]
         pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
                              bring,replacements=[(0,0,raichu),(1,1,redirect)])
-        state=play(pool,[[("Thunderbolt",0),PROTECT],[("Tailwind",),("Agility",)]])
+        state,frames,_=traced(pool,teams,bring,[[("Thunderbolt",0),PROTECT],[("Tailwind",),("Agility",)]])
+        d=details_for(frames,"Thunderbolt")
+        assert len(d)==1 and d[0]["target"]==("p2b" if enabled else "p2a")
+        if enabled: assert d[0]["kind"]=="immune" and d[0]["cause"]=="Lightning Rod"
         target=active_mon(state,1,0);redirector=active_mon(state,1,1)
         assert (target["hp"]==target["max_hp"])==enabled
         assert redirector["boosts"][2]==int(enabled)
@@ -568,11 +571,263 @@ def burn_damage(base):
     assert compared>=2,"insufficient noncritical burn comparisons"
 
 
+
+def details_for(frames, move):
+    return [d for f in frames for d in f["details"] if d["move"] == move]
+
+
+def redirect(base, *, powder=False, bypass=False):
+    # With no redirection, the selected target is hit. With redirection,
+    # verify the actual recipient, not the selected action's target.
+    bring=[[2,0,1,3],[0,1,2,3]] if bypass else [[0,2,1,3],[0,1,2,3]]
+    redirector=dict(species="Amoonguss" if powder else "Clefairy",
+                    ability="Regenerator" if powder else "Friend Guard",
+                    item="Covert Cloak",nature="Bold",evs={"hp":32,"def":32,"spd":2},
+                    moves=["Rage Powder" if powder else "Follow Me",
+                           "Growth" if powder else "Calm Mind","Protect","Substitute"])
+    move="Sludge Bomb" if bypass else "Dragon Pulse"
+    for enabled in (False,True):
+        pool,teams=make_pool(base,[(0,0,["Dragon Pulse","Heat Wave","Air Slash","Protect"],None),
+                                  (1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
+                             bring,replacements=[(1,1,redirector)])
+        state,frames,_=traced(pool,teams,bring,[[(move,0),PROTECT],
+                        [("Tailwind",),(redirector["moves"][0 if enabled else 1],)]])
+        hits=[d for d in details_for(frames,move) if d["kind"]=="hit"]
+        assert len(hits)==1 and hits[0]["target"]==("p2b" if enabled and not bypass else "p2a")
+
+
+def flash_fire(base):
+    bring=[[0,2,1,3],[0,2,1,3]]
+    for enabled in (False,True):
+        arcanine=dict(species="Arcanine",ability="Flash Fire" if enabled else "Intimidate",
+                      item="Covert Cloak",nature="Careful",evs={"hp":32,"spd":32,"atk":2},
+                      moves=["Howl","Flare Blitz","Extreme Speed","Protect"])
+        pool,teams=make_pool(base,[(0,0,["Fire Pledge","Heat Wave","Air Slash","Protect"],None)],
+                             bring,replacements=[(1,0,arcanine)])
+        state,frames,log=traced(pool,teams,bring,[ [("Fire Pledge",0),PROTECT],[("Howl",),PROTECT] ])
+        m=active_mon(state,1,0)
+        assert (m["hp"]==m["max_hp"])==enabled
+        d=details_for(frames,"Fire Pledge")
+        assert len(d)==1 and d[0]["kind"]==("immune" if enabled else "hit")
+        for side in (0,1):
+            v=observe_view(pool,side,teams,state)
+            effects=v["active"][0]["effects"] if side==0 else v["own_effects"][0]
+            assert ("flashfire" in ids(effects))==enabled
+        if enabled:
+            assert d[0]["cause"]=="Flash Fire" and any("Flash Fire" in x["text"] for x in log)
+
+
+def water_absorb(base):
+    bring=[[0,2,1,3],[0,2,1,3]]
+    attacker=dict(species="Milotic",ability="Competitive",item="Covert Cloak",
+                  nature="Modest",evs={"hp":32,"spa":32,"spd":2},
+                  moves=["Dragon Pulse","Water Pulse","Recover","Protect"])
+    for enabled in (False,True):
+        target=dict(species="Vaporeon",ability="Water Absorb" if enabled else "Hydration",
+                    item="Covert Cloak",nature="Calm",evs={"hp":32,"spd":32,"def":2},
+                    moves=["Acid Armor","Water Pulse","Helping Hand","Protect"])
+        pool,teams=make_pool(base,[],bring,replacements=[(0,0,attacker),(1,0,target)])
+        state=play(pool,[[("Dragon Pulse",0),PROTECT],[("Acid Armor",),PROTECT]])
+        hp=active_mon(state,1,0)["hp"]
+        state,frames,_=traced(pool,teams,bring,[[("Water Pulse",0),PROTECT],[("Acid Armor",),PROTECT]])
+        m=active_mon(state,1,0)
+        d=details_for(frames,"Water Pulse")
+        assert len(d)==1
+        if enabled:
+            assert m["hp"]==min(m["max_hp"],hp+m["max_hp"]//4)
+            assert d[0]["kind"]=="immune" and d[0]["cause"]=="Water Absorb"
+        else:
+            assert m["hp"]<hp and d[0]["kind"]=="hit"
+
+
+def sap_sipper(base):
+    bring=[[2,0,1,3],[0,2,1,3]]
+    for enabled in (False,True):
+        target=dict(species="Azumarill",ability="Sap Sipper" if enabled else "Huge Power",
+                    item="Covert Cloak",nature="Careful",evs={"hp":32,"spd":32,"def":2},
+                    moves=["Defense Curl","Aqua Jet","Play Rough","Protect"])
+        pool,teams=make_pool(base,[],bring,replacements=[(1,0,target)])
+        state,frames,_=traced(pool,teams,bring,[[("Giga Drain",0),PROTECT],[("Defense Curl",),PROTECT]])
+        m=active_mon(state,1,0)
+        assert (m["hp"]==m["max_hp"])==enabled and m["boosts"][0]==int(enabled)
+        d=details_for(frames,"Giga Drain")
+        assert len(d)==1 and d[0]["kind"]==("immune" if enabled else "hit")
+        if enabled: assert d[0]["cause"]=="Sap Sipper"
+
+
+def levitate(base):
+    bring=[[0,2,1,3],[0,2,1,3]]
+    rotom=dict(species="Rotom-Wash",ability="Levitate",item="Covert Cloak",
+               nature="Bold",evs={"hp":32,"def":32,"spd":2},
+               moves=["Nasty Plot","Hydro Pump","Thunderbolt","Protect"])
+    for breaker in (False,True):
+        excadrill=dict(species="Excadrill",ability="Mold Breaker" if breaker else "Sand Rush",
+                       item="Covert Cloak",nature="Jolly",evs={"hp":2,"atk":32,"spe":32},
+                       moves=["Earthquake","Iron Head","Swords Dance","Protect"])
+        pool,teams=make_pool(base,[],bring,replacements=[(0,0,excadrill),(1,0,rotom)])
+        state,frames,_=traced(pool,teams,bring,[[("Earthquake",),PROTECT],[("Nasty Plot",),PROTECT]])
+        m=active_mon(state,1,0)
+        assert (m["hp"]<m["max_hp"])==breaker
+        d=[d for d in details_for(frames,"Earthquake") if d["target"]=="p2a"]
+        assert len(d)==1 and d[0]["kind"]==("hit" if breaker else "immune")
+
+
+def reset_boosts(base, *, haze):
+    bring=[[0,2,1,3],[3,0,1,2]]
+    resetter=dict(species="Milotic" if haze else "Amoonguss",
+                  ability="Competitive" if haze else "Regenerator",item="Covert Cloak",
+                  nature="Bold",evs={"hp":32,"def":32,"spd":2},
+                  moves=["Haze" if haze else "Clear Smog","Substitute","Protect","Recover" if haze else "Spore"])
+    pool,teams=make_pool(base,[(0,2,["Growth","Giga Drain","Sludge Bomb","Protect"],None),
+                                (1,3,["Nasty Plot","Twin Beam","Trick Room","Protect"],None),
+                                (1,0,["Swords Dance","Heat Wave","Air Slash","Protect"],None)],
+                         bring,replacements=[(0,0,resetter)])
+    state=play(pool,[[PROTECT,("Growth",)],[("Nasty Plot",),("Swords Dance",)]])
+    assert active_mon(state,0,1)["boosts"][2]>0 and active_mon(state,1,0)["boosts"][2]>0
+    state=play(pool,[[("Haze",) if haze else ("Clear Smog",0),PROTECT],
+                     [PROTECT if haze else ("Trick Room",),PROTECT]])
+    assert not any(active_mon(state,1,0)["boosts"])
+    assert bool(any(active_mon(state,1,1)["boosts"]))!=haze
+    assert bool(any(active_mon(state,0,1)["boosts"]))!=haze
+    assert not any(observe_view(pool,0,teams,state)["active"][0]["boosts"])
+
+
+def brick_break(base):
+    bring=[[1,2,0,3],[3,4,0,2]]
+    pool,teams=make_pool(base,[(0,1,["Brick Break","Flare Blitz","Fake Out","Protect"],None),
+                                (1,3,["Reflect","Trick Room","Twin Beam","Protect"],"Light Clay"),
+                                (1,4,["Light Screen","Hyper Voice","Moonblast","Protect"],None)],bring)
+    state=play(pool,[PASSIVE,[("Reflect",),("Light Screen",)]])
+    assert side_timers(state,1)["reflect"]>0 and side_timers(state,1)["light_screen"]>0
+    state,frames,_=traced(pool,teams,bring,[[("Brick Break",0),PROTECT],[("Trick Room",),PROTECT]])
+    assert side_timers(state,1)["reflect"]==side_timers(state,1)["light_screen"]==0
+    assert any(d["kind"]=="hit" for d in details_for(frames,"Brick Break"))
+    for side in (0,1):
+        public=view(pool,teams,state,side)
+        cond=public["opponent_conds"] if side==0 else public["own"]["conds"]
+        assert cond["reflect"]==cond["light_screen"]==0
+
+
+def item_exchange(base, *, move):
+    bring=[[0,2,1,3],[3,0,1,2]]
+    attacker=dict(species="Rotom-Wash" if move=="Trick" else "Whimsicott",
+                  ability="Levitate" if move=="Trick" else "Infiltrator",
+                  item="Choice Scarf",nature="Timid",evs={"hp":32,"spe":32,"spd":2},
+                  moves=[move,"Protect","Substitute","Thunderbolt" if move=="Trick" else "Moonblast"])
+    pool,teams=make_pool(base,[(1,3,base[3]["moves"],"Mental Herb")],bring,
+                         replacements=[(0,0,attacker)])
+    state,frames,log=traced(pool,teams,bring,[[(move,0),PROTECT],[("Trick Room",),PROTECT]])
+    assert active_mon(state,0,0)["item"]=="Mental Herb"
+    assert active_mon(state,1,0)["item"]=="Choice Scarf"
+    assert observe_view(pool,0,teams,state)["active"][0]["item"]=="Choice Scarf"
+    assert any("Choice Scarf" in e["text"] for e in log)
+
+
+def knock_off(base):
+    bring=[[1,2,0,3],[1,2,0,3]]
+    pool,teams=make_pool(base,[(0,1,["Knock Off","Flare Blitz","Fake Out","Protect"],None),
+                                (1,1,["Bulk Up","Flare Blitz","Fake Out","Protect"],"Covert Cloak")],bring)
+    state,frames,log=traced(pool,teams,bring,[[("Knock Off",0),PROTECT],[("Bulk Up",),PROTECT]])
+    assert active_mon(state,1,0)["item"]==""
+    assert observe_view(pool,0,teams,state)["active"][0]["item"]==""
+    assert any("Covert Cloak retirado" in e["text"] for e in log)
+
+
+def multi_hit(base, *, dice):
+    bring=[[0,2,1,3],[1,2,0,3]]
+    attacker=dict(species="Cloyster",ability="Shell Armor" if dice else "Skill Link",
+                  item="Loaded Dice" if dice else "Clear Amulet",nature="Jolly",
+                  evs={"hp":2,"atk":32,"spe":32},moves=["Icicle Spear","Shell Smash","Protect","Rock Blast"])
+    pool,teams=make_pool(base,[(1,1,["Bulk Up","Flare Blitz","Fake Out","Protect"],"Clear Amulet")],
+                         bring,replacements=[(0,0,attacker)])
+    before=active_mon(pool.inspect(0),1,0)["hp"]
+    state,frames,_=traced(pool,teams,bring,[[("Icicle Spear",0),PROTECT],[("Bulk Up",),PROTECT]],perspective=1)
+    hits=[d for d in details_for(frames,"Icicle Spear") if d["kind"]=="hit"]
+    assert len(hits) in ((4,5) if dice else (5,))
+    assert all(d["target"]=="p1a" and d["amount"]>0 for d in hits)
+    assert sum(d["amount"] for d in hits)==before-active_mon(state,1,0)["hp"]
+
+
+def weather_damage(base):
+    bring=[[0,2,1,3],[1,2,0,3]]
+    comparisons=0
+    for seed in (4242,4243,4244,4245):
+        damage=[]
+        for weather in ("Rain Dance","Sunny Day"):
+            pool,teams=make_pool(base,[(0,0,["Rain Dance","Sunny Day","Fire Pledge","Protect"],None),
+                                         (1,1,["Bulk Up","Flare Blitz","Fake Out","Protect"],"Clear Amulet")],
+                                 bring,seed=seed)
+            play(pool,[[(weather,),PROTECT],PASSIVE])
+            state,frames,_=traced(pool,teams,bring,[[("Fire Pledge",0),PROTECT],[("Bulk Up",),PROTECT]])
+            d=details_for(frames,"Fire Pledge")
+            assert len(d)==1 and d[0]["kind"]=="hit"
+            damage.append(d[0])
+        if any(d["critical"] for d in damage): continue
+        assert damage[1]["percent"]>damage[0]["percent"]*2
+        comparisons+=1
+    assert comparisons>=2
+
+
+
+def storm_drain(base):
+    bring=[[0,2,1,3],[0,2,1,3]]
+    attacker=dict(species="Milotic",ability="Competitive",item="Covert Cloak",
+                  nature="Modest",evs={"hp":32,"spa":32,"spd":2},
+                  moves=["Water Pulse","Dragon Pulse","Recover","Protect"])
+    for enabled in (False,True):
+        gastrodon=dict(species="Gastrodon",ability="Storm Drain" if enabled else "Sticky Hold",
+                       item="Covert Cloak",nature="Calm",evs={"hp":32,"spd":32,"def":2},
+                       moves=["Amnesia","Earth Power","Recover","Protect"])
+        pool,teams=make_pool(base,[(1,0,["Tailwind","Heat Wave","Air Slash","Protect"],None)],
+                             bring,replacements=[(0,0,attacker),(1,2,gastrodon)])
+        state,frames,_=traced(pool,teams,bring,[[("Water Pulse",0),PROTECT],[("Tailwind",),("Amnesia",)]])
+        target=active_mon(state,1,0);redirector=active_mon(state,1,1)
+        assert (target["hp"]==target["max_hp"])==enabled
+        assert redirector["boosts"][2]==int(enabled)
+        d=details_for(frames,"Water Pulse")
+        assert len(d)==1 and d[0]["target"]==("p2b" if enabled else "p2a")
+        if enabled: assert d[0]["kind"]=="immune" and d[0]["cause"]=="Storm Drain"
+
+
+def contact_punishment(base):
+    bring=[[0,2,1,3],[5,2,0,1]]
+    losses=[]
+    for helmet in (False,True):
+        pool,teams=make_pool(base,[(0,0,["Dragon Claw","Heat Wave","Air Slash","Protect"],"Clear Amulet"),
+                                    (1,5,["Swords Dance","Rock Slide","Earthquake","Protect"],
+                                     "Rocky Helmet" if helmet else "Clear Amulet")],bring)
+        before=active_mon(pool.inspect(0),0,0)
+        state,frames,_=traced(pool,teams,bring,[[("Dragon Claw",0),PROTECT],[("Swords Dance",),PROTECT]])
+        loss=before["hp"]-active_mon(state,0,0)["hp"]
+        losses.append(loss)
+        assert any(d["kind"]=="hit" for d in details_for(frames,"Dragon Claw"))
+        assert loss>=before["max_hp"]//8
+    assert losses[1]>losses[0], "Rocky Helmet must add actual contact damage"
+
+
+def unburden(base):
+    bring=[[0,2,1,3],[5,0,1,2]]
+    for enabled in (False,True):
+        hawlucha=dict(species="Hawlucha",ability="Unburden" if enabled else "Limber",
+                      item="White Herb",nature="Jolly",evs={"hp":2,"atk":32,"spe":32},
+                      moves=["Close Combat","Aerial Ace","Swords Dance","Protect"])
+        pool,teams=make_pool(base,[(1,5,base[5]["moves"],"Choice Scarf"),
+                                    (1,0,["Swords Dance","Heat Wave","Air Slash","Protect"],None)],
+                             bring,replacements=[(0,0,hawlucha)])
+        state=play(pool,[[("Close Combat",1),PROTECT],[("Dragon Claw",1),("Swords Dance",)]])
+        m=active_mon(state,0,0)
+        assert not m["item"] and m["boosts"][1]==m["boosts"][3]==0
+        state,frames,_=traced(pool,teams,bring,[[("Aerial Ace",1),PROTECT],[("Dragon Claw",1),("Swords Dance",)]])
+        order=[e["slot"] for f in frames for e in f["events"] if e["kind"]=="move"
+               and e["move"] in ("Dragon Claw","Aerial Ace")]
+        assert order==(["p1a","p2a"] if enabled else ["p2a","p1a"]), f"Unburden speed order: {order}"
+
+
 def main():
     import vgc_engine as engine
     assert engine.OBS_VERSION == 6, "Unsupported observation version"
     print("Engine:", engine.__file__, flush=True)
-    assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 6, "Rebuild the isolated trace v6 first"
+    assert getattr(engine.BattlePool(1), "sparring_trace_version", lambda: 0)() >= 7, "Rebuild the isolated trace v7 first"
     base = runpy.run_path(str(Path(__file__).with_name("openvgc-rewind-smoke.py")))["TEAM"]
     cases = [
         ("native Tailwind + Substitute, HP cost, both public perspectives", tailwind_substitute),
@@ -605,6 +860,25 @@ def main():
         ("Armor Tail: priority immunity control", lambda t:fake_out_prevention(t,armor_tail=True)),
         ("Intimidate + Clear Amulet: actual boost control", intimidate),
         ("Lightning Rod: redirection and Special Attack boost", lightning_rod),
+        ("Follow Me: actual redirected hit", lambda t:redirect(t)),
+        ("Rage Powder: actual redirected hit", lambda t:redirect(t,powder=True)),
+        ("Rage Powder: Grass attacker bypass", lambda t:redirect(t,powder=True,bypass=True)),
+        ("Flash Fire: native immunity and activation marker", flash_fire),
+        ("Water Absorb: actual healing and named immunity", water_absorb),
+        ("Sap Sipper: actual immunity and Attack boost", sap_sipper),
+        ("Levitate: Mold Breaker control and actual immunity", levitate),
+        ("Haze: resets boosts on both sides", lambda t:reset_boosts(t,haze=True)),
+        ("Clear Smog: resets only hit target boosts", lambda t:reset_boosts(t,haze=False)),
+        ("Brick Break: clears both screens and damages", brick_break),
+        ("Knock Off: item loss and log", knock_off),
+        ("Trick: real item exchange", lambda t:item_exchange(t,move='Trick')),
+        ("Switcheroo: real item exchange", lambda t:item_exchange(t,move='Switcheroo')),
+        ("Skill Link: five confirmed damage events", lambda t:multi_hit(t,dice=False)),
+        ("Loaded Dice: four or five confirmed damage events", lambda t:multi_hit(t,dice=True)),
+        ("Sun vs Rain: actual Fire damage comparison", weather_damage),
+        ("Storm Drain: actual redirection and named cause", storm_drain),
+        ("Rough Skin + Rocky Helmet: real additional contact damage", contact_punishment),
+        ("Unburden + White Herb: confirmed post-consumption speed order", unburden),
     ]
     failures = 0
     for i, (label, case) in enumerate(cases, 1):

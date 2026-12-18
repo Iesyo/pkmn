@@ -88,7 +88,7 @@ def public_active(ids, features, names, offset=ROSTER_SIZE, *, items=None, abili
 
 
 EXTRA_PUBLIC_VOLATILES = (
-    "Leech Seed", "Curse", "Aqua Ring", "Ingrain", "Torment", "Magnet Rise", "Attract",
+    "Leech Seed", "Curse", "Aqua Ring", "Ingrain", "Torment", "Magnet Rise", "Attract", "Flash Fire",
 )
 
 

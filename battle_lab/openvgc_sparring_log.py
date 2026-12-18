@@ -85,6 +85,13 @@ def visible_slots(view):
     return slots
 
 
+IMMUNITY_CAUSES = frozenset({
+    "Flash Fire", "Soundproof", "Telepathy", "Volt Absorb", "Water Absorb",
+    "Dry Skin", "Sap Sipper", "Well-Baked Body", "Wind Rider", "Motor Drive",
+    "Earth Eater", "Bulletproof", "Lightning Rod", "Storm Drain",
+})
+
+
 def project_details(raw, actor_map, before):
     """Strip private IDs and raw rival HP, bind to pre-action visible identities."""
     slots = visible_slots(before)
@@ -93,6 +100,12 @@ def project_details(raw, actor_map, before):
         source, dest = actor_map.get(actor), actor_map.get(target)
         if source not in slots or dest not in slots:
             continue
+        cause = None
+        if kind.startswith("immune:"):
+            cause = kind.removeprefix("immune:")
+            if cause not in IMMUNITY_CAUSES:
+                continue
+            kind = "immune"
         if kind == "flinch":
             # A prevented action is public; the unexecuted selected move is not.
             if source != dest:
@@ -109,6 +122,7 @@ def project_details(raw, actor_map, before):
             "percent":round(percent,1) if kind == "hit" else None,
             "amount":int(amount) if kind == "hit" and dest.startswith("p1") else None,
             "critical":bool(crit) if kind in ("hit","substitute") else False,
+            **({"cause": cause} if cause else {}),
         })
     return result
 
@@ -120,6 +134,8 @@ def detail_label(event):
         damage = f"{percent:g}%"
         amount = event.get("amount")
         return "−" + damage + (f" ({amount} PS)" if amount is not None else "")
+    if kind == "immune" and event.get("cause") in IMMUNITY_CAUSES:
+        return "Sin efecto · " + event["cause"]
     return {"miss":"Falló (precisión)", "blocked":"Bloqueado por protección",
             "immune":"Sin efecto", "substitute":"Golpe al sustituto"}[kind]
 

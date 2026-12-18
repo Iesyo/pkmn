@@ -129,6 +129,18 @@ class PublicLogTest(unittest.TestCase):
         self.assertNotIn("Hidden",str(entries))
         self.assertNotIn("Golpe crítico",str(entries))
 
+    def test_confirmed_immunity_cause_is_allowlisted_and_public(self):
+        before = fixture()
+        raw = [(0,4,"Heat Wave","immune:Flash Fire",0.,0,False),
+               (0,4,"Heat Wave","immune:unknown private value",0.,0,False)]
+        details = project_details(raw,{0:"p1a",4:"p2a"},before)
+        self.assertEqual(len(details),1)
+        self.assertEqual(details[0]["kind"],"immune")
+        self.assertEqual(details[0]["cause"],"Flash Fire")
+        self.assertIsNone(details[0]["amount"])
+        entries = resolution_log(before,[dict(before,details=details)],before,[])
+        self.assertTrue(any("Sin efecto · Flash Fire" in e["text"] for e in entries))
+
     def test_open_item_changes_and_legacy_unknown(self):
         before = fixture()
         before["opponent"]["active"][0]["item"] = "Sitrus Berry"
