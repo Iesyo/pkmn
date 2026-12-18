@@ -4,7 +4,7 @@
   "source_path": "data/format_buckets/gen9championsvgc2026regmd.json",
   "source_blob": "fe0eaa7448813eb83a136a191a4a51dbf31b9f99",
   "source_built": "2026-12-11 10:15",
-  "scope": "Pinned upstream 30-team ladder meta bucket; not the exhaustive legal regulation catalog.",
+  "scope": "Pinned upstream ladder meta bucket (30 ladder rows, 20 teams, 120 sets); not the exhaustive legal regulation catalog.",
   "teams": 20,
   "sets": 120,
   "categories": {

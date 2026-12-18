@@ -11,7 +11,7 @@ puede interpretar: no se inventa HP, duración ni fuente.
 
 | Capa | Cobertura de esta revisión | Límite |
 | --- | --- | --- |
-| Mecánicas | OpenVGC fijado: 66/66 casos aprobados en ROG con v8; 80/82 en la primera ejecución v9 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
+| Mecánicas | OpenVGC fijado: 82/82 aprobados en ROG con v9 según Ies (66/66 en v8) | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
 | Observación nativa v6 | Estados volátiles públicos de ocupantes visibles, contadores públicos de Perish Song/Stockpile; mismo campo, log y archivo | Estados que la observación no proporciona no se deducen. No se exponen reservas, elección no ejecutada, Choice lock, duración de sueño ni HP interno rival |
 | Trace v9 (v8 + causas de acciones impedidas) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, con causa de inmunidad/absorción, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
 | Replay Showdown | Inicio, fin, transitorios, cambio de ocupante, conteos explícitos, capas, cambios de bando y boosts, objetos/habilidades revelados y eventos adicionales | Una animación genérica no equivale a implementar una nueva mecánica. No todos los comandos históricos o exclusivos de otros formatos están proyectados |
@@ -143,7 +143,7 @@ validación visual integral.
 El origen de evidencia se mantiene separado: ejecución nativa confirmada,
 escenario preparado, identidad reconocida, y representación en el campo.
 El manifiesto [battle-effects-catalog-md.json](battle-effects-catalog-md.json)
-se extrae del bucket M-D del upstream fijado, 30 equipos/120 sets: 110
+se extrae del bucket M-D del upstream fijado: 30 filas del ladder agrupadas en 20 equipos/120 sets, con 110
 movimientos distintos, 33 habilidades, 29 objetos y 39 especies. **No es
 un listado de todos los sets o entidades legales de la regulación.** Para
 cada categoría registra frecuencia en la muestra y referencias de escenarios
@@ -184,11 +184,10 @@ La UI utiliza el detalle en vivo y archivos nativos sin mostrar flecha de
 un ataque no ejecutado; el daño neto de autogolpe se conserva aparte.
 No se modifican reglas, pesos, OBS_VERSION ni instalación oficial.
 
-**Estado**: 66/66 real v8; 80/82 en la primera ejecución v9. Pruebas locales:
+**Estado**: 66/66 real v8; 80/82 en la primera ejecución v9; Ies confirma 82/82 tras la corrección del fixture el 18/12/2026. Pruebas locales:
 15 Python de log y 30 Node de playback, proyección/acciones/roster,
 sintaxis y anclas Rust fijadas, referencias de 82 casos y auditoría de
-identificadores con control negativo sintético. Falta repetir la suite v9 corregida y ejecutar el auditor de catálogo
-en ROG, además del gate visual/compilación de la aplicación.
+identificadores con control negativo sintético. Auditor nativo aprobado en ROG: 110/110 movimientos, 29/29 objetos, 33/33 habilidades, 39/39 especies (211/211). Binario SHA256 `9594eea6d6f16cf80e39b9c40a7bb35ebf852e170dcd426b6644c66a439d2fdb`. Sólo se ha confirmado la resolución de los identificadores de la muestra, no la legalidad exhaustiva. Queda pendiente el gate visual/compilación de la aplicación.
 
 ## Criterio de cierre y brechas residuales
 
@@ -198,9 +197,10 @@ en ROG, además del gate visual/compilación de la aplicación.
   conserva ahora el objeto base del receptor para ambos casos; distingue
   fallo de aplicación, ausencia de evento/ejecución y ausencia de bloqueo
   confirmado, sin inferir la causa. El motor v9 queda intacto. 10 controles
-  sintéticos del fixture aprobados; falta la reejecución nativa 82/82.
-- Ejecutar en el binario v9 la suite 82/82 y el inventario; si un identificador
-  no se reconoce, distinguir nomenclatura de falta nativa antes de corregir.
+  sintéticos del fixture aprobados; Ies confirma la reejecución completa nativa 82/82.
+- Auditoría de la muestra v9: 211/211 identificadores reconocidos. La salida
+  distingue referencias a casos dirigidos de la mera resolución de IDs; el
+  conteo de origen es 30 filas, 20 equipos y 120 sets.
 - Validar compilación/typecheck y smoke HTTP local, así como la representación
   en Sparring, Replay Analyzer (nativo y protocolo explícito) y Matchup. No
   declarar aprobado un plano sin evidencia.
