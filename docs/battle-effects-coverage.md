@@ -11,9 +11,9 @@ puede interpretar: no se inventa HP, duración ni fuente.
 
 | Capa | Cobertura de esta revisión | Límite |
 | --- | --- | --- |
-| Mecánicas | OpenVGC fijado: 49/49 casos aprobados en ROG con v7; 66 escenarios preparados para v8 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
+| Mecánicas | OpenVGC fijado: 66/66 casos aprobados en ROG con v8; 82 escenarios preparados para v9 | Ejecutar el smoke real; no se certifica que todas las mecánicas estén correctas |
 | Observación nativa v6 | Estados volátiles públicos de ocupantes visibles, contadores públicos de Perish Song/Stockpile; mismo campo, log y archivo | Estados que la observación no proporciona no se deducen. No se exponen reservas, elección no ejecutada, Choice lock, duración de sueño ni HP interno rival |
-| Trace v8 (v7 + efectos diferidos por posición y supresión) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, con causa de inmunidad/absorción, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
+| Trace v9 (v8 + causas de acciones impedidas) | Estado de campo/bando, guardias y volátiles visibles adicionales; lectura de inspect y eventos confirmados, con causa de inmunidad/absorción, no cambia reglas | Requiere recompilar extensión aislada; las versiones previas conservan cobertura parcial |
 | Replay Showdown | Inicio, fin, transitorios, cambio de ocupante, conteos explícitos, capas, cambios de bando y boosts, objetos/habilidades revelados y eventos adicionales | Una animación genérica no equivale a implementar una nueva mecánica. No todos los comandos históricos o exclusivos de otros formatos están proyectados |
 | Renderer compartido | Indicadores por Pokémon/bando, capas, Substitute, efectos de área, estados persistentes y activación; mismo estado al avanzar/retroceder | Replays nativos antiguos no pueden recuperar información no registrada |
 
@@ -131,25 +131,83 @@ solo se proyecta al rival con hojas abiertas. No se altera OBS_VERSION, cálculo
 mecánico ni modelo. No todos los efectos añadidos tienen escenarios aislados
 (por ejemplo, Healing Wish y Doom Desire).
 
-**Estado**: 49/49 confirmados con v7; 17 casos nuevos preparados, pendientes de
-reconstrucción aislada y 66/66 en ROG. Local: 14 pruebas Python del log, 30 de
-playback, proyección/acciones/roster, sintaxis y anclajes fuentes Rust fijadas
-PASS; no compilación Rust ni ejecución nativa v8 ni verificación visual
-integral.
+**Estado**: 66/66 confirmados en ROG el 17/12/2026 con v8. Ies compartió
+también compilación/instalación aislada aprobadas y smoke de sesión completo:
+proyección, timeline/KO, roster/Mega/rewind, Fake Out, contrato hoja abierta,
+snapshots, detalles de golpe, archivo JSON y aislamiento, sesión interactiva,
+rechazos/cambios forzados/ramas (486.8 ms). No acredita typecheck/build o
+validación visual integral.
 
-## Cierre de la ampliación dirigida
+## Sexta fase: auditoría final dirigida (82 escenarios preparados)
 
-1. Validar fase 5: trace v8, smoke de sesión y 66 casos en la ROG.
-2. Fase 6: cotejar catálogo de efectos de la regulación con las entradas del
-   motor fijado (incluidas sus pruebas y fixtures diferenciales); separar
-   soportados con evidencia, pendientes, fuera de formato y discrepancias;
-   ejecutar suite, smoke de archivo/rewind/ramas, typecheck/build y revisar
-   visualmente Sparring, Analyzer y partidas de matchup.
+El origen de evidencia se mantiene separado: ejecución nativa confirmada,
+escenario preparado, identidad reconocida, y representación en el campo.
+El manifiesto [battle-effects-catalog-md.json](battle-effects-catalog-md.json)
+se extrae del bucket M-D del upstream fijado, 30 equipos/120 sets: 110
+movimientos distintos, 33 habilidades, 29 objetos y 39 especies. **No es
+un listado de todos los sets o entidades legales de la regulación.** Para
+cada categoría registra frecuencia en la muestra y referencias de escenarios
+que aíslan conscientemente el efecto, no usos incidentales. Una referencia
+a un escenario todavía no aprobado no acredita su funcionamiento.
 
-La meta es cerrar la cobertura dirigida del formato y documentar brechas
-reales; no declarar el 100% de combinaciones posibles. Las nuevas familias
-descubiertas en la auditoría se convierten en casos reproducibles, no en
-mecánicas inferidas por la UI.
+La auditoría `scripts/check-openvgc-effect-catalog.py` resuelve los nombres
+en el runtime activo, comprueba PP positivos en el formato para movimientos
+y registra cuántos identificadores tienen casos dirigidos. Genera diagnósticos
+de desconocidos separados de la cobertura mecánica; no confunde una búsqueda
+exitosa con una implementación correcta. Se fija commit/huella del bucket
+en el manifiesto, sin reproducir pastes de terceros.
+
+El código upstream fijo resuelve las cadenas M-C y M-D (BO1/BO3) a
+`Format::ChampionsMC`; eso explica qué reglas ejecuta, no acredita una
+validación de legalidad M-D por sí sola. Su tabla de soporte no enumera
+habilidades sin portar y enumera 13 objetos históricos; esa declaración
+es información de upstream, no una auditoría independiente. El árbol
+contiene 972 fixtures JSON bajo tools/diff/fixtures, 945 en corpus, con
+múltiples generaciones; se inventariaron archivos, no se ejecutó su runner
+diferencial ni se atribuyeron a M-D. Las mecánicas históricas o de formatos
+diferentes no forman parte del gate M-D sin evidencia de vigencia.
+
+| Riesgo identificado | 16 casos adicionales |
+| --- | --- |
+| Causa de acción impedida | Sueño, parálisis completa, autogolpe de confusión, congelación, recarga |
+| Inmunidad real por habilidad | Good as Gold vs Mold Breaker, Prankster contra Dark |
+| Meta de daño/orden | Grassy Glide, Helping Hand, Aurora Veil (Snow + Light Clay), Assault Vest |
+| Respuesta de habilidad | Defiant, Competitive y Toxic Debris |
+| Reemplazos por movimiento | U-turn y Parting Shot |
+
+Trace v9 conserva el flinch anterior y añade `cant` con una causa pública
+permitida, exclusivamente cuando la rama real impide ejecutar la acción.
+No revela el movimiento seleccionado ni la tirada RNG. También instrumenta
+inmunidades reales de Good as Gold, Prankster contra Dark, Wonder Guard y
+Oblivious; estas dos últimas no tienen una prueba aislada en esta ronda.
+La UI utiliza el detalle en vivo y archivos nativos sin mostrar flecha de
+un ataque no ejecutado; el daño neto de autogolpe se conserva aparte.
+No se modifican reglas, pesos, OBS_VERSION ni instalación oficial.
+
+**Estado**: 66/66 real v8, 16 nuevos preparados v9. Pruebas locales:
+15 Python de log y 30 Node de playback, proyección/acciones/roster,
+sintaxis y anclas Rust fijadas, referencias de 82 casos y auditoría de
+identificadores con control negativo sintético. Falta compilar/ejecutar v9
+en ROG y el gate visual/compilación de la aplicación.
+
+## Criterio de cierre y brechas residuales
+
+- Ejecutar en el binario v9 la suite 82/82 y el inventario; si un identificador
+  no se reconoce, distinguir nomenclatura de falta nativa antes de corregir.
+- Validar compilación/typecheck y smoke HTTP local, así como la representación
+  en Sparring, Replay Analyzer (nativo y protocolo explícito) y Matchup. No
+  declarar aprobado un plano sin evidencia.
+- Definir siguientes casos por ocurrencias del meta o hallazgos de uso real:
+  p. ej. habilidades Liquid Voice/Pixilate, Adaptability, Dragon's Maw,
+  Choice Band/Specs, Dire Claw, Magma Storm, Throat Chop, curaciones y
+  combinaciones no aisladas. Muchas pasan por rutas generales de estado,
+  daño, cambios de stats, item/ability y máscara; deben seguir siendo
+  clasificadas como no comprobadas de forma independiente hasta tener
+  evidencia. Healing Wish y Doom Desire tienen proyección sin caso propio.
+- La cobertura de las familias probadas no equivale a probar todos los
+  movimientos, habilidades, objetos ni combinaciones. Tras validar el gate
+  se puede pasar esta ronda a observación y registrar futuras divergencias
+  como casos reproducibles, sin introducir simulación paralela en la UI.
 
 ## Comprobaciones locales
 
@@ -161,13 +219,35 @@ node --test tests/replay-playback.test.mjs
 py -3.11 -m unittest battle_lab.test_openvgc_sparring_log
 py -3.11 scripts/build-openvgc-sparring-trace.py
 py -3.11 scripts/check-openvgc-battle-effects.py
+py -3.11 scripts/check-openvgc-effect-catalog.py
+node --test tests/replay-playback.test.mjs tests/openvgc-matchup.test.mjs
+npx tsc --noEmit
+npm run build
 ```
 
-La última orden usa el Python del runtime activo e imprime el binario que
-comprueba. La compilación v8 conserva la extensión oficial intacta y verifica
+Las órdenes de comprobación nativa usan el Python del runtime activo e imprimen el binario que
+comprueban. La compilación v9 conserva la extensión oficial intacta y verifica
 el smoke de sesión antes de instalar; no activa otro modelo ni modifica
 historial. Confirmar aparte typecheck/build y los indicadores en Sparring,
 Analyzer y matchup. El smoke dirigido no sustituye el corpus diferencial de
 upstream ni un caso reproducible de cada efecto. Ante una divergencia real,
 registrar versión, equipos/acciones, observación pública y diferencia esperada,
 y corregir el motor autoritativo antes de marcarla resuelta.
+
+
+### Verificación visual manual (con Battle Lab reiniciado)
+
+1. Sparring: provocar acción impedida (sueño o parálisis), comprobar que no
+   muestra movimiento pendiente ni flecha de ataque; comprobar además daño,
+   estados, sustitución, bloqueo, clima y terreno. Retroceder/reproducir.
+2. Guardar la partida y abrirla en Replay Analyzer. Verificar los mismos
+   eventos y porcentajes, posición de Wish/Future Sight tras un cambio,
+   información de hoja abierta, historial y aislamiento del rival.
+3. Preparar un matchup y abrir una partida generada; avanzar/retroceder
+   y verificar indicadores compartidos, sin recalcular reglas en el visor.
+4. Con servicio iniciado en localhost:8765, ejecutar
+   `py -3.11 scripts/openvgc-sparring-http-smoke.py`. Reportar build/typecheck
+   por separado si el entorno de Windows no admite el wrapper Bash.
+
+Los archivos históricos no adquieren retrospectivamente detalles que el
+runtime anterior no registró. No se promueve main durante este gate.

@@ -1,0 +1,968 @@
+{
+  "format": "gen9championsvgc2026regmd",
+  "upstream_pin": "63b7cf5851888f550e06d5fb63c4f15185357b14",
+  "source_path": "data/format_buckets/gen9championsvgc2026regmd.json",
+  "source_blob": "fe0eaa7448813eb83a136a191a4a51dbf31b9f99",
+  "source_built": "2026-12-11 10:15",
+  "scope": "Pinned upstream 30-team ladder meta bucket; not the exhaustive legal regulation catalog.",
+  "teams": 20,
+  "sets": 120,
+  "categories": {
+    "moves": {
+      "Acrobatics": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Ancient Power": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Aqua Jet": {
+        "occurrences": 8,
+        "direct_cases": []
+      },
+      "Aurora Veil": {
+        "occurrences": 6,
+        "direct_cases": [
+          76
+        ]
+      },
+      "Blizzard": {
+        "occurrences": 6,
+        "direct_cases": []
+      },
+      "Body Press": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Brave Bird": {
+        "occurrences": 6,
+        "direct_cases": []
+      },
+      "Bulk Up": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Bulldoze": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Calm Mind": {
+        "occurrences": 8,
+        "direct_cases": []
+      },
+      "Close Combat": {
+        "occurrences": 12,
+        "direct_cases": []
+      },
+      "Darkest Lariat": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Dazzling Gleam": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Detect": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Dire Claw": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Disable": {
+        "occurrences": 1,
+        "direct_cases": [
+          20
+        ]
+      },
+      "Draco Meteor": {
+        "occurrences": 10,
+        "direct_cases": []
+      },
+      "Dragon Claw": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Dragon Dance": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Dragon Energy": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Dragon Pulse": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Drain Punch": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Draining Kiss": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Earth Power": {
+        "occurrences": 20,
+        "direct_cases": []
+      },
+      "Earthquake": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Electro Shot": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Electroweb": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Encore": {
+        "occurrences": 5,
+        "direct_cases": [
+          19
+        ]
+      },
+      "Eruption": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Extreme Speed": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Fake Out": {
+        "occurrences": 29,
+        "direct_cases": [
+          27,
+          28,
+          57
+        ]
+      },
+      "Fire Blast": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Flare Blitz": {
+        "occurrences": 6,
+        "direct_cases": []
+      },
+      "Flash Cannon": {
+        "occurrences": 6,
+        "direct_cases": []
+      },
+      "Flip Turn": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Focus Blast": {
+        "occurrences": 8,
+        "direct_cases": []
+      },
+      "Freeze-Dry": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Grassy Glide": {
+        "occurrences": 14,
+        "direct_cases": [
+          74
+        ]
+      },
+      "Gunk Shot": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Haze": {
+        "occurrences": 2,
+        "direct_cases": [
+          38
+        ]
+      },
+      "Head Smash": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Heat Wave": {
+        "occurrences": 11,
+        "direct_cases": []
+      },
+      "Heavy Slam": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Helping Hand": {
+        "occurrences": 4,
+        "direct_cases": [
+          75
+        ]
+      },
+      "High Horsepower": {
+        "occurrences": 10,
+        "direct_cases": []
+      },
+      "Hurricane": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Hyper Beam": {
+        "occurrences": 1,
+        "direct_cases": [
+          71
+        ]
+      },
+      "Hyper Voice": {
+        "occurrences": 11,
+        "direct_cases": []
+      },
+      "Hypnosis": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Ice Beam": {
+        "occurrences": 1,
+        "direct_cases": [
+          17,
+          70
+        ]
+      },
+      "Icy Wind": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Iron Defense": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Iron Head": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Knock Off": {
+        "occurrences": 1,
+        "direct_cases": [
+          41
+        ]
+      },
+      "Kowtow Cleave": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Last Respects": {
+        "occurrences": 7,
+        "direct_cases": []
+      },
+      "Light Screen": {
+        "occurrences": 2,
+        "direct_cases": [
+          6
+        ]
+      },
+      "Light of Ruin": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Liquidation": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Low Kick": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Low Sweep": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Luster Purge": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Magma Storm": {
+        "occurrences": 4,
+        "direct_cases": []
+      },
+      "Make It Rain": {
+        "occurrences": 4,
+        "direct_cases": []
+      },
+      "Matcha Gotcha": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Mist Ball": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Moonblast": {
+        "occurrences": 15,
+        "direct_cases": []
+      },
+      "Nasty Plot": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Parting Shot": {
+        "occurrences": 5,
+        "direct_cases": [
+          82
+        ]
+      },
+      "Poison Jab": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Power Gem": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Power Whip": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Protect": {
+        "occurrences": 82,
+        "direct_cases": []
+      },
+      "Psychic": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Rage Fist": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Rage Powder": {
+        "occurrences": 1,
+        "direct_cases": [
+          32,
+          33
+        ]
+      },
+      "Recover": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Reflect": {
+        "occurrences": 1,
+        "direct_cases": [
+          5
+        ]
+      },
+      "Rock Slide": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Rock Tomb": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Scald": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Scorching Sands": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Shadow Ball": {
+        "occurrences": 9,
+        "direct_cases": []
+      },
+      "Sleep Powder": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Sludge Bomb": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Spiky Shield": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Spirit Break": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Stomping Tantrum": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Strength Sap": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Substitute": {
+        "occurrences": 3,
+        "direct_cases": [
+          1
+        ]
+      },
+      "Sucker Punch": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Sunny Day": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Tailwind": {
+        "occurrences": 14,
+        "direct_cases": [
+          1
+        ]
+      },
+      "Taunt": {
+        "occurrences": 1,
+        "direct_cases": [
+          2,
+          72
+        ]
+      },
+      "Throat Chop": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Thunderbolt": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Trick": {
+        "occurrences": 1,
+        "direct_cases": [
+          42
+        ]
+      },
+      "Trick Room": {
+        "occurrences": 3,
+        "direct_cases": [
+          2,
+          3
+        ]
+      },
+      "Triple Axel": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "U-turn": {
+        "occurrences": 5,
+        "direct_cases": [
+          81
+        ]
+      },
+      "Volt Switch": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Wave Crash": {
+        "occurrences": 4,
+        "direct_cases": []
+      },
+      "Weather Ball": {
+        "occurrences": 4,
+        "direct_cases": []
+      },
+      "Wide Guard": {
+        "occurrences": 1,
+        "direct_cases": [
+          7
+        ]
+      },
+      "Wild Charge": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Will-O-Wisp": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Wood Hammer": {
+        "occurrences": 14,
+        "direct_cases": []
+      },
+      "Yawn": {
+        "occurrences": 1,
+        "direct_cases": [
+          9
+        ]
+      },
+      "Zap Cannon": {
+        "occurrences": 7,
+        "direct_cases": []
+      },
+      "Zen Headbutt": {
+        "occurrences": 1,
+        "direct_cases": []
+      }
+    },
+    "items": {
+      "Assault Vest": {
+        "occurrences": 15,
+        "direct_cases": [
+          77
+        ]
+      },
+      "Cameruptite": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Charizardite Y": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Choice Band": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Choice Scarf": {
+        "occurrences": 5,
+        "direct_cases": [
+          26
+        ]
+      },
+      "Choice Specs": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Dragon Fang": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Fairy Feather": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Floettite": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Focus Sash": {
+        "occurrences": 12,
+        "direct_cases": [
+          22
+        ]
+      },
+      "Froslassite": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Garchompite Z": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Glimmoranite": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Grassy Seed": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Heatranite": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Latiasite": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Leftovers": {
+        "occurrences": 8,
+        "direct_cases": [
+          25,
+          56
+        ]
+      },
+      "Life Orb": {
+        "occurrences": 14,
+        "direct_cases": [
+          24
+        ]
+      },
+      "Light Clay": {
+        "occurrences": 4,
+        "direct_cases": [
+          5,
+          6,
+          76
+        ]
+      },
+      "Metal Coat": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Mirror Herb": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Raichunite Y": {
+        "occurrences": 7,
+        "direct_cases": []
+      },
+      "Rocky Helmet": {
+        "occurrences": 1,
+        "direct_cases": [
+          48
+        ]
+      },
+      "Salamencite": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Shuca Berry": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Sitrus Berry": {
+        "occurrences": 11,
+        "direct_cases": [
+          23
+        ]
+      },
+      "Staraptite": {
+        "occurrences": 6,
+        "direct_cases": []
+      },
+      "Tyranitarite": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "White Herb": {
+        "occurrences": 4,
+        "direct_cases": [
+          49
+        ]
+      }
+    },
+    "abilities": {
+      "Adaptability": {
+        "occurrences": 7,
+        "direct_cases": []
+      },
+      "Armor Tail": {
+        "occurrences": 3,
+        "direct_cases": [
+          28
+        ]
+      },
+      "Blaze": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Chlorophyll": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Clear Body": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Competitive": {
+        "occurrences": 1,
+        "direct_cases": [
+          79
+        ]
+      },
+      "Cursed Body": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Defiant": {
+        "occurrences": 2,
+        "direct_cases": [
+          78
+        ]
+      },
+      "Dragon's Maw": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Drizzle": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Flash Fire": {
+        "occurrences": 10,
+        "direct_cases": [
+          34
+        ]
+      },
+      "Flower Veil": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Good as Gold": {
+        "occurrences": 4,
+        "direct_cases": [
+          72
+        ]
+      },
+      "Grassy Surge": {
+        "occurrences": 14,
+        "direct_cases": [
+          74
+        ]
+      },
+      "Hospitality": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Intimidate": {
+        "occurrences": 13,
+        "direct_cases": [
+          29,
+          78,
+          79
+        ]
+      },
+      "Levitate": {
+        "occurrences": 2,
+        "direct_cases": [
+          37,
+          50,
+          51,
+          55
+        ]
+      },
+      "Lightning Rod": {
+        "occurrences": 7,
+        "direct_cases": [
+          30
+        ]
+      },
+      "Liquid Voice": {
+        "occurrences": 8,
+        "direct_cases": []
+      },
+      "Magma Armor": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Pixilate": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Prankster": {
+        "occurrences": 5,
+        "direct_cases": [
+          73
+        ]
+      },
+      "Queenly Majesty": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Rock Head": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Rough Skin": {
+        "occurrences": 4,
+        "direct_cases": [
+          48
+        ]
+      },
+      "Sand Rush": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Sand Stream": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Snow Warning": {
+        "occurrences": 3,
+        "direct_cases": [
+          76
+        ]
+      },
+      "Solar Power": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Stamina": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Toxic Debris": {
+        "occurrences": 2,
+        "direct_cases": [
+          80
+        ]
+      },
+      "Transistor": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Unburden": {
+        "occurrences": 5,
+        "direct_cases": [
+          49
+        ]
+      }
+    },
+    "species": {
+      "Annihilape": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Arcanine-Hisui": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Archaludon": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Basculegion": {
+        "occurrences": 7,
+        "direct_cases": []
+      },
+      "Camerupt": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Charizard": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Dragapult": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Excadrill": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Farigiraf": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Floette-Eternal": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Froslass": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Garchomp": {
+        "occurrences": 4,
+        "direct_cases": []
+      },
+      "Gholdengo": {
+        "occurrences": 4,
+        "direct_cases": []
+      },
+      "Glimmora": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Grimmsnarl": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Heatran": {
+        "occurrences": 10,
+        "direct_cases": []
+      },
+      "Incineroar": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Kingambit": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Latias": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Latios": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Milotic": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Ninetales-Alola": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Pelipper": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Primarina": {
+        "occurrences": 8,
+        "direct_cases": []
+      },
+      "Raichu": {
+        "occurrences": 7,
+        "direct_cases": []
+      },
+      "Regidrago": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Regieleki": {
+        "occurrences": 3,
+        "direct_cases": []
+      },
+      "Regirock": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Rillaboom": {
+        "occurrences": 14,
+        "direct_cases": []
+      },
+      "Salamence": {
+        "occurrences": 2,
+        "direct_cases": []
+      },
+      "Sinistcha": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Sneasler": {
+        "occurrences": 5,
+        "direct_cases": []
+      },
+      "Staraptor": {
+        "occurrences": 6,
+        "direct_cases": []
+      },
+      "Sylveon": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Tsareena": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Typhlosion-Hisui": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Tyranitar": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Venusaur": {
+        "occurrences": 1,
+        "direct_cases": []
+      },
+      "Whimsicott": {
+        "occurrences": 4,
+        "direct_cases": []
+      }
+    }
+  }
+}

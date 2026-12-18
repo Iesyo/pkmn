@@ -93,7 +93,17 @@ IMMUNITY_CAUSES = frozenset({
     "Flash Fire", "Soundproof", "Telepathy", "Volt Absorb", "Water Absorb",
     "Dry Skin", "Sap Sipper", "Well-Baked Body", "Wind Rider", "Motor Drive",
     "Earth Eater", "Bulletproof", "Lightning Rod", "Storm Drain",
+    "Good as Gold", "Prankster (Dark)", "Wonder Guard", "Oblivious",
 })
+
+
+CANT_CAUSES = {
+    "Recharge":"recarga", "Freeze":"congelación", "Sleep":"sueño",
+    "Truant":"Truant", "Throat Chop":"Throat Chop", "Confusion":"confusión",
+    "Attract":"Attract", "Paralysis":"parálisis", "Disable":"Disable",
+    "Taunt":"Taunt", "Imprison":"Imprison", "Heal Block":"Heal Block",
+    "Gravity":"Gravity", "Move restricted":"restricción del movimiento",
+}
 
 
 def project_details(raw, actor_map, before):
@@ -113,9 +123,14 @@ def project_details(raw, actor_map, before):
             if cause not in IMMUNITY_CAUSES:
                 continue
             kind = "immune"
-        if kind == "flinch":
+        if kind.startswith("cant:"):
+            cause = kind.removeprefix("cant:")
+            if cause not in CANT_CAUSES:
+                continue
+            kind = "cant"
+        if kind in ("flinch","cant"):
             # A prevented action is public; the unexecuted selected move is not.
-            if source != dest:
+            if delayed or source != dest:
                 continue
             move = ""
             percent, amount, crit = 0., 0, False
@@ -175,6 +190,9 @@ def delta_log(before, after, events=(), details=()):
         kind = detail["kind"]
         if kind == "flinch":
             add(actor + " retrocedió (FLINCH) y no pudo actuar.", "flinch")
+            continue
+        if kind == "cant":
+            add(actor + " no pudo actuar: " + CANT_CAUSES.get(detail.get("cause"), "restricción confirmada") + ".", "cant")
             continue
         prefix = detail["move"] + " (diferido)" if detail.get("delayed") else f"{actor} · {detail['move']}"
         add(f"{prefix} → {target}: {detail_label(detail)}."

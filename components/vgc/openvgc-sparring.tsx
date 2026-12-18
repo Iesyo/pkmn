@@ -36,7 +36,7 @@ type Battle = {
 type PublicEvent = {kind?:"move"|"faint";slot:string;move:string;target:string|null};
 type LogEntry = {frame:number;kind:string;text:string};
 type LogGroup = {node:number;turn:number|null;forced:boolean;entries:LogEntry[]};
-type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute"|"flinch";percent:number|null;amount:number|null;critical:boolean;cause?:string;delayed?:boolean};
+type PublicDetail = {slot:string;target:string;actor_species:string;target_species:string;move:string;kind:"hit"|"miss"|"blocked"|"immune"|"substitute"|"flinch"|"cant";percent:number|null;amount:number|null;critical:boolean;cause?:string;delayed?:boolean};
 type PublicFrame = Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_seen"> & {phase:string;events:PublicEvent[];details?:PublicDetail[]};
 type CoachHint = {revision:number;node:number;value:number;score:number;actions:Action[];source:"Fast"};
 type PositionEvaluation = {revision:number;node:number;score:number|null;value?:number;source:"Fast"|"result"|"unavailable"};
@@ -74,7 +74,10 @@ function board(b:Pick<Battle,"own"|"opponent"|"field"|"opponent_conds"|"rival_se
   const rivalKnown=Object.fromEntries(Object.entries(b.rival_seen??{}).map(([key,m])=>[key,{item:m.item,ability:m.ability}]));
   return {active,conditions,effects,revision:b.revision,ownHp,rivalHp,ownKnown,rivalKnown};
 }
+const cantLabels:Record<string,string>={Sleep:"Dormido",Freeze:"Congelado",Paralysis:"Parálisis",Confusion:"Confusión",Recharge:"Recarga",Truant:"Truant",Attract:"Attract","Throat Chop":"Throat Chop","Move restricted":"Movimiento restringido"};
+const prevented=(d:PublicDetail)=>d.kind==="flinch"||d.kind==="cant";
 function outcomeText(d:PublicDetail){
+  if(d.kind==="cant")return cantLabels[d.cause??""]??d.cause??"No puede actuar";
   const amount=d.kind==="hit"?(d.percent?"−"+d.percent+"%":"0%"):d.kind==="miss"?"MISS":d.kind==="flinch"?"FLINCH":d.kind==="blocked"?"Bloqueado":d.kind==="immune"?(d.cause?d.cause+" · Sin efecto":"Sin efecto"):"Sustituto";
   return (d.critical?"CRIT · ":"")+amount;
 }
@@ -114,7 +117,7 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
         const same=(slot:string,species:string)=>prior.active[slot]?.species===species&&view.active[slot]?.species===species;
         const valid=details.filter(d=>(d.delayed||same(d.slot,d.actor_species))&&same(d.target,d.target_species));
         for(const d of valid){
-          if(d.kind==="flinch"){
+          if(prevented(d)){
             labels[d.slot]="No puede actuar";
             if(!motions[d.slot])motions[d.slot]="status";
             addOutcome(d.slot,outcomeText(d),"neutral");
@@ -127,14 +130,14 @@ function resolutionFrames(battle:Pick<Battle,"own"|"opponent"|"field"|"opponent_
         }
         for(const [slot,m] of Object.entries(view.active)){
           const old=prior.active[slot];
-          if(!old||old.species!==m.species||old.hp==null||m.hp==null||old.hp===m.hp||outcomes[slot]?.length)continue;
+          if(!old||old.species!==m.species||old.hp==null||m.hp==null||old.hp===m.hp||outcomes[slot]?.some(o=>o.tone!=="neutral"))continue;
           const change=m.hp-old.hp;
           addOutcome(slot,(change>0?"+":"")+change+"% PS netos",change>0?"heal":"damage");
         }
         const move=moves.length===1?moves[0]:null;
-        const impacts=valid.filter(d=>d.kind!=="flinch"&&!d.delayed);
+        const impacts=valid.filter(d=>!prevented(d)&&!d.delayed);
         const first=impacts[0],oneAttack=first&&impacts.every(d=>d.slot===first.slot&&d.move===first.move);
-        const attack=oneAttack?{actor:first.slot,targets:[...new Set(impacts.map(d=>d.target).filter(t=>t!==first.slot))],label:first.move}:move&&move.target&&!valid.some(d=>d.kind==="flinch"&&d.slot===move.slot)&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
+        const attack=oneAttack?{actor:first.slot,targets:[...new Set(impacts.map(d=>d.target).filter(t=>t!==first.slot))],label:first.move}:move&&move.target&&!valid.some(d=>prevented(d)&&d.slot===move.slot)&&labels[move.slot]&&prior.active[move.target]?.species===view.active[move.target]?.species?{actor:move.slot,targets:[move.target],label:move.move}:undefined;
         next.push({...view,revision:live.revision*1000+i,actions:labels,motions,attack,outcomes,shields,animationMs:850,caption:[...messages,...valid.map(d=>d.target_species+" · "+(d.delayed?d.move+" · ":"")+outcomeText(d))].join(" · ")|| (point.phase==="end"?"Efectos de fin de resolución":"Cambio o efecto del combate")});
         prior=view;
       }
@@ -213,7 +216,7 @@ function BattleLog({groups,node,through}:{groups:LogGroup[];node:number;through:
     {!visible.length&&<p className="px-3 py-3 text-xs text-emerald-100/65">Aún no hay eventos registrados.</p>}
     {visible.map(g=><section key={g.node} className="border-b border-white/10">
       <h4 className="sticky top-0 z-10 bg-[#19372b] px-3 py-1.5 text-xs font-bold text-emerald-100">{g.node===0?"Posición inicial":g.forced?"Cambio forzado":"Turno "+g.turn}</h4>
-      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="critical"?"font-semibold text-orange-300":entry.kind==="miss"||entry.kind==="flinch"||entry.kind==="blocked"||entry.kind==="immune"||entry.kind==="substitute"?"text-amber-200":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{logText(entry)}</p>)}</div>
+      <div className="space-y-1 px-3 py-2">{g.entries.map((entry,i)=><p key={i} className={"leading-snug "+(entry.kind==="move"?"font-semibold text-white":entry.kind==="critical"?"font-semibold text-orange-300":entry.kind==="miss"||entry.kind==="flinch"||entry.kind==="cant"||entry.kind==="blocked"||entry.kind==="immune"||entry.kind==="substitute"?"text-amber-200":entry.kind==="damage"||entry.kind==="faint"?"text-rose-200":entry.kind==="heal"?"text-emerald-200":entry.kind==="switch"?"text-sky-200":"text-emerald-100/80")}>{logText(entry)}</p>)}</div>
     </section>)}
   </div>;
 }

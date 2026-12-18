@@ -175,6 +175,24 @@ class PublicLogTest(unittest.TestCase):
         c["own"]["conds"]["wish_a"]=0
         self.assertTrue(any("Wish · posición A propio terminó" in e["text"] for e in resolution_log(b,[c],c,[])))
 
+    def test_native_cannot_act_is_causal_and_never_reveals_selected_move(self):
+        a=fixture()
+        raw=[(4,4,"Secret move","cant:Paralysis",0.,0,False),
+             (4,4,"Another hidden move","cant:Confusion",0.,0,False),
+             (4,4,"Hidden","cant:invented",0.,0,False),
+             (4,0,"Hidden","cant:Sleep",0.,0,False),
+             (255,4,"Future Sight","cant:Sleep",0.,0,False)]
+        details=project_details(raw,{0:"p1a",4:"p2a"},a)
+        self.assertEqual([d["cause"] for d in details],["Paralysis","Confusion"])
+        self.assertTrue(all(d["kind"]=="cant" and d["move"]=="" and d["amount"] is None for d in details))
+        self.assertNotIn("Secret move",str(details))
+        b=deepcopy(a)
+        b["opponent"]["active"][0]["hp_fraction"]=.9
+        entries=resolution_log(a,[dict(b,details=details)],b,[])
+        self.assertTrue(any("no pudo actuar: parálisis" in e["text"] for e in entries))
+        self.assertTrue(any("no pudo actuar: confusión" in e["text"] for e in entries))
+        self.assertTrue(any("Cambio de PS" in e["text"] for e in entries))
+
     def test_open_item_changes_and_legacy_unknown(self):
         before = fixture()
         before["opponent"]["active"][0]["item"] = "Sitrus Berry"

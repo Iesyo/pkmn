@@ -67,7 +67,7 @@ fn sparring_trace_mark(battle: &Battle, phase: &str) {
 
 """
 BINDING = """
-    fn sparring_trace_version(&self) -> u8 { 8 }
+    fn sparring_trace_version(&self) -> u8 { 9 }
 
     // A dedicated single-battle path uses the exact same engine step and
     // native joint validation as step(). Snapshot pools are private to Python.
@@ -137,19 +137,65 @@ def patch(root):
     section = once(section, "        let quashed_before = all_actors()", '        sparring_trace_mark(battle, "before");\n        let quashed_before = all_actors()')
     section = once(section, "        if battle.sides.iter().any(|s| s.mons.iter().all(|m| m.is_fainted())) {\n            battle.rng = rng;\n            battle.turn += 1;\n            return hits;\n        }", '        sparring_trace_mark(battle, "after");\n        if battle.sides.iter().any(|s| s.mons.iter().all(|m| m.is_fainted())) {\n            battle.rng = rng;\n            battle.turn += 1;\n            return hits;\n        }')
     core = core[:start] + section + core[stop:]
-    # Record the actual blocking branch, not just the presence of FLINCH:
-    # sleep, freeze and recharge can prevent the move earlier.
-    core = once(core, "fn pre_move_check_high(rules: &crate::rules::Rules, mon: &mut Mon, move_data: &MoveData, rng: &mut Rng) -> bool {",
-                "fn pre_move_check_high(rules: &crate::rules::Rules, mon: &mut Mon, move_data: &MoveData, rng: &mut Rng, flinched: &mut bool) -> bool {")
-    core = once(core, "    if mon.volatiles.has(volatile_flags::FLINCH) {",
-                "    if mon.volatiles.has(volatile_flags::FLINCH) {\n        *flinched = true;")
+    # Trace the causal branch of actions prevented by native status/volatile
+    # checks; do not expose the selected (unexecuted) move or private RNG.
+    high_start = core.index("fn pre_move_check_high(")
+    high_end = core.index("fn pre_move_check(", high_start)
+    high = core[high_start:high_end]
+    high = once(high, "rng: &mut Rng) -> bool {", "rng: &mut Rng, reason: &mut &'static str) -> bool {")
+    high_branches = (
+        ('        mon.volatiles.conds.remove(crate::mon::condition_ids::TRUANT);\n        return false;', 'cant:Recharge'),
+        ('                } else {\n                    return false;', 'cant:Freeze'),
+        ('            } else if !move_data.sleep_usable {\n                return false;', 'cant:Sleep'),
+        ('        if mon.volatiles.conds.remove(crate::mon::condition_ids::TRUANT) {\n            return false;', 'cant:Truant'),
+    )
+    for anchor, cause in high_branches:
+        high = once(high, anchor, anchor.replace("return false;", f'*reason = "{cause}"; return false;'))
+    high = once(high, "    if mon.volatiles.has(volatile_flags::FLINCH) {",
+                '    if mon.volatiles.has(volatile_flags::FLINCH) {\n        *reason = "flinch";')
+    core = core[:high_start] + high + core[high_end:]
     core = once(core, "    if !pre_move_check_high(battle.rules(), mon_at_mut(battle, actor), &move_data, rng) {",
-                "    let mut flinched = false;\n    if !pre_move_check_high(battle.rules(), mon_at_mut(battle, actor), &move_data, rng, &mut flinched) {\n        if flinched { sparring_trace_detail(battle, actor, actor, 0, \"flinch\", 0, false); }")
-    # Preserve the two existing upstream Rust test calls.
+                '    let mut unable_reason = "";\n    if !pre_move_check_high(battle.rules(), mon_at_mut(battle, actor), &move_data, rng, &mut unable_reason) {\n        if !unable_reason.is_empty() { sparring_trace_detail(battle, actor, actor, 0, unable_reason, 0, false); }')
+    # Keep upstream Rust tests compiling with the diagnostic output parameter.
     old_test = "pre_move_check_high(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, &move_data, &mut rng)"
     if core.count(old_test) != 2:
-        raise RuntimeError("Upstream flinch test anchor mismatch")
-    core = core.replace(old_test, "pre_move_check_high(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, &move_data, &mut rng, &mut false)")
+        raise RuntimeError("Upstream high pre-move test anchor mismatch")
+    core = core.replace(old_test, "pre_move_check_high(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, &move_data, &mut rng, &mut \"\")")
+
+    low_start = core.index("fn pre_move_check(")
+    low_end = core.index("fn stage_adjusted_accuracy(", low_start)
+    low = core[low_start:low_end]
+    low = once(low, "rng: &mut Rng) -> bool {", "rng: &mut Rng, reason: &mut &'static str) -> bool {")
+    low_branches = (
+        ('    if mon.throat_chop_turns > 0 && move_data.sound {\n        return false;', 'cant:Throat Chop'),
+        ('                apply_damage_gated(rules, mon, damage, unnerved);\n            }\n            return false;', 'cant:Confusion'),
+        ('    if mon.volatiles.conds.has(crate::mon::condition_ids::ATTRACT) && rng.chance(1, 2) {\n        return false;', 'cant:Attract'),
+        ('            if rng.chance_at(crate::rng::Site::FullParalysis, rules.full_paralysis.0 as u32, rules.full_paralysis.1 as u32) {\n                return false;', 'cant:Paralysis'),
+    )
+    for anchor, cause in low_branches:
+        low = once(low, anchor, anchor.replace("return false;", f'*reason = "{cause}"; return false;'))
+    core = core[:low_start] + low + core[low_end:]
+    core = once(core, "    let can_move = pre_move_check(battle.rules(), mon_at_mut(battle, actor), &move_data, self_hit, unnerved, self_hit_unaware, rng);",
+                '    let mut unable_reason = "";\n    let can_move = pre_move_check(battle.rules(), mon_at_mut(battle, actor), &move_data, self_hit, unnerved, self_hit_unaware, rng, &mut unable_reason);')
+    core = once(core, "    feed_opportunist_drawn(battle, actor, ob, rng);\n    if !can_move {",
+                '    feed_opportunist_drawn(battle, actor, ob, rng);\n    if !can_move {\n        if !unable_reason.is_empty() { sparring_trace_detail(battle, actor, actor, 0, unable_reason, 0, false); }')
+    for call in (
+        "pre_move_check(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, moves_table::get(move_ids::TACKLE), DamageHandlers::NONE, false, false, &mut Rng::new(seed))",
+        "pre_move_check(&crate::rules::Rules::CHAMPIONS_MC, &mut mon, &move_data, DamageHandlers::NONE, false, false, &mut rng)",
+    ):
+        core = once(core, call, call[:-1] + ', &mut "")')
+    core = once(core, "        if mon.disable_turns > 0 && move_id == mon.disable_move && z_move.is_none() && max_move.is_none() && !spared {",
+                '        if mon.disable_turns > 0 && move_id == mon.disable_move && z_move.is_none() && max_move.is_none() && !spared {\n            sparring_trace_detail(battle, actor, actor, 0, "cant:Disable", 0, false);')
+    core = once(core, "        if (taunted || imprisoned || heal_blocked || grounded_out) && z_move.is_none() && max_move.is_none() {",
+                '''        if (taunted || imprisoned || heal_blocked || grounded_out) && z_move.is_none() && max_move.is_none() {
+            let reason = match (taunted, imprisoned, heal_blocked, grounded_out) {
+                (true, false, false, false) => "cant:Taunt",
+                (false, true, false, false) => "cant:Imprison",
+                (false, false, true, false) => "cant:Heal Block",
+                (false, false, false, true) => "cant:Gravity",
+                _ => "cant:Move restricted",
+            };
+            sparring_trace_detail(battle, actor, actor, 0, reason, 0, false);''')
     # Trace confirmed outcomes, not inferred net HP or speculative mechanics.
     core = once(core, "    let hit = hit_check_accuracy_roll(battle, actor, target, move_id, move_data, rng);",
                 "    let hit = hit_check_accuracy_roll(battle, actor, target, move_id, move_data, rng);\n    if !hit { sparring_trace_detail(battle, actor, target, move_id, \"miss\", 0, false); }")
@@ -171,6 +217,10 @@ def patch(root):
         core = once(core, branch, branch + '\n        sparring_trace_detail(battle, actor, target, move_id, "blocked", 0, false);')
     # Ability immunity/redirection must name the actual confirmed recipient and cause.
     ability_branches = (
+        ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::GOODASGOLD\n    {', '"immune:Good as Gold"'),
+        ('        && battle.rules().prankster_dark_immunity\n        && mon_at(battle, target).types.contains(&Some(engine_data::type_chart::Type::Dark))\n    {', '"immune:Prankster (Dark)"'),
+        ('        && !matches!(hit_effectiveness(battle, actor, target, move_id, effective_move_type(battle, actor, move_id, move_data)), Effectiveness::Normal(s) if s > 0)\n    {', '"immune:Wonder Guard"'),
+        ('    if oblivious_try_hit && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::OBLIVIOUS {', '"immune:Oblivious"'),
         ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::FLASHFIRE\n    {', '"immune:Flash Fire"'),
         ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::SOUNDPROOF\n    {', '"immune:Soundproof"'),
         ('        && target_ability(battle, actor, target) == engine_data::abilities_table::ability_ids::TELEPATHY\n    {', '"immune:Telepathy"'),
@@ -286,7 +336,7 @@ def main():
         isolated.mkdir()
         shutil.copy2(lib, isolated / name)
         print("[4/4] Verify extension and install separately", flush=True)
-        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==8;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
+        subprocess.run([str(python), "-c", "import sys;sys.path.insert(0,sys.argv[1]);import vgc_engine as v;assert v.OBS_VERSION==int(sys.argv[2]) and hasattr(v.BattlePool,'step_traced') and v.BattlePool(1).sparring_trace_version()==9;print(v.__file__)", str(isolated), str(RELEASE["obsVersion"])], check=True)
         smoke = Path(__file__).resolve().parents[1] / "battle_lab/openvgc_sparring_session.py"
         subprocess.run([str(python), "-c", "import sys,runpy;sys.path[:0]=[sys.argv[1],sys.argv[2]];path=sys.argv[3];sys.argv=[path,\'--smoke\'];runpy.run_path(path,run_name=\'__main__\')", str(isolated), str(smoke.parent), str(smoke)], check=True)
         target.mkdir(exist_ok=True)
